@@ -364,7 +364,7 @@ void UpdateDownloader::finishDownload()
       restartSingleDownload();
       return;
     }
-    const auto reason = tr("Could not download the update: %1").arg(reply->errorString());
+    const auto reason = tr("Could not download the update: %1").arg(updateNetworkError(*reply));
     cleanup();
     Q_EMIT failed(reason);
     return;

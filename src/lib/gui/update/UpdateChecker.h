@@ -14,6 +14,8 @@ class QNetworkReply;
 
 namespace synergy::gui::update {
 
+QString updateNetworkError(const QNetworkReply &reply);
+
 /**
  * @brief A release asset selected for this platform.
  */

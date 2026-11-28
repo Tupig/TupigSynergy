@@ -335,6 +335,9 @@ void UpdateDownloaderTests::doesNotRetryHttpFailure()
   QTRY_COMPARE_WITH_TIMEOUT(finished.count() + failed.count(), 1, 5000);
   QCOMPARE(finished.count(), 0);
   QCOMPARE(failed.count(), 1);
+  const QString reason = failed.first().first().toString();
+  QVERIFY2(reason.contains(QStringLiteral("HTTP %1").arg(status)), qPrintable(reason));
+  QVERIFY(!reason.contains(server.url().toString()));
   QCOMPARE(server.ordinaryRequests(), 1);
   QCOMPARE(alternate.ordinaryRequests(), 0);
   QVERIFY(!QFile::exists(directory.filePath(QStringLiteral("package.msi"))));

@@ -19,6 +19,7 @@ private Q_SLOTS:
   void malformedJsonFails();
   void refusalsOfferOfficialReleases_data();
   void refusalsOfferOfficialReleases();
+  void reportsServiceUnavailableInChinese();
   void invalidReleaseMetadata_data();
   void invalidReleaseMetadata();
   void truncatesLongReleaseNotes();

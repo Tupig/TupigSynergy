@@ -75,6 +75,36 @@ QString linuxArchitecture()
 
 } // namespace
 
+QString updateNetworkError(const QNetworkReply &reply)
+{
+  const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+  if (status >= 400)
+    return UpdateChecker::tr("The update server returned an error (HTTP %1).").arg(status);
+
+  switch (reply.error()) {
+  case QNetworkReply::HostNotFoundError:
+    return UpdateChecker::tr("The update server address could not be resolved.");
+  case QNetworkReply::TimeoutError:
+    return UpdateChecker::tr("The connection to the update server timed out.");
+  case QNetworkReply::ConnectionRefusedError:
+    return UpdateChecker::tr("The update server refused the connection.");
+  case QNetworkReply::RemoteHostClosedError:
+  case QNetworkReply::TemporaryNetworkFailureError:
+    return UpdateChecker::tr("The connection to the update server was interrupted.");
+  case QNetworkReply::SslHandshakeFailedError:
+    return UpdateChecker::tr("Could not establish a secure connection to the update server (TLS).");
+  case QNetworkReply::ProxyConnectionRefusedError:
+  case QNetworkReply::ProxyConnectionClosedError:
+  case QNetworkReply::ProxyNotFoundError:
+  case QNetworkReply::ProxyTimeoutError:
+  case QNetworkReply::ProxyAuthenticationRequiredError:
+  case QNetworkReply::UnknownProxyError:
+    return UpdateChecker::tr("The network proxy failed (error %1).").arg(reply.error());
+  default:
+    return UpdateChecker::tr("A network error occurred (code %1).").arg(reply.error());
+  }
+}
+
 UpdateChecker::UpdateChecker(QObject *parent)
     : QObject(parent),
       m_network(new QNetworkAccessManager(this)),
@@ -254,7 +284,7 @@ void UpdateChecker::handleResponse(QNetworkReply *reply, const QByteArray &paylo
   }
 
   if (reply->error() != QNetworkReply::NoError) {
-    Q_EMIT failed(tr("Could not reach GitHub Releases: %1").arg(reply->errorString()));
+    Q_EMIT failed(tr("Could not reach GitHub Releases: %1").arg(updateNetworkError(*reply)));
     return;
   }
 

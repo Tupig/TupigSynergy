@@ -2715,6 +2715,38 @@ Now you can connect your client computers to this server. You should see a promp
 <context>
     <name>synergy::gui::update::UpdateChecker</name>
     <message>
+        <source>The update server returned an error (HTTP %1).</source>
+        <translation>更新服务器返回错误（HTTP %1）。</translation>
+    </message>
+    <message>
+        <source>The update server address could not be resolved.</source>
+        <translation>无法解析更新服务器的地址。</translation>
+    </message>
+    <message>
+        <source>The connection to the update server timed out.</source>
+        <translation>连接更新服务器超时。</translation>
+    </message>
+    <message>
+        <source>The update server refused the connection.</source>
+        <translation>更新服务器拒绝了连接。</translation>
+    </message>
+    <message>
+        <source>The connection to the update server was interrupted.</source>
+        <translation>与更新服务器的连接已中断。</translation>
+    </message>
+    <message>
+        <source>Could not establish a secure connection to the update server (TLS).</source>
+        <translation>无法与更新服务器建立安全连接（TLS）。</translation>
+    </message>
+    <message>
+        <source>The network proxy failed (error %1).</source>
+        <translation>网络代理连接失败（错误 %1）。</translation>
+    </message>
+    <message>
+        <source>A network error occurred (code %1).</source>
+        <translation>发生网络错误（代码 %1）。</translation>
+    </message>
+    <message>
         <source>Could not reach GitHub Releases: %1</source>
         <translation>无法连接 GitHub Releases：%1</translation>
     </message>

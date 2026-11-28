@@ -14,6 +14,7 @@
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QTest>
+#include <QTranslator>
 
 #include <memory>
 
@@ -182,6 +183,31 @@ void UpdateCheckerTests::refusalsOfferOfficialReleases()
   QCOMPARE(failed.first().at(1).toBool(), false);
   QCOMPARE(available.count(), 0);
   QCOMPARE(server.ordinaryRequests(), 1);
+}
+
+void UpdateCheckerTests::reportsServiceUnavailableInChinese()
+{
+#ifdef UI_TEST_TRANSLATIONS_DIR
+  QTranslator translator;
+  QVERIFY(translator.load(QStringLiteral("synergy_zh_CN.qm"), QStringLiteral(UI_TEST_TRANSLATIONS_DIR)));
+  QVERIFY(QCoreApplication::installTranslator(&translator));
+
+  TestHttpServer server;
+  QVERIFY(server.isListening());
+  server.setJson(QByteArrayLiteral("{}"), 503);
+
+  UpdateChecker checker;
+  checker.setApiUrl(server.url());
+  QSignalSpy failed(&checker, &UpdateChecker::failed);
+  checker.checkForUpdates();
+  QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, 5000);
+  QCOMPARE(
+      failed.first().first().toString(), QStringLiteral("无法连接 GitHub Releases：更新服务器返回错误（HTTP 503）。")
+  );
+  QVERIFY(failed.first().at(1).toBool());
+#else
+  QSKIP("Application translations are not built");
+#endif
 }
 
 void UpdateCheckerTests::invalidReleaseMetadata_data()

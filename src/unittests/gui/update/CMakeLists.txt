@@ -15,6 +15,11 @@ create_test(
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
 )
 
+if(TARGET app_translations)
+  target_compile_definitions(UpdateCheckerTests PRIVATE UI_TEST_TRANSLATIONS_DIR="${CMAKE_BINARY_DIR}/translations")
+  add_dependencies(UpdateCheckerTests app_translations)
+endif()
+
 create_test(
   NAME UpdateDownloaderTests
   DEPENDS gui
