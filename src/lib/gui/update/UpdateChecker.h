@@ -69,7 +69,7 @@ Q_SIGNALS:
 
 private:
   void abortCurrentReply();
-  void handleResponse(QNetworkReply *reply);
+  void handleResponse(QNetworkReply *reply, const QByteArray &payload);
   static QStringList defaultAssetSuffixes();
   static bool isAllowedReleaseUrl(const QUrl &url);
   static bool isAllowedAssetUrl(const QUrl &url);
@@ -79,6 +79,7 @@ private:
   QUrl m_apiUrl;
   QString m_currentVersion;
   QStringList m_assetSuffixes;
+  QByteArray m_response;
   QNetworkReply *m_reply = nullptr;
 };
 

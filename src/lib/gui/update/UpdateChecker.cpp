@@ -31,6 +31,7 @@ constexpr auto kReleasePath = "/Tupig/TupigSynergy/releases/";
 constexpr auto kDownloadPath = "/Tupig/TupigSynergy/releases/download/";
 constexpr auto kNotesLimit = 64 * 1024;
 constexpr auto kResponseLimit = 4 * 1024 * 1024;
+constexpr auto kNetworkBufferSize = 64 * 1024;
 
 qint64 releaseAssetId(const QJsonValue &id)
 {
@@ -90,6 +91,7 @@ UpdateChecker::~UpdateChecker()
 
 void UpdateChecker::abortCurrentReply()
 {
+  m_response.clear();
   if (auto *reply = std::exchange(m_reply, nullptr)) {
     reply->abort();
     reply->deleteLater();
@@ -195,17 +197,8 @@ void UpdateChecker::checkForUpdates()
 #endif
 
   auto *reply = m_network->get(request);
-  reply->setReadBufferSize(kResponseLimit + 1);
+  reply->setReadBufferSize(kNetworkBufferSize);
   m_reply = reply;
-  // Capture the reply so a superseded request can never handle a newer one.
-  connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-    if (m_reply != reply) {
-      return;
-    }
-    m_reply = nullptr;
-    reply->deleteLater();
-    handleResponse(reply);
-  });
   const auto rejectOversized = [this, reply](qint64 size) {
     if (m_reply != reply || size <= kResponseLimit) {
       return;
@@ -213,16 +206,39 @@ void UpdateChecker::checkForUpdates()
     abortCurrentReply();
     Q_EMIT failed(tr("GitHub Releases response is unexpectedly large."));
   };
+  const auto collectResponse = [this, reply, rejectOversized]() {
+    if (m_reply != reply) {
+      return false;
+    }
+    // Drain the network buffer while keeping at most one byte beyond the limit.
+    if (reply->bytesAvailable() > 0) {
+      m_response.append(reply->read(kResponseLimit - m_response.size() + 1));
+      if (m_response.size() > kResponseLimit) {
+        rejectOversized(m_response.size());
+        return false;
+      }
+    }
+    return true;
+  };
+  // Capture the reply so a superseded request can never handle a newer one.
+  connect(reply, &QNetworkReply::finished, this, [this, reply, collectResponse]() {
+    if (!collectResponse()) {
+      return;
+    }
+    m_reply = nullptr;
+    reply->deleteLater();
+    handleResponse(reply, std::exchange(m_response, QByteArray()));
+  });
   connect(reply, &QNetworkReply::metaDataChanged, this, [reply, rejectOversized]() {
     rejectOversized(reply->header(QNetworkRequest::ContentLengthHeader).toLongLong());
   });
-  connect(reply, &QIODevice::readyRead, this, [reply, rejectOversized]() { rejectOversized(reply->bytesAvailable()); });
+  connect(reply, &QIODevice::readyRead, this, collectResponse);
   connect(reply, &QNetworkReply::downloadProgress, this, [rejectOversized](qint64 received, qint64 total) {
     rejectOversized(std::max(received, total));
   });
 }
 
-void UpdateChecker::handleResponse(QNetworkReply *reply)
+void UpdateChecker::handleResponse(QNetworkReply *reply, const QByteArray &payload)
 {
   const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
   if (status == 403 || status == 429) {
@@ -239,12 +255,6 @@ void UpdateChecker::handleResponse(QNetworkReply *reply)
 
   if (reply->error() != QNetworkReply::NoError) {
     Q_EMIT failed(tr("Could not reach GitHub Releases: %1").arg(reply->errorString()));
-    return;
-  }
-
-  const auto payload = reply->readAll();
-  if (payload.size() > kResponseLimit) {
-    Q_EMIT failed(tr("GitHub Releases response is unexpectedly large."));
     return;
   }
 
