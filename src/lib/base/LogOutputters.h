@@ -16,6 +16,7 @@
 #include <QMutex>
 #include <QString>
 #include <functional>
+#include <memory>
 //! Stop traversing log chain outputter
 /*!
 This outputter performs no output and returns false from \c write(),
@@ -84,6 +85,7 @@ private:
   //! Rotate the log file when it exceeds the size limit.
   void rotateIfNeeded();
   bool ensureSegment(qint64 incomingBytes);
+  bool flushSegment();
   void pruneSegments(const QDate &today) const;
 
   // Serialize file writes and path changes across log producers.
@@ -99,6 +101,8 @@ private:
   QDate m_segmentDay;
   QElapsedTimer m_lastFlush;
   Clock m_clock;
+  bool m_flushPending = false;
+  std::unique_ptr<QObject> m_flushContext;
 };
 
 //! Write log to system log

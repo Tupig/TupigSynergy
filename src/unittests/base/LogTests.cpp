@@ -16,6 +16,7 @@
 #include <clocale>
 #include <iostream>
 #include <sstream>
+#include <thread>
 
 #define LEVEL_PRINT "%z\057"
 #define LEVEL_ERR "%z\061"
@@ -236,6 +237,40 @@ void LogTests::segmentedLogPrunesOnlyManagedHistory()
   const QDir logs(directory.path());
   QCOMPARE(logs.entryList({QStringLiteral("20261128120000-??.log")}, QDir::Files).size(), 11);
   QVERIFY(QFileInfo::exists(directory.filePath(QStringLiteral("20261128120000-11.log"))));
+}
+
+void LogTests::segmentedLogFlushesIdleDebug_data()
+{
+  QTest::addColumn<bool>("worker");
+  QTest::newRow("event-thread") << false;
+  QTest::newRow("worker-thread") << true;
+}
+
+void LogTests::segmentedLogFlushesIdleDebug()
+{
+  QFETCH(bool, worker);
+  using enum LogLevel::Level;
+  const QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QDateTime now(QDate(2026, 11, 28), QTime(12, 0));
+  FileLogOutputter output(directory.path(), FileLogOutputter::Mode::SegmentedDirectory, [&] { return now; });
+  QVERIFY(output.write(Info, QStringLiteral("startup")));
+
+  bool written = false;
+  const auto write = [&] { written = output.write(Debug, QStringLiteral("连接诊断")); };
+  if (worker) {
+    std::thread thread(write);
+    thread.join();
+  } else {
+    write();
+  }
+  QVERIFY(written);
+
+  const auto read = [&] {
+    QFile file(directory.filePath(QStringLiteral("20261128120000.log")));
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+  };
+  QTRY_COMPARE_WITH_TIMEOUT(read(), QByteArray("startup\n") + QStringLiteral("连接诊断\n").toUtf8(), 1500);
 }
 
 QTEST_MAIN(LogTests)

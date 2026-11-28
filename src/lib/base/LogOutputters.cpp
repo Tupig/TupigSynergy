@@ -12,16 +12,20 @@
 #include <algorithm>
 #include <iostream>
 
+#include <QAbstractEventDispatcher>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfoList>
 #include <QMutexLocker>
 #include <QRegularExpression>
 #include <QString>
+#include <QTimer>
 
 constexpr qint64 kSegmentSizeLimit = 10 * 1024 * 1024;
 constexpr int kSegmentCount = 10;
 constexpr int kSegmentRetentionDays = 14;
+constexpr int kDebugFlushIntervalMs = 250;
 
 constexpr auto s_logFileSizeLimit = 1024 * 1024; //!< Max Log size before rotating (1Mb)
 
@@ -144,6 +148,8 @@ FileLogOutputter::FileLogOutputter(const QString &path, const Mode mode, Clock c
     m_clock = [] { return QDateTime::currentDateTime(); };
   if (m_mode == Mode::SingleFile)
     setLogFilename(path);
+  else if (QCoreApplication::instance() && QAbstractEventDispatcher::instance())
+    m_flushContext = std::make_unique<QObject>();
 }
 
 void FileLogOutputter::setLogFilename(const QString &logFile)
@@ -280,16 +286,19 @@ bool FileLogOutputter::write(LogLevel::Level level, const QString &message)
     }
     m_segmentBytes += line.size();
     m_bytesSinceCheck += line.size();
-    // Debug bursts can stay in Qt's bounded file buffer. Flush the first
-    // record, the next important record, and each subsequent small batch.
-    if (level != LogLevel::Level::Debug || !m_lastFlush.isValid() || m_lastFlush.hasExpired(250) ||
-        m_bytesSinceCheck >= s_logFileSizeCheckBytes) {
-      if (!m_file.flush()) {
-        m_file.close();
-        return false;
-      }
-      m_lastFlush.start();
-      m_bytesSinceCheck = 0;
+    // Keep small debug bursts in Qt's file buffer where an event loop can
+    // also flush the final batch after producers go idle.
+    if (!m_flushContext || level != LogLevel::Level::Debug || !m_lastFlush.isValid() ||
+        m_lastFlush.hasExpired(kDebugFlushIntervalMs) || m_bytesSinceCheck >= s_logFileSizeCheckBytes) {
+      return flushSegment();
+    }
+    if (!m_flushPending) {
+      m_flushPending = true;
+      QTimer::singleShot(kDebugFlushIntervalMs, m_flushContext.get(), [this] {
+        const QMutexLocker lock(&m_fileMutex);
+        m_flushPending = false;
+        flushSegment();
+      });
     }
     return true;
   }
@@ -306,6 +315,19 @@ bool FileLogOutputter::write(LogLevel::Level level, const QString &message)
     rotateIfNeeded();
   }
 
+  return true;
+}
+
+bool FileLogOutputter::flushSegment()
+{
+  if (!m_file.isOpen() || m_bytesSinceCheck == 0)
+    return true;
+  if (!m_file.flush()) {
+    m_file.close();
+    return false;
+  }
+  m_lastFlush.start();
+  m_bytesSinceCheck = 0;
   return true;
 }
 
