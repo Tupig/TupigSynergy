@@ -115,8 +115,11 @@ std::string Config::getOptionValue(OptionID id, OptionValue value)
       id == kOptionScreenSwitchNeedsShift || id == kOptionScreenSwitchNeedsControl ||
       id == kOptionScreenSwitchNeedsAlt || id == kOptionXTestXineramaUnaware || id == kOptionRelativeMouseMoves ||
       id == kOptionWin32KeepForeground || id == kOptionScreenPreserveFocus || id == kOptionClipboardSharing ||
-      id == kOptionClipboardSharingSize) {
+      id == kOptionDefaultLockToScreenState || id == kOptionDisableLockToScreen) {
     return (value != 0) ? "true" : "false";
+  }
+  if (id == kOptionClipboardSharingSize) {
+    return std::to_string(value);
   }
   if (id == kOptionModifierMapForShift || id == kOptionModifierMapForControl || id == kOptionModifierMapForAlt ||
       id == kOptionModifierMapForAltGr || id == kOptionModifierMapForMeta || id == kOptionModifierMapForSuper) {
@@ -245,8 +248,22 @@ std::ostream &operator<<(std::ostream &s, const Config &config)
       }
     }
   }
-  if (config.m_synergyAddress.isValid()) {
-    s << "\taddress = " << config.m_synergyAddress.getHostname().c_str() << std::endl;
+  const auto &address = config.m_synergyAddress;
+  if (address.isValid()) {
+    const auto host = address.getHostname();
+    const auto port = address.getPort();
+    const bool writePort = host.empty() || port != kDefaultPort;
+
+    s << "\taddress = ";
+    if (writePort && host.find(':') != std::string::npos) {
+      s << '[' << host << ']';
+    } else {
+      s << host;
+    }
+    if (writePort) {
+      s << ':' << std::to_string(port);
+    }
+    s << std::endl;
   }
   s << config.m_inputFilter.format("\t");
   s << "end" << std::endl;

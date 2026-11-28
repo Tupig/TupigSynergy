@@ -19,6 +19,7 @@ const auto kOrgDomain = QString::fromUtf8(kAppDomain);
 // "report a bug" link shown in error dialogs. Both are handled by the project's
 // GitHub issue tracker.
 const auto kUrlHelp = QStringLiteral("https://github.com/Tupig/Tupig_synergy/issues");
+const auto kUrlReleases = QStringLiteral("https://github.com/Tupig/TupigSynergy/releases");
 
 #if defined(Q_OS_LINUX)
 const auto kUrlGnomeTrayFix = QStringLiteral("https://extensions.gnome.org/extension/615/appindicator-support/");

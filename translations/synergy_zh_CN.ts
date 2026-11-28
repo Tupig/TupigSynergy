@@ -1340,6 +1340,10 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <translation>检查更新失败</translation>
     </message>
     <message>
+        <source>Open Official Releases</source>
+        <translation>打开官方发布页</translation>
+    </message>
+    <message>
         <source>OK</source>
         <translation>确定</translation>
     </message>
@@ -2711,8 +2715,48 @@ Now you can connect your client computers to this server. You should see a promp
 <context>
     <name>synergy::gui::update::UpdateChecker</name>
     <message>
+        <source>The update server returned an error (HTTP %1).</source>
+        <translation>更新服务器返回错误（HTTP %1）。</translation>
+    </message>
+    <message>
+        <source>The update server address could not be resolved.</source>
+        <translation>无法解析更新服务器的地址。</translation>
+    </message>
+    <message>
+        <source>The connection to the update server timed out.</source>
+        <translation>连接更新服务器超时。</translation>
+    </message>
+    <message>
+        <source>The update server refused the connection.</source>
+        <translation>更新服务器拒绝了连接。</translation>
+    </message>
+    <message>
+        <source>The connection to the update server was interrupted.</source>
+        <translation>与更新服务器的连接已中断。</translation>
+    </message>
+    <message>
+        <source>Could not establish a secure connection to the update server (TLS).</source>
+        <translation>无法与更新服务器建立安全连接（TLS）。</translation>
+    </message>
+    <message>
+        <source>The network proxy failed (error %1).</source>
+        <translation>网络代理连接失败（错误 %1）。</translation>
+    </message>
+    <message>
+        <source>A network error occurred (code %1).</source>
+        <translation>发生网络错误（代码 %1）。</translation>
+    </message>
+    <message>
         <source>Could not reach GitHub Releases: %1</source>
         <translation>无法连接 GitHub Releases：%1</translation>
+    </message>
+    <message>
+        <source>GitHub has temporarily limited update checks. Wait before retrying or open the official releases page.</source>
+        <translation>GitHub 暂时限制了更新检查。请稍后再试，或打开官方发布页。</translation>
+    </message>
+    <message>
+        <source>GitHub denied the update check (HTTP 403). Open the official releases page to check manually.</source>
+        <translation>GitHub 拒绝了更新检查（HTTP 403）。你可以打开官方发布页手动查看。</translation>
     </message>
     <message>
         <source>GitHub Releases response is unexpectedly large.</source>
@@ -2927,6 +2971,18 @@ Package: %3</source>
     <message>
         <source>Update package has an unsafe file name.</source>
         <translation>更新包文件名不安全。</translation>
+    </message>
+    <message>
+        <source>The download folder does not exist.</source>
+        <translation>下载文件夹不存在。</translation>
+    </message>
+    <message>
+        <source>Check that you have permission to write to the download folder.</source>
+        <translation>请检查是否有权限写入下载文件夹。</translation>
+    </message>
+    <message>
+        <source>A file system error occurred (code %1).</source>
+        <translation>发生文件系统错误（代码 %1）。</translation>
     </message>
     <message>
         <source>Could not create the update file: %1</source>

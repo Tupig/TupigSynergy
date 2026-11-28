@@ -150,9 +150,9 @@ public:
   synthesize key \p id in group \p group.  This looks up in the
   map each key in \p keys.  If all are found then each key is
   converted to the button for that key and the buttons are added
-  as the entry for \p id.  If \p id is already in the map or at
-  least one key in \p keys is not in the map then nothing is added
-  and this returns \c false, otherwise it returns \c true.
+  as the entry for \p id. An empty sequence, an existing entry for
+  \p id, or a missing key in \p keys returns \c false. Otherwise
+  this returns \c true.
   */
   bool addKeyCombinationEntry(KeyID id, int32_t group, const KeyID *keys, uint32_t numKeys);
 

@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+// The Windows Installer declarations depend on types defined by windows.h.
 #include <windows.h>
 
 #include <msi.h>
@@ -9,6 +10,7 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -104,7 +106,7 @@ std::optional<std::wstring> installedProduct(const std::wstring &root)
   }
 }
 
-bool startUninstall(const std::wstring &product)
+bool startUninstall(const std::wstring &product, const bool quiet)
 {
   std::wstring systemDir(32768, L'\0');
   const UINT length = GetSystemDirectoryW(systemDir.data(), static_cast<UINT>(systemDir.size()));
@@ -114,6 +116,9 @@ bool startUninstall(const std::wstring &product)
   systemDir.resize(length);
   const auto installer = systemDir + L"\\msiexec.exe";
   auto command = L"\"" + installer + L"\" /x " + product;
+  if (quiet) {
+    command += L" /qn /norestart";
+  }
 
   STARTUPINFOW startup{};
   startup.cb = sizeof(startup);
@@ -131,18 +136,29 @@ bool startUninstall(const std::wstring &product)
 
 } // namespace
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int)
 {
-  const auto product = installedProduct(canonicalDirectory(installationRoot()));
-  if (!product) {
-    showError(localized(
-        L"没有找到与此目录匹配的 TuPig Synergy 安装。请通过 Windows 的「已安装的应用」卸载。",
-        L"No registered TuPig Synergy installation matches this folder. Uninstall from Windows Installed Apps."
-    ));
+  const std::wstring_view argument = commandLine ? commandLine : L"";
+  const bool quiet =
+      !argument.empty() &&
+      CompareStringOrdinal(argument.data(), static_cast<int>(argument.size()), L"/quiet", -1, TRUE) == CSTR_EQUAL;
+  if (!argument.empty() && !quiet) {
     return 1;
   }
-  if (!startUninstall(*product)) {
-    showError(localized(L"无法启动 Windows 安装程序。", L"Windows Installer could not be started."));
+  const auto product = installedProduct(canonicalDirectory(installationRoot()));
+  if (!product) {
+    if (!quiet) {
+      showError(localized(
+          L"没有找到与此目录匹配的 TuPig Synergy 安装。请通过 Windows 的「已安装的应用」卸载。",
+          L"No registered TuPig Synergy installation matches this folder. Uninstall from Windows Installed Apps."
+      ));
+    }
+    return 1;
+  }
+  if (!startUninstall(*product, quiet)) {
+    if (!quiet) {
+      showError(localized(L"无法启动 Windows 安装程序。", L"Windows Installer could not be started."));
+    }
     return 1;
   }
   return 0;
