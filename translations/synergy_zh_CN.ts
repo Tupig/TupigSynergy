@@ -2973,6 +2973,18 @@ Package: %3</source>
         <translation>更新包文件名不安全。</translation>
     </message>
     <message>
+        <source>The download folder does not exist.</source>
+        <translation>下载文件夹不存在。</translation>
+    </message>
+    <message>
+        <source>Check that you have permission to write to the download folder.</source>
+        <translation>请检查是否有权限写入下载文件夹。</translation>
+    </message>
+    <message>
+        <source>A file system error occurred (code %1).</source>
+        <translation>发生文件系统错误（代码 %1）。</translation>
+    </message>
+    <message>
         <source>Could not create the update file: %1</source>
         <translation>无法创建更新文件：%1</translation>
     </message>

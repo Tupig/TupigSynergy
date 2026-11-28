@@ -62,6 +62,28 @@ void UpdateDownloaderTests::verifiesDigest()
   QCOMPARE(file.readAll(), payload());
 }
 
+void UpdateDownloaderTests::reportsMissingDownloadDirectory()
+{
+  TestHttpServer server;
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  UpdateDownloader downloader(nullptr, loopbackPolicy());
+  QSignalSpy failed(&downloader, &UpdateDownloader::failed);
+
+  const QByteArray bytes = payload();
+  const auto digest = QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+  const QString missingDirectory = directory.filePath(QStringLiteral("missing"));
+  downloader.start({QStringLiteral("package.msi"), server.url(), bytes.size(), digest}, missingDirectory);
+
+  QCOMPARE(failed.count(), 1);
+  QCOMPARE(
+      failed.first().first().toString(),
+      QStringLiteral("Could not create the update file: The download folder does not exist.")
+  );
+  QCOMPARE(server.ordinaryRequests(), 0);
+  QVERIFY(!QFile::exists(missingDirectory));
+}
+
 void UpdateDownloaderTests::rejectsMismatch()
 {
   TestHttpServer server;

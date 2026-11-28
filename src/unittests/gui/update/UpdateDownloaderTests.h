@@ -13,6 +13,7 @@ class UpdateDownloaderTests : public QObject
   Q_OBJECT
 private Q_SLOTS:
   void verifiesDigest();
+  void reportsMissingDownloadDirectory();
   void rejectsMismatch();
   void rejectsUnsafeUrl();
   void rejectsSizeMismatch();
