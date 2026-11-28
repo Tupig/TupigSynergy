@@ -45,6 +45,8 @@ private Q_SLOTS:
   void handlesDirectoryNotificationForTrackedFile();
   void waitsForCompleteUtf8Line_data();
   void waitsForCompleteUtf8Line();
+  void limitsOversizeRecords_data();
+  void limitsOversizeRecords();
 };
 
 void FileTailTests::followsFirstCreation()
@@ -187,6 +189,67 @@ void FileTailTests::waitsForCompleteUtf8Line()
   QCOMPARE(lines(spy), QStringList({expected}));
   QVERIFY(QMetaObject::invokeMethod(watcher, "fileChanged", Qt::DirectConnection, Q_ARG(QString, path)));
   QCOMPARE(lines(spy), QStringList({expected}));
+}
+
+void FileTailTests::limitsOversizeRecords_data()
+{
+  QTest::addColumn<bool>("directory");
+  QTest::newRow("single-file") << false;
+  QTest::newRow("segmented") << true;
+}
+
+void FileTailTests::limitsOversizeRecords()
+{
+  QFETCH(bool, directory);
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const auto path = temp.filePath(QStringLiteral("20261128120000.log"));
+  writeFile(path, QStringLiteral("before\n"));
+  FileTail tail(directory ? temp.path() : path);
+  QSignalSpy spy(&tail, &FileTail::newLine);
+  auto *watcher = tail.findChild<QFileSystemWatcher *>();
+  QVERIFY(watcher);
+  const auto notify = [&] {
+    return QMetaObject::invokeMethod(watcher, "fileChanged", Qt::DirectConnection, Q_ARG(QString, path));
+  };
+
+  constexpr qsizetype limit = 512 * 1024;
+  const QString head = QStringLiteral("INFO: ");
+  const QString prefix = head + QString(limit - head.size() - 1, QLatin1Char('x'));
+  writeFile(path, prefix + QStringLiteral("国") + QString(limit, QLatin1Char('y')), QIODevice::Append);
+  QVERIFY(notify());
+  QVERIFY(notify());
+  QVERIFY(spy.isEmpty());
+
+  writeFile(path, QStringLiteral("\n下一条\n"), QIODevice::Append);
+  QVERIFY(notify());
+  QCOMPARE(spy.size(), 2);
+  QCOMPARE(spy.at(0).at(0).toString(), prefix + QStringLiteral(" [log line truncated]"));
+  QCOMPARE(spy.at(1).at(0).toString(), QStringLiteral("下一条"));
+  QVERIFY(notify());
+  QCOMPARE(spy.size(), 2);
+
+  spy.clear();
+  const QString fullLine(limit, QLatin1Char('z'));
+  QFile raw(path);
+  QVERIFY(raw.open(QIODevice::Append));
+  const auto wire = fullLine.toUtf8() + '\r';
+  QCOMPARE(raw.write(wire), wire.size());
+  QVERIFY(raw.flush());
+  QVERIFY(notify());
+  QVERIFY(spy.isEmpty());
+  QCOMPARE(raw.write("\n\n", 2), 2);
+  raw.close();
+  QVERIFY(notify());
+  QCOMPARE(lines(spy), QStringList({fullLine, QString()}));
+
+  spy.clear();
+  writeFile(path, QStringLiteral("unfinished"), QIODevice::Append);
+  QVERIFY(notify());
+  QVERIFY(spy.isEmpty());
+  writeFile(path, QStringLiteral("replacement\n"));
+  QVERIFY(notify());
+  QCOMPARE(lines(spy), QStringList({QStringLiteral("replacement")}));
 }
 
 QTEST_GUILESS_MAIN(FileTailTests)

@@ -20,6 +20,8 @@
 namespace synergy::gui {
 
 namespace {
+constexpr int kMaximumLineBytes = 512 * 1024;
+constexpr qint64 kReadChunkBytes = 64 * 1024;
 const QRegularExpression kSegmentPattern(QStringLiteral("^(\\d{14})(?:-(\\d{2}))?\\.log$"));
 QString segmentKey(const QString &name)
 {
@@ -67,8 +69,7 @@ void FileTail::setWatchedFile(const QString &filePath)
   m_directoryMode = false;
   m_currentSegment.clear();
   m_directoryPath = pathInfo.absolutePath();
-  m_lastPos = 0;
-  m_tailAnchor.clear();
+  resetCursor();
 
   // A service can create a new log after the old file's watch has been removed.
   m_watcher->addPath(m_directoryPath);
@@ -100,8 +101,7 @@ void FileTail::setWatchedDirectory(const QString &directoryPath)
   m_directoryPath = absolute;
   m_filePath.clear();
   m_currentSegment.clear();
-  m_lastPos = 0;
-  m_tailAnchor.clear();
+  resetCursor();
   m_watcher->addPath(m_directoryPath);
   QStringList segments;
   for (const auto &entry : QDir(m_directoryPath).entryList(QDir::Files, QDir::Name)) {
@@ -144,12 +144,13 @@ void FileTail::handlePathChanged(const QString &path)
           m_watcher->removePath(m_filePath);
         m_currentSegment = segment;
         m_filePath = QDir(m_directoryPath).filePath(segment);
-        m_lastPos = 0;
-        m_tailAnchor.clear();
+        resetCursor();
+      }
+      if (!m_watcher->files().contains(m_filePath)) {
         m_watcher->addPath(m_filePath);
       }
       QFile file(QDir(m_directoryPath).filePath(segment));
-      if (!file.open(QIODevice::ReadOnly) || !file.seek(m_lastPos))
+      if (!file.open(QIODevice::ReadOnly) || !seekToCursor(file))
         continue;
       readCompleteLines(file);
     }
@@ -160,13 +161,11 @@ void FileTail::handlePathChanged(const QString &path)
     return;
   }
   if (!QFileInfo(m_filePath).isFile()) {
-    m_lastPos = 0;
-    m_tailAnchor.clear();
+    resetCursor();
     return;
   }
   if (!watched) {
-    m_lastPos = 0;
-    m_tailAnchor.clear();
+    resetCursor();
     m_watcher->addPath(m_filePath);
   }
 
@@ -177,12 +176,7 @@ void FileTail::handlePathChanged(const QString &path)
                          << m_filePath;
     return;
   }
-  // Some watcher backends report a same-path replacement as a modification.
-  // Check the bytes preceding the old offset before resuming in the new file.
-  if (file.size() < m_lastPos || (!m_tailAnchor.isEmpty() && tailAnchor(file, m_lastPos) != m_tailAnchor)) {
-    m_lastPos = 0;
-  }
-  if (!file.seek(m_lastPos)) {
+  if (!seekToCursor(file)) {
     qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "failed to seek in tailed file:")
                          << m_filePath;
     return;
@@ -190,18 +184,56 @@ void FileTail::handlePathChanged(const QString &path)
   readCompleteLines(file);
 }
 
+void FileTail::resetCursor()
+{
+  m_lastPos = 0;
+  m_tailAnchor.clear();
+  m_pendingLine.clear();
+  m_lineOverflow = false;
+}
+
+bool FileTail::seekToCursor(QFile &file)
+{
+  // A same-path replacement can be reported as a modification.
+  if (file.size() < m_lastPos || (!m_tailAnchor.isEmpty() && tailAnchor(file, m_lastPos) != m_tailAnchor))
+    resetCursor();
+  return file.seek(m_lastPos);
+}
+
 void FileTail::readCompleteLines(QFile &file)
 {
+  // One extra byte distinguishes a trailing CR from overflow and lets us
+  // check whether the display limit falls inside a UTF-8 character.
+  constexpr int kPendingLimit = kMaximumLineBytes + 1;
   while (!file.atEnd()) {
-    auto line = file.readLine();
-    if (!line.endsWith('\n')) {
-      // Leave the offset before a partial record so the next watcher event
-      // can read it in full, including any split UTF-8 sequence.
+    auto chunk = file.readLine(kReadChunkBytes + 1);
+    if (chunk.isEmpty())
       break;
-    }
     m_lastPos = file.pos();
-    line.chop(line.endsWith("\r\n") ? 2 : 1);
-    Q_EMIT newLine(QString::fromUtf8(line));
+    const bool complete = chunk.endsWith('\n');
+    if (complete)
+      chunk.chop(1);
+    const auto remaining = kPendingLimit - m_pendingLine.size();
+    const auto retained = qMin(chunk.size(), remaining);
+    m_pendingLine.append(chunk.constData(), retained);
+    m_lineOverflow |= chunk.size() > retained;
+    if (!complete)
+      continue;
+    if (!m_lineOverflow && m_pendingLine.endsWith('\r'))
+      m_pendingLine.chop(1);
+    const bool truncated = m_lineOverflow || m_pendingLine.size() > kMaximumLineBytes;
+    if (truncated) {
+      auto end = kMaximumLineBytes;
+      while (end > kMaximumLineBytes - 3 && (static_cast<unsigned char>(m_pendingLine.at(end)) & 0xc0) == 0x80)
+        --end;
+      m_pendingLine.truncate(end);
+    }
+    auto line = QString::fromUtf8(m_pendingLine);
+    if (truncated)
+      line += QCoreApplication::translate("GuiLogMessages", " [log line truncated]");
+    m_pendingLine.clear();
+    m_lineOverflow = false;
+    Q_EMIT newLine(line);
   }
   m_tailAnchor = tailAnchor(file, m_lastPos);
 }
