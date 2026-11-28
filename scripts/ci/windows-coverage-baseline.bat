@@ -9,6 +9,10 @@ if not exist build-coverage\coverage mkdir build-coverage\coverage || exit /b 1
 set "CLANGCL="
 for /f "delims=" %%C in ('where clang-cl') do if not defined CLANGCL set "CLANGCL=%%C"
 if not defined CLANGCL exit /b 1
+rem Use the SDK manifest tool for EXEs with a custom manifest.
+set "SDK_MT="
+for /f "delims=" %%M in ('where mt.exe') do if not defined SDK_MT set "SDK_MT=%%M"
+if not defined SDK_MT exit /b 1
 set "RESOURCE_DIR="
 for /f "delims=" %%R in ('"!CLANGCL!" /clang:-print-resource-dir') do if not defined RESOURCE_DIR set "RESOURCE_DIR=%%R"
 if not defined RESOURCE_DIR exit /b 1
@@ -20,13 +24,14 @@ if not exist "!LLVM_BIN!llvm-cov.exe" exit /b 1
 "!CLANGCL!" --version > build-coverage\coverage\tool-versions.txt || exit /b 1
 "!LLVM_BIN!llvm-profdata.exe" --version >> build-coverage\coverage\tool-versions.txt || exit /b 1
 "!LLVM_BIN!llvm-cov.exe" --version >> build-coverage\coverage\tool-versions.txt || exit /b 1
+>>build-coverage\coverage\tool-versions.txt echo Manifest tool: "!SDK_MT!"
 for /f "tokens=1,2,3" %%A in ("%SYNERGY_CI_VCPKG_CONFIG%") do (
   set "VCPKG_TOOLCHAIN=%%A"
   set "VCPKG_TRIPLET=%%B"
   set "VCPKG_MANIFEST=%%C"
 )
 if not defined VCPKG_TOOLCHAIN exit /b 1
-cmake -S . -B build-coverage -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSKIP_BUILD_TESTS=ON -DSYNERGY_ENABLE_INTERACTIVE_TESTS=OFF -DSYNERGY_ENABLE_LTO=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DSYNERGY_CI_QT_NOTICES="%SYNERGY_CI_QT_NOTICES%" -DSYNERGY_CI_QT_NOTICES_SHA256="%SYNERGY_CI_QT_NOTICES_SHA256%" -DCMAKE_C_COMPILER="!CLANGCL!" -DCMAKE_CXX_COMPILER="!CLANGCL!" -DCMAKE_EXE_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_SHARED_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_C_FLAGS="/clang:-fprofile-instr-generate /clang:-fcoverage-mapping" -DCMAKE_CXX_FLAGS="/EHsc /clang:-fprofile-instr-generate /clang:-fcoverage-mapping /clang:-Wno-error=cast-function-type-mismatch /clang:-Wno-error=braced-scalar-init" !VCPKG_TOOLCHAIN! !VCPKG_TRIPLET! !VCPKG_MANIFEST! > build-coverage\coverage\configure.txt 2>&1 || exit /b 1
+cmake -S . -B build-coverage -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSKIP_BUILD_TESTS=ON -DSYNERGY_ENABLE_INTERACTIVE_TESTS=OFF -DSYNERGY_ENABLE_LTO=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DSYNERGY_CI_QT_NOTICES="%SYNERGY_CI_QT_NOTICES%" -DSYNERGY_CI_QT_NOTICES_SHA256="%SYNERGY_CI_QT_NOTICES_SHA256%" -DCMAKE_C_COMPILER="!CLANGCL!" -DCMAKE_CXX_COMPILER="!CLANGCL!" "-DCMAKE_MT:FILEPATH=!SDK_MT!" -DCMAKE_EXE_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_SHARED_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_C_FLAGS="/clang:-fprofile-instr-generate /clang:-fcoverage-mapping" -DCMAKE_CXX_FLAGS="/EHsc /clang:-fprofile-instr-generate /clang:-fcoverage-mapping /clang:-Wno-error=cast-function-type-mismatch /clang:-Wno-error=braced-scalar-init" !VCPKG_TOOLCHAIN! !VCPKG_TRIPLET! !VCPKG_MANIFEST! > build-coverage\coverage\configure.txt 2>&1 || exit /b 1
 if /i "%~1"=="object-probe" goto :object_probe
 if /i "%~1"=="core-entry-probe" goto :core_entry_probe
 rem Use the runner's separate LLVM distribution for COFF section alignment.
