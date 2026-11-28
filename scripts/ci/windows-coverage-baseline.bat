@@ -47,9 +47,15 @@ set ENTRY_STATUS=%ERRORLEVEL%
 >build-coverage\coverage\profiles.rsp type nul
 for %%P in (build-coverage\coverage\native-*.profraw) do if exist "%%~fP" echo "%%~fP">>build-coverage\coverage\profiles.rsp
 "!LLVM_BIN!llvm-profdata.exe" merge -sparse @build-coverage\coverage\profiles.rsp -o build-coverage\coverage\merged.profdata > build-coverage\coverage\profdata.txt 2>&1 || exit /b 1
-if "%ENTRY_STATUS%"=="0" (
+set "ENTRY_COUNT=0"
+>build-coverage\coverage\entry-profiles.rsp echo "%CD%\build-coverage\coverage\tests-only.profdata"
+for %%P in (build-coverage\coverage\entry-*.profraw) do if exist "%%~fP" (
+  echo "%%~fP">>build-coverage\coverage\entry-profiles.rsp
+  set /a ENTRY_COUNT+=1
+)
+if !ENTRY_COUNT! GTR 0 (
   copy /y build-coverage\coverage\merged.profdata build-coverage\coverage\tests-only.profdata >nul || exit /b 1
-  "!LLVM_BIN!llvm-profdata.exe" merge -sparse build-coverage\coverage\tests-only.profdata build-coverage\coverage\entry-gui.profraw build-coverage\coverage\entry-core.profraw build-coverage\coverage\entry-daemon.profraw -o build-coverage\coverage\merged.profdata > build-coverage\coverage\merged-entry.txt 2>&1 || exit /b 1
+  "!LLVM_BIN!llvm-profdata.exe" merge -sparse @build-coverage\coverage\entry-profiles.rsp -o build-coverage\coverage\merged.profdata > build-coverage\coverage\merged-entry.txt 2>&1 || exit /b 1
 )
 >build-coverage\coverage\objects.rsp type nul
 rem Enumerate production compiler objects; archives may corrupt COFF coverage section boundaries.
@@ -63,7 +69,7 @@ for /r build-coverage\src\lib %%B in (*.obj) do if exist "%%~fB" echo -object="%
 )>build-coverage\coverage\zero.proftext
 "!LLVM_BIN!llvm-profdata.exe" merge build-coverage\coverage\zero.proftext -o build-coverage\coverage\zero.profdata > build-coverage\coverage\zero-profdata.txt 2>&1 || exit /b 1
 "!COV_READER!" export --format=lcov @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\zero.profdata > build-coverage\coverage\coverage-zero.lcov 2>build-coverage\coverage\coverage-zero.txt || exit /b 1
-if "%ENTRY_STATUS%"=="0" (
+if !ENTRY_COUNT! GTR 0 (
   "!COV_READER!" export --format=lcov @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\tests-only.profdata > build-coverage\coverage\coverage-tests-only.lcov 2>build-coverage\coverage\coverage-tests-only.txt || exit /b 1
 )
 "!COV_READER!" export --format=lcov @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\merged.profdata > build-coverage\coverage\coverage-executed.lcov 2>build-coverage\coverage\coverage-executed.txt || exit /b 1
