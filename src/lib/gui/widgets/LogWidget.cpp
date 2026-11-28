@@ -447,16 +447,19 @@ void LogWidget::requestViewportUpdate()
   m_viewportUpdatePending = true;
   // Wait for Qt's pending row/viewport layout, including appends while hidden.
   QTimer::singleShot(0, this, [this] {
+    // Scrolling or wrapping can trigger another layout pass. Let that pass
+    // schedule a fresh update instead of losing its range notification.
+    m_viewportUpdatePending = false;
     if (m_followTail)
       scrollToBottom();
     else
       wrapViewportRows();
-    m_viewportUpdatePending = false;
   });
 }
 
 void LogWidget::scrollToBottom() const
 {
+  const QScopedValueRollback<bool> adjusting(m_adjustingContents, true);
   m_followTail = true;
   auto *bar = m_table->verticalScrollBar();
   bar->setValue(bar->maximum());

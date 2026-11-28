@@ -43,6 +43,7 @@ private Q_SLOTS:
   void localizingEngineLogPreservesRawHistory();
   void largeLogHistoryWrapsAfterResizeFontAndFilter();
   void olderLogRowsWrapWhenSearchedAndScrolled();
+  void logFollowsTailWhenLayoutChangesDuringScroll();
   void serverCancelRestoresProtocol();
   void protocolValuesSupportStoredAndDefaultTypes();
   void traySelectorCancelDoesNotWrite();
@@ -428,6 +429,32 @@ void EditorTransactionTests::olderLogRowsWrapWhenSearchedAndScrolled()
   log.resize(500, tailHeight);
   QTRY_VERIFY(table->rowHeight(0) < narrowHeight);
   QCOMPARE(table->rowAt(0), 0);
+}
+
+void EditorTransactionTests::logFollowsTailWhenLayoutChangesDuringScroll()
+{
+  LogWidget log;
+  log.resize(500, 236);
+  log.show();
+  auto *table = log.findChild<QTableWidget *>();
+  QVERIFY(table);
+  auto *scroll = table->verticalScrollBar();
+  for (int i = 0; i < 8; ++i)
+    log.appendLine(QStringLiteral("[time] INFO: record %1").arg(i));
+  QTRY_VERIFY(scroll->maximum() > 0 && scroll->value() == scroll->maximum());
+
+  bool reflowed = false;
+  connect(scroll, &QScrollBar::valueChanged, &log, [&](int value) {
+    if (!reflowed && value == scroll->maximum()) {
+      reflowed = true;
+      // Model a deferred row reflow that increases the range while Qt is
+      // notifying observers of the automatic scroll to the previous tail.
+      scroll->setMaximum(value + 29);
+    }
+  });
+  scroll->setMaximum(scroll->maximum() + 1);
+  QTRY_VERIFY(reflowed);
+  QTRY_COMPARE_WITH_TIMEOUT(scroll->value(), scroll->maximum(), 1000);
 }
 
 void EditorTransactionTests::traySelectorCancelDoesNotWrite()
