@@ -7,6 +7,7 @@
 
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -41,6 +42,7 @@ private Q_SLOTS:
   void handlesAppendAndTruncation();
   void switchesPath();
   void followsRotatingDirectory();
+  void handlesDirectoryNotificationForTrackedFile();
 };
 
 void FileTailTests::followsFirstCreation()
@@ -129,6 +131,24 @@ void FileTailTests::followsRotatingDirectory()
   writeFile(second, QStringLiteral("new\n"));
   writeFile(first, QStringLiteral("late\n"), QIODevice::Append);
   QTRY_COMPARE_WITH_TIMEOUT(lines(spy), QStringList({QStringLiteral("late"), QStringLiteral("new")}), 2000);
+}
+
+void FileTailTests::handlesDirectoryNotificationForTrackedFile()
+{
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const auto path = temp.filePath(QStringLiteral("service.log"));
+  writeFile(path, QStringLiteral("before\n"));
+  FileTail tail(path);
+  QSignalSpy spy(&tail, &FileTail::newLine);
+
+  writeFile(path, QStringLiteral("after\n"), QIODevice::Append);
+  auto *watcher = tail.findChild<QFileSystemWatcher *>();
+  QVERIFY(watcher != nullptr);
+  QVERIFY(QMetaObject::invokeMethod(watcher, "directoryChanged", Qt::DirectConnection, Q_ARG(QString, temp.path())));
+  QCOMPARE(lines(spy), QStringList({QStringLiteral("after")}));
+  QVERIFY(QMetaObject::invokeMethod(watcher, "directoryChanged", Qt::DirectConnection, Q_ARG(QString, temp.path())));
+  QCOMPARE(lines(spy), QStringList({QStringLiteral("after")}));
 }
 
 QTEST_GUILESS_MAIN(FileTailTests)

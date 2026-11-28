@@ -161,7 +161,7 @@ void FileTail::handlePathChanged(const QString &path)
     return;
   }
   const bool watched = m_watcher->files().contains(m_filePath);
-  if (path != m_filePath && (path != m_directoryPath || watched)) {
+  if (path != m_filePath && path != m_directoryPath) {
     return;
   }
   if (!QFileInfo(m_filePath).isFile()) {
