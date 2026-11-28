@@ -46,6 +46,14 @@ elseif(APPLE)
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
   )
   create_test(
+    NAME OSXEventQueueBufferTests
+    DEPENDS platform
+    LIBS base arch
+    SOURCE OSXEventQueueBufferTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
+  set_tests_properties(OSXEventQueueBufferTests PROPERTIES TIMEOUT 10)
+  create_test(
     NAME OSXKeyStateTests
     DEPENDS platform
     LIBS base arch
