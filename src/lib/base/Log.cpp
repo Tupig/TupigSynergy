@@ -239,14 +239,15 @@ void Log::output(LogLevel::Level priority, const char *msg)
   if (!msg)
     return;
 
+  const auto message = QString::fromUtf8(msg);
   std::scoped_lock lock{m_mutex};
 
   for (auto *outputter : m_alwaysOutputters) {
-    outputter->write(priority, QString::fromUtf8(msg));
+    outputter->write(priority, message);
   }
 
   for (auto *outputter : m_outputters) {
-    if (!outputter->write(priority, QString::fromUtf8(msg))) {
+    if (!outputter->write(priority, message)) {
       break;
     }
   }
