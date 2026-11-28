@@ -6,13 +6,163 @@
 
 #include "ConfigReadTests.h"
 
+#include "arch/Arch.h"
 #include "server/Config.h"
+#include "synergy/protocol/ProtocolTypes.h"
 
 #include <limits>
 #include <sstream>
 #include <string>
 
 using namespace synergy::server;
+
+void ConfigReadTests::initTestCase()
+{
+  static Arch arch;
+  arch.init();
+}
+
+void ConfigReadTests::roundTripsListenAddress_data()
+{
+  QTest::addColumn<std::string>("address");
+  QTest::addColumn<std::string>("hostname");
+  QTest::addColumn<int>("port");
+  QTest::newRow("ipv4-default") << std::string("127.0.0.1") << std::string("127.0.0.1")
+                                << static_cast<int>(kDefaultPort);
+  QTest::newRow("ipv6-default") << std::string("::1") << std::string("::1") << static_cast<int>(kDefaultPort);
+  QTest::newRow("ipv4-custom") << std::string("127.0.0.1:24812") << std::string("127.0.0.1") << 24812;
+  QTest::newRow("ipv6-custom") << std::string("[::1]:24812") << std::string("::1") << 24812;
+  QTest::newRow("wildcard-default") << (":" + std::to_string(kDefaultPort)) << std::string()
+                                    << static_cast<int>(kDefaultPort);
+  QTest::newRow("wildcard-custom") << std::string(":24812") << std::string() << 24812;
+  QTest::newRow("ephemeral") << std::string("127.0.0.1:0") << std::string("127.0.0.1") << 0;
+}
+
+void ConfigReadTests::roundTripsListenAddress()
+{
+  QFETCH(std::string, address);
+  QFETCH(std::string, hostname);
+  QFETCH(int, port);
+  std::istringstream input("section: options\n  address = " + address + "\nend\n");
+  Config original(nullptr);
+  try {
+    input >> original;
+  } catch (const ServerConfigReadException &error) {
+    QFAIL(error.what());
+  }
+  QVERIFY(original.getSynergyAddress().isValid());
+  QCOMPARE(original.getSynergyAddress().getHostname(), hostname);
+  QCOMPARE(original.getSynergyAddress().getPort(), port);
+
+  std::stringstream saved;
+  saved << original;
+  Config reloaded(nullptr);
+  try {
+    saved >> reloaded;
+  } catch (const ServerConfigReadException &error) {
+    QFAIL(error.what());
+  }
+  QVERIFY(reloaded.getSynergyAddress().isValid());
+  QCOMPARE(reloaded.getSynergyAddress().getHostname(), hostname);
+  QCOMPARE(reloaded.getSynergyAddress().getPort(), port);
+}
+
+void ConfigReadTests::roundTripsSharingLayout()
+{
+  std::istringstream input(
+      "section: screens\n"
+      "  alpha:\n"
+      "    halfDuplexCapsLock = true\n"
+      "    halfDuplexNumLock = false\n"
+      "    halfDuplexScrollLock = true\n"
+      "    shift = ctrl\n"
+      "    ctrl = shift\n"
+      "    alt = altgr\n"
+      "    altgr = meta\n"
+      "    meta = super\n"
+      "    super = alt\n"
+      "    xtestIsXineramaUnaware = false\n"
+      "    preserveFocus = true\n"
+      "  beta:\n"
+      "    ctrl = none\n"
+      "end\n"
+      "section: links\n"
+      "  alpha:\n"
+      "    right(0,25) = beta(75,100)\n"
+      "  beta:\n"
+      "    left = alpha\n"
+      "end\n"
+      "section: aliases\n"
+      "  alpha:\n"
+      "    alpha.local\n"
+      "    old-alpha\n"
+      "  beta:\n"
+      "    beta.local\n"
+      "end\n"
+      "section: options\n"
+      "  heartbeat = 1500\n"
+      "  switchCorners = none +top-left +top-right +bottom-left +bottom-right\n"
+      "  switchCornerSize = 8\n"
+      "  switchDelay = 40\n"
+      "  switchDoubleTap = 250\n"
+      "  switchNeedsShift = true\n"
+      "  switchNeedsControl = false\n"
+      "  switchNeedsAlt = true\n"
+      "  relativeMouseMoves = false\n"
+      "  win32KeepForeground = true\n"
+      "  defaultLockToScreenState = false\n"
+      "  disableLockToScreen = false\n"
+      "  clipboardSharing = true\n"
+      "  clipboardSharingSize = 4096\n"
+      "  keystroke(Control+F1) = switchToScreen(beta)\n"
+      "end\n"
+  );
+  Config original(nullptr);
+  try {
+    input >> original;
+  } catch (const ServerConfigReadException &error) {
+    QFAIL(error.what());
+  }
+
+  std::stringstream saved;
+  saved << original;
+  Config reloaded(nullptr);
+  try {
+    saved >> reloaded;
+  } catch (const ServerConfigReadException &error) {
+    QFAIL(error.what());
+  }
+
+  QCOMPARE(original.getOptions("")->at(kOptionScreenSwitchCorners), s_allCornersMask);
+  QCOMPARE(reloaded.getOptions("")->at(kOptionScreenSwitchCorners), s_allCornersMask);
+  QCOMPARE(reloaded.getCanonicalName("alpha.local"), std::string("alpha"));
+  QCOMPARE(reloaded.getCanonicalName("old-alpha"), std::string("alpha"));
+  QCOMPARE(reloaded.getCanonicalName("beta.local"), std::string("beta"));
+  float position = 0.0f;
+  QCOMPARE(reloaded.getNeighbor("alpha", Direction::Right, 0.125f, &position), std::string("beta"));
+  QCOMPARE(position, 0.875f);
+  QCOMPARE(reloaded.getInputFilter()->format(""), original.getInputFilter()->format(""));
+  QVERIFY(reloaded == original);
+}
+
+void ConfigReadTests::parsesGlobalCornerToggles()
+{
+  std::istringstream input("section: options\n  switchCorners = all -top-right -bottom-left\nend\n");
+  Config config(nullptr);
+  try {
+    input >> config;
+  } catch (const ServerConfigReadException &error) {
+    QFAIL(error.what());
+  }
+  QCOMPARE(config.getOptions("")->at(kOptionScreenSwitchCorners), s_topLeftCornerMask | s_bottomRightCornerMask);
+}
+
+void ConfigReadTests::rejectsExtraGlobalCornerValues()
+{
+  std::istringstream input("section: options\n  switchCorners = none +top-left, bottom-right\nend\n");
+  Config config(nullptr);
+  QVERIFY_THROWS_EXCEPTION(ServerConfigReadException, input >> config);
+}
 
 void ConfigReadTests::parsesScreensAndLinks()
 {

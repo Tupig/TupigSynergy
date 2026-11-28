@@ -12,6 +12,12 @@ class ConfigReadTests : public QObject
 {
   Q_OBJECT
 private Q_SLOTS:
+  void initTestCase();
+  void roundTripsListenAddress_data();
+  void roundTripsListenAddress();
+  void roundTripsSharingLayout();
+  void parsesGlobalCornerToggles();
+  void rejectsExtraGlobalCornerValues();
   void parsesScreensAndLinks();
   void parsesGlobalOptions();
   void skipsWhitespaceOnlyLines();

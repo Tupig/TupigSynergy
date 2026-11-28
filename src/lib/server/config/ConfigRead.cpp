@@ -102,6 +102,7 @@ void Config::readSectionOptions(ConfigReadContext &s)
     ConfigReadContext::ArgList valueArgs;
     s.parseNameWithArgs("name", line, "=", i, name, nameArgs);
     ++i;
+    const auto valueStart = i;
     s.parseNameWithArgs("value", line, ",;\n", i, value, valueArgs);
 
     // Skip old protocol name
@@ -120,7 +121,9 @@ void Config::readSectionOptions(ConfigReadContext &s)
     } else if (name == "heartbeat") {
       addOption("", kOptionHeartbeat, s.parseInt(value));
     } else if (name == "switchCorners") {
-      addOption("", kOptionScreenSwitchCorners, s.parseCorners(value));
+      // The corner expression may contain several space-separated toggles.
+      i = line.find_first_of(",;", valueStart);
+      addOption("", kOptionScreenSwitchCorners, s.parseCorners(line.substr(valueStart, i - valueStart)));
     } else if (name == "switchCornerSize") {
       addOption("", kOptionScreenSwitchCornerSize, s.parseInt(value));
     } else if (name == "switchDelay") {
