@@ -45,7 +45,6 @@
     <util:RestartResource Id="LegacyCoreRestartResource" Path="[INSTALL_ROOT]@CMAKE_PROJECT_NAME@-core.exe" />
     <util:RestartResource Id="SharingGuiRestartResource" Path="[INSTALL_ROOT]bin\synergy.exe" />
     <util:RestartResource Id="SharingCoreRestartResource" Path="[INSTALL_ROOT]bin\@CMAKE_PROJECT_NAME@-core.exe" />
-    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALL_ROOT]" After="CostFinalize" Sequence="execute" />
     <UI>
        <Error Id="1610" Message="!(loc.UpdateFilesRequireRestart)" />
        <Error Id="1611" Message="!(loc.UpdateCouldNotCloseApplications)" />
