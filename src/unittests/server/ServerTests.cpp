@@ -17,12 +17,19 @@
 #include "server/ClientProxy.h"
 #include "server/Server.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QElapsedTimer>
+#include <QEventLoop>
+#include <QHostAddress>
 #include <QSslCertificate>
+#include <QTcpSocket>
 #include <QTimer>
 
+#include <algorithm>
 #include <functional>
+#include <memory>
+#include <vector>
 
 namespace {
 
@@ -67,6 +74,26 @@ bool pumpUntil(EventQueue &events, const QString &connectionFailure, const std::
   check.start(10);
   events.loop();
   return connectionFailure.isEmpty() && done();
+}
+
+// protocol_test::EventQueue deliberately records protocol events for unit tests
+// and its loop() does not run Qt's dispatcher. This private pump keeps the real
+// loopback sockets below isolated while delivering both queues deterministically.
+bool pumpLoopbackUntil(protocol_test::EventQueue &events, const std::function<bool()> &done)
+{
+  QElapsedTimer elapsed;
+  elapsed.start();
+  while (elapsed.elapsed() < 10000) {
+    events.drain();
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    events.drain();
+    if (done()) {
+      return true;
+    }
+    QTest::qWait(1);
+  }
+  events.drain();
+  return done();
 }
 
 bool trustCertificate(const QString &certificatePath, const std::string &databasePath)
@@ -337,6 +364,139 @@ void ServerTests::loopbackClientSwitchesAndReconnects()
     QCOMPARE(listener.connectionCount(), 0u);
     QCOMPARE(secondaryPlatform->disables, cycle);
   }
+}
+
+void ServerTests::loopbackClientListenerCapsPendingConnections()
+{
+  constexpr std::size_t kConnectionCapacity = 32;
+  protocol_test::PrivateSettings settings;
+  protocol_test::EventQueue events;
+  auto *primaryPlatform = new protocol_test::PlatformScreen(&events, true);
+  auto *secondaryPlatform = new protocol_test::PlatformScreen(&events, false);
+  synergy::Screen primaryScreen(primaryPlatform, &events);
+  synergy::Screen secondaryScreen(secondaryPlatform, &events);
+  PrimaryClient primary("primary", &primaryScreen);
+  synergy::server::Config config(&events);
+  QVERIFY(config.addScreen("primary"));
+  QVERIFY(config.addScreen("secondary"));
+  QVERIFY(config.addOption("", kOptionClipboardSharing, 0));
+
+  NetworkAddress listenAddress("127.0.0.1", 0);
+  listenAddress.resolve();
+  auto serverFactory = std::make_unique<LoopbackQtSocketFactory>(&events, TlsConfig{});
+  auto *boundFactory = serverFactory.get();
+  ClientListener listener(listenAddress, std::move(serverFactory), &events, SecurityLevel::PlainText);
+  const auto port = boundFactory->serverPort();
+  QVERIFY(port != 0);
+  Server server(config, &primary, &primaryScreen, &events, NetworkProtocol::Synergy, FileTransferSettings{});
+  listener.setServer(&server);
+  server.setListener(&listener);
+  events.addHandler(EventTypes::ClientListenerAccepted, &listener, [&](const auto &) {
+    if (auto *proxy = listener.getNextClient()) {
+      server.adoptClient(proxy);
+    }
+  });
+
+  std::size_t observedPeak = 0;
+  const auto observeCapacity = [&] { observedPeak = std::max(observedPeak, listener.connectionCount()); };
+  std::vector<std::unique_ptr<QTcpSocket>> pendingSockets;
+  pendingSockets.reserve(kConnectionCapacity);
+  for (std::size_t i = 0; i < kConnectionCapacity; ++i) {
+    auto socket = std::make_unique<QTcpSocket>();
+    QObject::connect(socket.get(), &QTcpSocket::connected, observeCapacity);
+    socket->connectToHost(QHostAddress::LocalHost, port);
+    pendingSockets.push_back(std::move(socket));
+  }
+  QVERIFY2(
+      pumpLoopbackUntil(
+          events,
+          [&] {
+            observeCapacity();
+            return listener.connectionCount() == kConnectionCapacity;
+          }
+      ),
+      "Timed out filling the listener's pending connection capacity"
+  );
+  QCOMPARE(listener.connectionCount(), kConnectionCapacity);
+
+  QTcpSocket rejectedSocket;
+  bool rejectedSocketConnected = false;
+  bool rejectedSocketClosed = false;
+  QObject::connect(&rejectedSocket, &QTcpSocket::connected, [&] {
+    rejectedSocketConnected = true;
+    observeCapacity();
+  });
+  QObject::connect(&rejectedSocket, &QTcpSocket::disconnected, [&] {
+    rejectedSocketClosed = true;
+    observeCapacity();
+  });
+  rejectedSocket.connectToHost(QHostAddress::LocalHost, port);
+  QVERIFY2(
+      pumpLoopbackUntil(
+          events,
+          [&] {
+            observeCapacity();
+            return rejectedSocketConnected && rejectedSocketClosed;
+          }
+      ),
+      "The over-capacity loopback connection was not promptly closed"
+  );
+  QCOMPARE(listener.connectionCount(), kConnectionCapacity);
+  QVERIFY(observedPeak <= kConnectionCapacity);
+
+  pendingSockets.back()->disconnectFromHost();
+  QVERIFY2(
+      pumpLoopbackUntil(
+          events,
+          [&] {
+            observeCapacity();
+            return listener.connectionCount() == kConnectionCapacity - 1;
+          }
+      ),
+      "Closing a pending connection did not release listener capacity"
+  );
+
+  int clientConnected = 0;
+  ClientConfig clientConfig;
+  clientConfig.useSecureNetwork = false;
+  Client client(
+      &events, "secondary", NetworkAddress("127.0.0.1", port), std::make_unique<QtSocketFactory>(&events, TlsConfig{}),
+      &secondaryScreen, clientConfig
+  );
+  events.addHandler(EventTypes::ClientConnected, client.getEventTarget(), [&](const auto &) {
+    ++clientConnected;
+    observeCapacity();
+  });
+  client.connect();
+  QVERIFY2(
+      pumpLoopbackUntil(
+          events,
+          [&] {
+            observeCapacity();
+            return clientConnected == 1 && client.isConnected() && server.getNumClients() == 2;
+          }
+      ),
+      "A recognized client did not complete the sharing handshake in the freed slot"
+  );
+  QCOMPARE(listener.connectionCount(), kConnectionCapacity);
+  QVERIFY(observedPeak <= kConnectionCapacity);
+
+  client.disconnect(nullptr);
+  for (const auto &socket : pendingSockets) {
+    socket->disconnectFromHost();
+  }
+  QVERIFY2(
+      pumpLoopbackUntil(
+          events,
+          [&] {
+            observeCapacity();
+            return !client.isConnected() && server.getNumClients() == 1 && listener.connectionCount() == 0;
+          }
+      ),
+      "Loopback capacity sockets were not all released during cleanup"
+  );
+  QCOMPARE(listener.connectionCount(), 0u);
+  QVERIFY(observedPeak <= kConnectionCapacity);
 }
 
 QTEST_MAIN(ServerTests)

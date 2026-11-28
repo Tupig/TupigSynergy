@@ -24,6 +24,7 @@ private Q_SLOTS:
   void configurationWithoutPrimaryIsRejected();
   void loopbackClientSwitchesAndReconnects_data();
   void loopbackClientSwitchesAndReconnects();
+  void loopbackClientListenerCapsPendingConnections();
   void SwitchToScreenInfo_alloc_screen();
   void KeyboardBroadcastInfo_alloc_stateAndSceens();
 
