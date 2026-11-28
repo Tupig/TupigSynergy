@@ -26,6 +26,8 @@ private Q_SLOTS:
   void fileLogRotatesAndReopens();
   void segmentedLogRotatesAtSizeAndMidnight();
   void segmentedLogPrunesOnlyManagedHistory();
+  void segmentedLogFlushesIdleDebug_data();
+  void segmentedLogFlushesIdleDebug();
 
 private:
   Log m_log;
