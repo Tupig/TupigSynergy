@@ -35,6 +35,25 @@ private Q_SLOTS:
     QVERIFY(!state.testAutoRepeat(true, false, 32));
   }
 
+  void readsLayoutLanguage_data()
+  {
+    QTest::addColumn<quint32>("layout");
+    QTest::addColumn<std::string>("expected");
+    QTest::newRow("english") << quint32(0x0409) << std::string("en");
+    QTest::newRow("simplified-chinese-ime") << quint32(0xe0010804) << std::string("zh");
+    QTest::newRow("japanese-ime") << quint32(0xe0010411) << std::string("ja");
+    QTest::newRow("no-layout") << quint32(0) << std::string();
+    QTest::newRow("invalid-language-id") << quint32(0xffff) << std::string();
+  }
+
+  void readsLayoutLanguage()
+  {
+    QFETCH(quint32, layout);
+    QFETCH(std::string, expected);
+    const auto handle = reinterpret_cast<HKL>(static_cast<ULONG_PTR>(layout));
+    QCOMPARE(MSWindowsKeyState::languageForLayout(handle), expected);
+  }
+
   void savedModifiersMergeOnlyChangedBits()
   {
     EventQueue events;

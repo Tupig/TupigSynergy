@@ -197,6 +197,44 @@ void KeyMapTests::mapKey_plainKey_mapsToItsButton()
   QVERIFY(!strokes.empty());
 }
 
+void KeyMapTests::mapKey_selectsValidLanguageGroup_data()
+{
+  QTest::addColumn<std::string>("language");
+  QTest::addColumn<int>("activeGroup");
+  QTest::addColumn<int>("expectedGroup");
+  QTest::newRow("valid-language") << std::string("en") << 0 << 1;
+  QTest::newRow("empty-language") << std::string() << 1 << 1;
+  QTest::newRow("stale-layout-list") << std::string("zh") << 1 << 1;
+  QTest::newRow("unknown-language") << std::string("ja") << 1 << 1;
+}
+
+void KeyMapTests::mapKey_selectsValidLanguageGroup()
+{
+  QFETCH(std::string, language);
+  QFETCH(int, activeGroup);
+  QFETCH(int, expectedGroup);
+
+  KeyMap keyMap;
+  KeyMap::KeyItem item;
+  item.m_id = 'a';
+  item.m_group = 0;
+  item.m_button = 0x20;
+  keyMap.addKeyEntry(item);
+  item.m_group = 1;
+  item.m_button = 0x21;
+  keyMap.addKeyEntry(item);
+  keyMap.setLanguageData({"", "en", "zh"});
+  keyMap.finish();
+
+  KeyMap::Keystrokes strokes;
+  KeyMap::ModifierToKeys modifiers;
+  KeyModifierMask state = 0;
+  const auto *mapped = keyMap.mapKey(strokes, 'a', activeGroup, modifiers, state, 0, false, language);
+  QVERIFY(mapped);
+  QCOMPARE(mapped->m_group, expectedGroup);
+  QCOMPARE(mapped->m_button, static_cast<KeyButton>(0x20 + expectedGroup));
+}
+
 void KeyMapTests::mapKey_unknownKey_returnsNull()
 {
   KeyMap keyMap;

@@ -91,6 +91,9 @@ public:
   */
   KeyButton virtualKeyToButton(UINT virtualKey) const;
 
+  //! The two-character language code used by the sharing protocol, if available.
+  static std::string languageForLayout(HKL layout);
+
   //! Map key event to a key
   /*!
   Converts a key event into a KeyID and the shadow modifier state

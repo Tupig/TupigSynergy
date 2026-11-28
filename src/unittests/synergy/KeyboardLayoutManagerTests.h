@@ -20,6 +20,7 @@ private Q_SLOTS:
   void localLayout();
   void missedLayout();
   void serializeLocalLayouts();
+  void unknownLocalLanguageDoesNotEnterWireAdvertisement();
   void layoutInstall();
 
 private:

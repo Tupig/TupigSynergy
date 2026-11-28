@@ -76,4 +76,17 @@ void KeyboardLayoutManagerTests::serializeLocalLayouts()
   QCOMPARE(manager.getSerializedLocalLayouts(), "ruenuk");
 }
 
+void KeyboardLayoutManagerTests::unknownLocalLanguageDoesNotEnterWireAdvertisement()
+{
+  const std::vector<std::string> localLayouts{"", "en", "zh"};
+  const synergy::KeyboardLayoutManager source(localLayouts);
+  QCOMPARE(source.getLocalLayouts(), localLayouts);
+  QCOMPARE(source.getSerializedLocalLayouts(), "enzh");
+
+  synergy::KeyboardLayoutManager receiver({"en"});
+  receiver.setRemoteLayouts(source.getSerializedLocalLayouts());
+  QCOMPARE(receiver.getRemoteLayouts(), (std::vector<std::string>{"en", "zh"}));
+  QCOMPARE(receiver.getMissedLayouts(), "zh");
+}
+
 QTEST_MAIN(KeyboardLayoutManagerTests)
