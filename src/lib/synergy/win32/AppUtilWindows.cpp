@@ -26,7 +26,7 @@
 #include <Windows.h>
 #include <conio.h>
 
-AppUtilWindows::AppUtilWindows(IEventQueue *events) : m_events(events), m_exitMode(kExitModeNormal)
+AppUtilWindows::AppUtilWindows(IEventQueue *events) : m_exitMode(kExitModeNormal), m_events(events)
 {
   if (SetConsoleCtrlHandler((PHANDLER_ROUTINE)consoleHandler, TRUE) == FALSE) {
     throw std::runtime_error(windowsErrorToString(GetLastError()));
@@ -172,7 +172,8 @@ HKL AppUtilWindows::getCurrentKeyboardLayout() const
 {
   HKL layout = nullptr;
 
-  GUITHREADINFO gti = {sizeof(GUITHREADINFO)};
+  GUITHREADINFO gti{};
+  gti.cbSize = sizeof(gti);
   if (GetGUIThreadInfo(0, &gti) && gti.hwndActive) {
     layout = GetKeyboardLayout(GetWindowThreadProcessId(gti.hwndActive, nullptr));
   } else {
