@@ -14,7 +14,7 @@
 #include <oleidl.h>
 
 //! Minimal IDropSource used with CF_HDROP when offering received files to Explorer.
-class MSWindowsDropSource : public IDropSource
+class MSWindowsDropSource final : public IDropSource
 {
 public:
   MSWindowsDropSource() = default;
@@ -31,7 +31,7 @@ private:
 };
 
 //! IDataObject wrapping a CF_HDROP HGLOBAL built from UTF-8 paths.
-class MSWindowsDropDataObject : public IDataObject
+class MSWindowsDropDataObject final : public IDataObject
 {
 public:
   explicit MSWindowsDropDataObject(const std::vector<std::string> &utf8Paths);
