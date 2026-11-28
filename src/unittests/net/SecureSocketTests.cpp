@@ -23,6 +23,7 @@
 #include "net/SecureUtils.h"
 #include "net/SocketMultiplexer.h"
 #include "net/TCPSocketFactory.h"
+#include "synergy/ipc/CoreIpcServer.h"
 
 #include <QElapsedTimer>
 #include <QFile>
@@ -163,6 +164,7 @@ private Q_SLOTS:
   {
     m_arch.init();
     m_log.setFilter(LogLevel::Level::Warning);
+    static synergy::core::ipc::CoreIpcServer ipc(nullptr);
     QVERIFY(m_directory.isValid());
     m_tls.certificatePath = m_directory.filePath("identity.pem").toStdString();
     m_tls.trustedServersDbPath = m_directory.filePath("servers.txt").toStdString();

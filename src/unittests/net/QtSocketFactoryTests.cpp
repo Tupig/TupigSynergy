@@ -19,6 +19,7 @@
 #include "net/SecureUtils.h"
 #include "net/SocketException.h"
 #include "net/TlsConfig.h"
+#include "synergy/ipc/CoreIpcServer.h"
 
 #if defined(Q_OS_WIN)
 #include "platform/win32/MSWindowsEventQueueBuffer.h"
@@ -66,6 +67,7 @@ void QtSocketFactoryTests::initTestCase()
 #if defined(Q_OS_WIN)
   arch.init();
 #endif
+  static synergy::core::ipc::CoreIpcServer ipc(nullptr);
 
   QVERIFY(m_directory.isValid());
   m_testDir = m_directory.path();
