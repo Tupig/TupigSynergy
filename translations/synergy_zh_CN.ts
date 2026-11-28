@@ -1445,6 +1445,10 @@ Additionally, check you are able to %1 the server config file: %2</source>
 <context>
     <name>QObject</name>
     <message>
+        <source>%1, built %2</source>
+        <translation>%1，构建日期：%2</translation>
+    </message>
+    <message>
         <source>Update to %1 available</source>
         <translation>可更新至 %1</translation>
     </message>
@@ -3041,6 +3045,38 @@ Package: %3</source>
 </context>
 <context>
     <name>GuiLogMessages</name>
+    <message>
+        <source>Active settings directory: %1</source>
+        <translation>当前设置目录：%1</translation>
+    </message>
+    <message>
+        <source>Switching to mode: %1</source>
+        <translation>正在切换工作模式：%1</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>未选择</translation>
+    </message>
+    <message>
+        <source>Saving server configuration</source>
+        <translation>正在保存服务端配置</translation>
+    </message>
+    <message>
+        <source>Settings loaded</source>
+        <translation>已读取设置</translation>
+    </message>
+    <message>
+        <source>Test mode is off. No test settings file: %1</source>
+        <translation>未找到测试设置文件，测试模式已关闭：%1</translation>
+    </message>
+    <message>
+        <source>Test mode is disabled in %1</source>
+        <translation>测试设置文件已关闭测试模式：%1</translation>
+    </message>
+    <message>
+        <source>Test mode enabled, settings loaded from %1</source>
+        <translation>测试模式已启用，已读取设置：%1</translation>
+    </message>
     <message>
         <source>Not requesting notification permission in dev build</source>
         <translation>开发版不请求通知权限</translation>

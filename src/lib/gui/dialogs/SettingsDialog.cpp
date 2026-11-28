@@ -552,7 +552,7 @@ void SettingsDialog::loadFromConfig()
     m_interfaceSetOnLoad = true;
   }
 
-  qDebug() << "load from config done";
+  qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "Settings loaded");
 
   updateTlsControls();
   updateControls();

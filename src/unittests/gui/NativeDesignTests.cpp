@@ -182,6 +182,7 @@ private Q_SLOTS:
   void windowSelectorsKeepTransactions();
   void shortPreferenceFieldsStayCompact();
   void fingerprintsShowFullHashAndRejectByDefault();
+  void aboutUsesBuildVersionAndCompactTitle_data();
   void aboutUsesBuildVersionAndCompactTitle();
   void aboutNoticesRemainReadableAndComplete_data();
   void aboutNoticesRemainReadableAndComplete();
@@ -851,8 +852,24 @@ void NativeDesignTests::fingerprintsShowFullHashAndRejectByDefault()
   QCOMPARE(dialog.result(), static_cast<int>(QDialog::Rejected));
 }
 
+void NativeDesignTests::aboutUsesBuildVersionAndCompactTitle_data()
+{
+  QTest::addColumn<bool>("chinese");
+  QTest::addColumn<QString>("suffix");
+  QTest::newRow("english") << false << QStringLiteral(", built ");
+  QTest::newRow("chinese") << true << QStringLiteral("，构建日期：");
+}
+
 void NativeDesignTests::aboutUsesBuildVersionAndCompactTitle()
 {
+  QFETCH(bool, chinese);
+  QFETCH(QString, suffix);
+  QTranslator translator;
+  if (chinese) {
+    QVERIFY(translator.load(QStringLiteral("synergy_zh_CN.qm"), QStringLiteral(UI_TEST_TRANSLATIONS_DIR)));
+    QVERIFY(QCoreApplication::installTranslator(&translator));
+  }
+
   AboutDialog dialog(nullptr);
   auto *version = dialog.findChild<QLabel *>(QStringLiteral("lblVersion"));
   auto *title = dialog.findChild<QLabel *>(QStringLiteral("lblName"));
@@ -861,15 +878,12 @@ void NativeDesignTests::aboutUsesBuildVersionAndCompactTitle()
   // V07-R2: the existing overlay appends a genuine compile-date suffix.
   // Compare the entire build-derived base, and validate any allowed metadata.
   const auto base = QString::fromLatin1(kDisplayVersion);
-  QCOMPARE(version->text().section(QLatin1Char(','), 0, 0), base);
-  if (version->text() != base) {
-    const QRegularExpression expression(
-        QRegularExpression::escape(base) + QStringLiteral(", built ([0-9]{4}-[0-9]{2}-[0-9]{2})$")
-    );
-    const auto match = expression.match(version->text());
-    QVERIFY(match.hasMatch());
-    QVERIFY(QDate::fromString(match.captured(1), Qt::ISODate).isValid());
-  }
+  const QRegularExpression expression(
+      QLatin1Char('^') + QRegularExpression::escape(base + suffix) + QStringLiteral("([0-9]{4}-[0-9]{2}-[0-9]{2})$")
+  );
+  const auto match = expression.match(version->text());
+  QVERIFY2(match.hasMatch(), qPrintable(version->text()));
+  QVERIFY(QDate::fromString(match.captured(1), Qt::ISODate).isValid());
   QVERIFY(title->minimumHeight() <= 32);
   title->ensurePolished();
   QCOMPARE(title->font().pixelSize(), 22);

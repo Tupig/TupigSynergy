@@ -218,7 +218,8 @@ MainWindow::MainWindow(const QString &instanceSocketName, std::unique_ptr<QLocal
   setupTrayIcon();
   updateScreenName();
 
-  qDebug().noquote() << "active settings path:" << Settings::settingsPath();
+  qDebug().noquote(
+  ) << QCoreApplication::translate("GuiLogMessages", "Active settings directory: %1").arg(Settings::settingsPath());
 
   // Force generation of a certificate on the host
   if (TlsUtility::isEnabled()) {
