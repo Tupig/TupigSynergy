@@ -3054,6 +3054,10 @@ Package: %3</source>
         <translation>正在跟踪日志文件：%1</translation>
     </message>
     <message>
+        <source> [log line truncated]</source>
+        <translation>［日志行显示已截断］</translation>
+    </message>
+    <message>
         <source>Hiding to the system tray</source>
         <translation>正在隐藏到系统托盘</translation>
     </message>

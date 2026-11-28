@@ -32,6 +32,8 @@ private Q_SLOTS:
   void handlePathChanged(const QString &path);
 
 private:
+  void resetCursor();
+  bool seekToCursor(QFile &file);
   void readCompleteLines(QFile &file);
 
   QFileSystemWatcher *m_watcher = nullptr;
@@ -39,6 +41,8 @@ private:
   QString m_directoryPath;
   qint64 m_lastPos = 0;
   QByteArray m_tailAnchor;
+  QByteArray m_pendingLine;
+  bool m_lineOverflow = false;
   bool m_directoryMode = false;
   QString m_currentSegment;
 };
