@@ -37,6 +37,7 @@
 
   <CPackWiXFragment Id="#PRODUCTFEATURE">
     <ComponentGroupRef Id="SynergyLogDirectories" />
+    <ComponentGroupRef Id="SynergyRuntimeDirectories" />
   </CPackWiXFragment>
 
   <CPackWiXFragment Id="#PRODUCT">

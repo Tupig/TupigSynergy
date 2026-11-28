@@ -103,7 +103,14 @@ goto :wait_for_service_log
 "%system_bin%\findstr.exe" /i /l /c:"SYSTEM" /c:"BUILTIN\Administrators" "%evidence%\service-log-acl.txt" >nul || goto :failed
 "%system_bin%\icacls.exe" "%install_root%\logs\accounts" > "%evidence%\account-log-acl.txt" || goto :failed
 "%system_bin%\findstr.exe" /i /l /c:"SYSTEM" /c:"BUILTIN\Administrators" "%evidence%\account-log-acl.txt" >nul || goto :failed
-"%system_bin%\icacls.exe" "%install_root%\bin" > "%evidence%\bin-acl.txt" || goto :failed
+set "stage=program_acls"
+call :verify_program_acl "%install_root%\bin" bin || goto :failed
+if exist "%install_root%\bin\Qt6Core.dll" (
+    if not exist "%install_root%\plugins\platforms\qwindows.dll" goto :failed
+)
+if exist "%install_root%\plugins\." (
+    call :verify_program_acl "%install_root%\plugins" plugins || goto :failed
+)
 set "stage=registry"
 "%system_bin%\reg.exe" query "%arp%" /s /f "%install_root%" /d /reg:64 > "%evidence%\registered-location.txt" || goto :failed
 "%system_bin%\findstr.exe" /i /l /c:"InstallLocation" "%evidence%\registered-location.txt" >nul || goto :failed
@@ -123,6 +130,8 @@ if exist "%install_root%\bin\synergy.exe" goto :quiet_removal_wait
 if exist "%install_root%\bin\synergy-core.exe" goto :quiet_removal_wait
 if exist "%install_root%\bin\synergy-daemon.exe" goto :quiet_removal_wait
 if exist "%install_root%\bin\uninstall.exe" goto :quiet_removal_wait
+if exist "%install_root%\bin\Qt6Core.dll" goto :quiet_removal_wait
+if exist "%install_root%\plugins\platforms\qwindows.dll" goto :quiet_removal_wait
 if not exist "%install_root%\logs\uninstall-sentinel.txt" goto :failed
 "%system_bin%\fc.exe" /b "%evidence%\uninstall-sentinel-expected.txt" "%install_root%\logs\uninstall-sentinel.txt" >nul || goto :failed
 copy /y "%install_root%\logs\uninstall-sentinel.txt" "%evidence%\uninstall-sentinel.txt" >nul || goto :failed
@@ -141,6 +150,16 @@ if defined legacy_msi (
     echo PASS: custom MSI path, registered location, service startup and standalone uninstall completed.
 )
 exit /b 0
+
+:verify_program_acl
+"%system_bin%\icacls.exe" "%~1" > "%evidence%\%~2-acl.txt" || exit /b 1
+pushd "%install_root%" || exit /b 1
+"%system_bin%\icacls.exe" "%~2" /save "%evidence%\%~2-acl.sddl" /T > "%evidence%\%~2-acl-save.txt"
+set "acl_result=%ERRORLEVEL%"
+popd
+if not "%acl_result%"=="0" exit /b 1
+cmake "-DACL_PATH=%evidence%\%~2-acl.sddl" "-DPROGRAM_DIRECTORY=%~2" -P "%~dp0verify-msi-runtime-acl.cmake" > "%evidence%\%~2-acl-check.txt" 2>&1
+exit /b %ERRORLEVEL%
 
 :await_running_service
 set /a service_wait=0

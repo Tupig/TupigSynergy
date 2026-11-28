@@ -608,6 +608,8 @@ jobs:
           path: |
             ${{ runner.temp }}/synergy-msi-upgrade-evidence/*-msi-exit-code.txt
             ${{ runner.temp }}/synergy-msi-upgrade-evidence/scenario-result.txt
+            ${{ runner.temp }}/synergy-msi-upgrade-evidence/*-acl.sddl
+            ${{ runner.temp }}/synergy-msi-upgrade-evidence/*-acl-check.txt
           if-no-files-found: ignore
           retention-days: 14
 
