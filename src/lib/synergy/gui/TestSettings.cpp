@@ -81,14 +81,15 @@ void TestSettings::load()
   m_allowExpiredLicenses = false;
 
   if (!QFile::exists(m_fileName)) {
-    qDebug().noquote() << "test settings file not found, test mode off:" << m_fileName;
+    const auto message = QCoreApplication::translate("GuiLogMessages", "Test mode is off. No test settings file: %1");
+    qDebug().noquote() << message.arg(m_fileName);
     return;
   }
 
   QSettings ini(m_fileName, QSettings::IniFormat);
   m_enabled = ini.value(QStringLiteral("test/enabled"), false).toBool();
   if (!m_enabled) {
-    qDebug().noquote() << "test settings file present but test/enabled=false:" << m_fileName;
+    qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "Test mode is disabled in %1").arg(m_fileName);
     return;
   }
   m_licensing = ini.value(QStringLiteral("test/licensing"), false).toBool();
@@ -101,7 +102,8 @@ void TestSettings::load()
   m_skipRemoteCheck = ini.value(QStringLiteral("features/skipRemoteCheck"), false).toBool();
   m_allowExpiredLicenses = ini.value(QStringLiteral("features/allowExpiredLicenses"), false).toBool();
 
-  qInfo().noquote() << "test mode enabled, loaded:" << m_fileName;
+  const auto message = QCoreApplication::translate("GuiLogMessages", "Test mode enabled, settings loaded from %1");
+  qInfo().noquote() << message.arg(m_fileName);
 }
 
 void TestSettings::reload()
