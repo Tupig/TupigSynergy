@@ -257,6 +257,55 @@ void ServerTests::unknownTargetDoesNotSwitch()
   QVERIFY(fixture.secondaryStream->written.empty());
 }
 
+void ServerTests::routesKeyEventsWithBroadcast_data()
+{
+  QTest::addColumn<bool>("broadcast");
+  QTest::addColumn<bool>("secondaryActive");
+  QTest::addColumn<QString>("broadcastTargets");
+  QTest::addColumn<QString>("keyTargets");
+  QTest::addColumn<bool>("receivesKey");
+  QTest::newRow("disabled-on-primary") << false << false << QString() << QString() << false;
+  QTest::newRow("disabled-on-secondary") << false << true << QString() << QString() << true;
+  QTest::newRow("broadcast-all") << true << false << QString() << QString() << true;
+  QTest::newRow("broadcast-selected") << true << false << QStringLiteral(":secondary:") << QString() << true;
+  QTest::newRow("broadcast-excluded") << true << true << QStringLiteral(":primary:") << QString() << false;
+  QTest::newRow("explicit-destination") << true << false << QStringLiteral(":primary:") << QStringLiteral(":secondary:")
+                                        << true;
+  QTest::newRow("explicit-exclusion") << true << true << QStringLiteral(":secondary:") << QStringLiteral(":primary:")
+                                      << false;
+}
+
+void ServerTests::routesKeyEventsWithBroadcast()
+{
+  QFETCH(bool, broadcast);
+  QFETCH(bool, secondaryActive);
+  QFETCH(QString, broadcastTargets);
+  QFETCH(QString, keyTargets);
+  QFETCH(bool, receivesKey);
+  protocol_test::ServerFixture fixture;
+  if (secondaryActive)
+    fixture.switchTo("secondary");
+  fixture.secondaryStream->written.clear();
+  auto *inputFilter = fixture.config.getInputFilter();
+  using Broadcast = Server::KeyboardBroadcastInfo;
+  Broadcast mode(broadcast ? Broadcast::kOn : Broadcast::kOff, broadcastTargets.toStdString());
+  QVERIFY(fixture.events.dispatchEvent(
+      Event(EventTypes::ServerKeyboardBroadcast, inputFilter, &mode, Event::EventFlags::DontFreeData)
+  ));
+
+  constexpr auto key = kKeyF4;
+  constexpr auto mask = KeyModifierShift;
+  IKeyState::KeyInfo input{key, mask, 14, 1, keyTargets.toStdString()};
+  QVERIFY(fixture.events.dispatchEvent(
+      Event(EventTypes::KeyStateKeyDown, inputFilter, &input, Event::EventFlags::DontFreeData)
+  ));
+  QVERIFY(fixture.events.dispatchEvent(
+      Event(EventTypes::KeyStateKeyUp, inputFilter, &input, Event::EventFlags::DontFreeData)
+  ));
+  const auto payload = protocol_test::integers16({key, mask});
+  QCOMPARE(fixture.secondaryStream->written, receivesKey ? "DKDN" + payload + "DKUP" + payload : std::string());
+}
+
 void ServerTests::configurationWithoutPrimaryIsRejected()
 {
   protocol_test::ServerFixture fixture;

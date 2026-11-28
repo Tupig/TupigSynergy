@@ -245,10 +245,11 @@ void Server::onKeyDown(KeyID id, KeyModifierMask mask, KeyButton button, const s
   assert(m_active != nullptr);
 
   // relay
-  if (!m_keyboardBroadcasting && IKeyState::KeyInfo::isDefault(screens)) {
+  const bool defaultTargets = IKeyState::KeyInfo::isDefault(screens);
+  if (!m_keyboardBroadcasting && defaultTargets) {
     m_active->keyDown(id, mask, button, lang);
   } else {
-    if (!screens && m_keyboardBroadcasting) {
+    if (defaultTargets) {
       screens = m_keyboardBroadcastingScreens.c_str();
       if (IKeyState::KeyInfo::isDefault(screens)) {
         screens = "*";
@@ -268,10 +269,11 @@ void Server::onKeyUp(KeyID id, KeyModifierMask mask, KeyButton button, const cha
   assert(m_active != nullptr);
 
   // relay
-  if (!m_keyboardBroadcasting && IKeyState::KeyInfo::isDefault(screens)) {
+  const bool defaultTargets = IKeyState::KeyInfo::isDefault(screens);
+  if (!m_keyboardBroadcasting && defaultTargets) {
     m_active->keyUp(id, mask, button);
   } else {
-    if (!screens && m_keyboardBroadcasting) {
+    if (defaultTargets) {
       screens = m_keyboardBroadcastingScreens.c_str();
       if (IKeyState::KeyInfo::isDefault(screens)) {
         screens = "*";
