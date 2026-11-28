@@ -79,7 +79,7 @@ if !ENTRY_COUNT! GTR 0 (
   "!COV_READER!" export --format=lcov @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\tests-only.profdata > build-coverage\coverage\coverage-tests-only.lcov 2>build-coverage\coverage\coverage-tests-only.txt || exit /b 1
 )
 "!COV_READER!" export --format=lcov @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\merged.profdata > build-coverage\coverage\coverage-executed.lcov 2>build-coverage\coverage\coverage-executed.txt || exit /b 1
-"!COV_READER!" export --summary-only @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\merged.profdata > build-coverage\coverage\coverage.json 2>build-coverage\coverage\coverage.txt || exit /b 1
+"!COV_READER!" export --summary-only --dump @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\merged.profdata > build-coverage\coverage\coverage.json 2>build-coverage\coverage\coverage.txt || exit /b 1
 findstr /i /c:"Unicode.cpp" build-coverage\coverage\coverage.json >nul || exit /b 1
 if not "%TEST_STATUS%"=="0" exit /b %TEST_STATUS%
 if not "%ENTRY_STATUS%"=="0" exit /b %ENTRY_STATUS%
