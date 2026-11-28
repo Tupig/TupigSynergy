@@ -12,6 +12,7 @@
 #include "base/EventQueueTimer.h"
 #include "client/Client.h"
 #include "common/Settings.h"
+#include "synergy/clipboard/IClipboard.h"
 
 #include <QCoreApplication>
 #include <QEvent>
@@ -264,6 +265,8 @@ public:
   int keyDowns = 0, keyUps = 0, keyRepeats = 0, mouseMoves = 0, mouseButtons = 0;
   mutable int relativeMoves = 0, mouseWheels = 0;
   int clipboardSets = 0, screensavers = 0, optionsCalls = 0;
+  mutable int clipboardReads = 0;
+  std::string clipboardText;
   int inputCalls() const
   {
     return keyDowns + keyUps + keyRepeats + mouseMoves + mouseButtons + relativeMoves + mouseWheels;
@@ -294,9 +297,16 @@ public:
     ++clipboardSets;
     return true;
   }
-  bool getClipboard(ClipboardID, IClipboard *) const override
+  bool getClipboard(ClipboardID, IClipboard *clipboard) const override
   {
-    return false;
+    ++clipboardReads;
+    if (clipboardText.empty() || !clipboard->open(0)) {
+      return false;
+    }
+    clipboard->empty();
+    clipboard->add(IClipboard::Format::Text, clipboardText);
+    clipboard->close();
+    return true;
   }
   void checkClipboards() override
   {

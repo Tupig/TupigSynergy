@@ -7,6 +7,7 @@
 
 #include "ServerTests.h"
 
+#include "OptionTypes.h"
 #include "ServerTestFixture.h"
 #include "base/EventQueue.h"
 #include "ipc/CoreIpcServer.h"
@@ -108,6 +109,42 @@ bool trustCertificate(const QString &certificatePath, const std::string &databas
 }
 
 } // namespace
+
+void ServerTests::clipboardSharingPolicy_data()
+{
+  QTest::addColumn<bool>("enabled");
+  QTest::addColumn<int>("limitKb");
+  QTest::addColumn<bool>("shares");
+  QTest::newRow("enabled") << true << 1 << true;
+  QTest::newRow("disabled") << false << 1 << false;
+  QTest::newRow("zero-limit") << true << 0 << false;
+}
+
+void ServerTests::clipboardSharingPolicy()
+{
+  QFETCH(bool, enabled);
+  QFETCH(int, limitKb);
+  QFETCH(bool, shares);
+  protocol_test::ServerFixture fixture(true, Direction::Right, true);
+  QVERIFY(fixture.config.addOption("", kOptionClipboardSharing, enabled));
+  QVERIFY(fixture.config.addOption("", kOptionClipboardSharingSize, limitKb));
+  QVERIFY(fixture.server->setConfig(fixture.config));
+
+  fixture.switchTo("secondary");
+  fixture.events.drain();
+  QVERIFY(fixture.secondaryStream->written.find("CINN") != std::string::npos);
+  QCOMPARE(fixture.platform->clipboardReads, shares ? static_cast<int>(kClipboardEnd) : 0);
+
+  fixture.secondaryStream->written.clear();
+  fixture.platform->clipboardText = "clipboard-policy-test";
+  IScreen::ClipboardInfo info{0, 0};
+  fixture.events.dispatchEvent(
+      Event(EventTypes::ClipboardChanged, fixture.primary.getEventTarget(), &info, Event::EventFlags::DontFreeData)
+  );
+  fixture.events.drain();
+  QCOMPARE(fixture.secondaryStream->written.find(fixture.platform->clipboardText) != std::string::npos, shares);
+  QCOMPARE(fixture.platform->clipboardReads, shares ? static_cast<int>(kClipboardEnd) + 1 : 0);
+}
 
 void ServerTests::SwitchToScreenInfo_alloc_screen()
 {

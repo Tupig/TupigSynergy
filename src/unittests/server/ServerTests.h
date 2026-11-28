@@ -22,6 +22,8 @@ private Q_SLOTS:
   void explicitSwitchReturnsToPrimary();
   void unknownTargetDoesNotSwitch();
   void configurationWithoutPrimaryIsRejected();
+  void clipboardSharingPolicy_data();
+  void clipboardSharingPolicy();
   void loopbackClientSwitchesAndReconnects_data();
   void loopbackClientSwitchesAndReconnects();
   void loopbackClientListenerCapsPendingConnections();

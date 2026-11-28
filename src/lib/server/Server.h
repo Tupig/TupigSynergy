@@ -336,6 +336,8 @@ private:
   // process options from configuration
   void processOptions();
 
+  bool clipboardSharingEnabled() const;
+
   // event handlers
   void handleShapeChanged(BaseClientProxy *client);
   void handleClipboardGrabbed(const Event &event, BaseClientProxy *client);
