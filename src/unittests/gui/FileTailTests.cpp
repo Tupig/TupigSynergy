@@ -43,6 +43,8 @@ private Q_SLOTS:
   void switchesPath();
   void followsRotatingDirectory();
   void handlesDirectoryNotificationForTrackedFile();
+  void waitsForCompleteUtf8Line_data();
+  void waitsForCompleteUtf8Line();
 };
 
 void FileTailTests::followsFirstCreation()
@@ -149,6 +151,42 @@ void FileTailTests::handlesDirectoryNotificationForTrackedFile()
   QCOMPARE(lines(spy), QStringList({QStringLiteral("after")}));
   QVERIFY(QMetaObject::invokeMethod(watcher, "directoryChanged", Qt::DirectConnection, Q_ARG(QString, temp.path())));
   QCOMPARE(lines(spy), QStringList({QStringLiteral("after")}));
+}
+
+void FileTailTests::waitsForCompleteUtf8Line_data()
+{
+  QTest::addColumn<bool>("directory");
+  QTest::newRow("single-file") << false;
+  QTest::newRow("segmented") << true;
+}
+
+void FileTailTests::waitsForCompleteUtf8Line()
+{
+  QFETCH(bool, directory);
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const auto path = temp.filePath(QStringLiteral("20261128120000.log"));
+  writeFile(path, QStringLiteral("before\n"));
+  FileTail tail(directory ? temp.path() : path);
+  QSignalSpy spy(&tail, &FileTail::newLine);
+  auto *watcher = tail.findChild<QFileSystemWatcher *>();
+  QVERIFY(watcher != nullptr);
+
+  const auto expected = QStringLiteral("服务端已就绪");
+  const auto wire = expected.toUtf8() + "\r\n";
+  QFile file(path);
+  QVERIFY(file.open(QIODevice::Append));
+  QCOMPARE(file.write(wire.constData(), 2), 2);
+  QVERIFY(file.flush());
+  QVERIFY(QMetaObject::invokeMethod(watcher, "fileChanged", Qt::DirectConnection, Q_ARG(QString, path)));
+  QVERIFY(spy.isEmpty());
+
+  QCOMPARE(file.write(wire.constData() + 2, wire.size() - 2), wire.size() - 2);
+  file.close();
+  QVERIFY(QMetaObject::invokeMethod(watcher, "fileChanged", Qt::DirectConnection, Q_ARG(QString, path)));
+  QCOMPARE(lines(spy), QStringList({expected}));
+  QVERIFY(QMetaObject::invokeMethod(watcher, "fileChanged", Qt::DirectConnection, Q_ARG(QString, path)));
+  QCOMPARE(lines(spy), QStringList({expected}));
 }
 
 QTEST_GUILESS_MAIN(FileTailTests)
