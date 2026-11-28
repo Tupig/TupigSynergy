@@ -24,6 +24,10 @@ private Q_SLOTS:
   void mapKey_plainKey_mapsToItsButton();
   void mapKey_unknownKey_returnsNull();
   void mapKey_requiredModifier_synthesizesModifierPress();
+  void mapKey_composesButtonsInOrder();
+  void addKeyCombination_rejectsEmptySequence();
+  void addKeyAlias_preservesExistingMappingAndUsesSource();
+  void halfDuplexButtonsAndModifiersAreIndependent();
   void parseModifiers_plusKey_keepsPlusAsKey();
   void parseKey_plusSymbol_parsesAsAsciiKey();
 

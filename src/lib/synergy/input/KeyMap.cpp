@@ -115,8 +115,7 @@ void KeyMap::addKeyAliasEntry(
 
 bool KeyMap::addKeyCombinationEntry(KeyID id, int32_t group, const KeyID *keys, uint32_t numKeys)
 {
-  // disallow kKeyNone
-  if (id == kKeyNone) {
+  if (id == kKeyNone || numKeys == 0) {
     return false;
   }
 

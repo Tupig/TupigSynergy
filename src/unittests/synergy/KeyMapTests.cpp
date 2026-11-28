@@ -257,6 +257,93 @@ void KeyMapTests::mapKey_requiredModifier_synthesizesModifierPress()
   QVERIFY(letterPressed);
 }
 
+void KeyMapTests::mapKey_composesButtonsInOrder()
+{
+  KeyMap keyMap;
+  KeyMap::KeyItem item;
+  item.m_id = 'a';
+  item.m_button = 0x20;
+  keyMap.addKeyEntry(item);
+  item.m_id = 'b';
+  item.m_button = 0x21;
+  keyMap.addKeyEntry(item);
+  keyMap.finish();
+
+  const KeyID unavailable[] = {'z', 'b'};
+  QVERIFY(!keyMap.addKeyCombinationEntry('c', 0, unavailable, 2));
+  const KeyID sequence[] = {'a', 'b'};
+  QVERIFY(keyMap.addKeyCombinationEntry('c', 0, sequence, 2));
+  QVERIFY(!keyMap.addKeyCombinationEntry('c', 0, sequence, 2));
+
+  KeyMap::Keystrokes strokes;
+  KeyMap::ModifierToKeys modifiers;
+  KeyModifierMask state = 0;
+  const auto *mapped = keyMap.mapKey(strokes, 'c', 0, modifiers, state, 0, false, "");
+  QVERIFY(mapped);
+  QCOMPARE(mapped->m_button, static_cast<KeyButton>(0x21));
+
+  std::vector<KeyButton> presses;
+  for (const auto &stroke : strokes) {
+    if (stroke.m_type == KeyMap::Keystroke::KeyType::Button && stroke.m_data.m_button.m_press)
+      presses.push_back(stroke.m_data.m_button.m_button);
+  }
+  const std::vector<KeyButton> expected{0x20, 0x21};
+  QCOMPARE(presses, expected);
+}
+
+void KeyMapTests::addKeyCombination_rejectsEmptySequence()
+{
+  KeyMap keyMap;
+  KeyMap::KeyItem item;
+  item.m_id = 'a';
+  item.m_button = 0x20;
+  keyMap.addKeyEntry(item);
+  keyMap.finish();
+
+  QVERIFY(!keyMap.addKeyCombinationEntry('c', 0, nullptr, 0));
+  const KeyID sequence[] = {'a'};
+  QVERIFY(keyMap.addKeyCombinationEntry('c', 0, sequence, 1));
+}
+
+void KeyMapTests::addKeyAlias_preservesExistingMappingAndUsesSource()
+{
+  KeyMap keyMap;
+  KeyMap::KeyItem item;
+  item.m_id = 'a';
+  item.m_button = 0x20;
+  keyMap.addKeyEntry(item);
+  item.m_id = 'b';
+  item.m_button = 0x21;
+  keyMap.addKeyEntry(item);
+  keyMap.finish();
+
+  keyMap.addKeyAliasEntry('b', 0, 0, 0, 'a', 0, 0);
+  keyMap.addKeyAliasEntry('c', 0, 0, 0, 'a', 0, 0);
+  keyMap.addKeyAliasEntry('d', 0, 0, 0, 'z', 0, 0);
+
+  const auto *existing = keyMap.findCompatibleKey('b', 0, 0, 0);
+  const auto *alias = keyMap.findCompatibleKey('c', 0, 0, 0);
+  QVERIFY(existing && existing->size() == 1);
+  QVERIFY(alias && alias->size() == 1);
+  QCOMPARE(existing->front().m_button, static_cast<KeyButton>(0x21));
+  QCOMPARE(alias->front().m_button, static_cast<KeyButton>(0x20));
+  QVERIFY(!keyMap.findCompatibleKey('d', 0, 0, 0));
+}
+
+void KeyMapTests::halfDuplexButtonsAndModifiersAreIndependent()
+{
+  KeyMap keyMap;
+  keyMap.addHalfDuplexButton(0x20);
+  keyMap.addHalfDuplexModifier(kKeyCapsLock);
+
+  QVERIFY(keyMap.isHalfDuplex('a', 0x20));
+  QVERIFY(keyMap.isHalfDuplex(kKeyCapsLock, 0x21));
+  QVERIFY(!keyMap.isHalfDuplex('a', 0x21));
+  keyMap.clearHalfDuplexModifiers();
+  QVERIFY(keyMap.isHalfDuplex('a', 0x20));
+  QVERIFY(!keyMap.isHalfDuplex(kKeyCapsLock, 0x21));
+}
+
 void KeyMapTests::parseModifiers_plusKey_keepsPlusAsKey()
 {
   std::string keystroke = "Control+Shift++";
