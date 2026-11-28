@@ -240,8 +240,10 @@ if(UNIX AND NOT APPLE)
 endif()
 # Six language/width groups exercise every tab, with time for layout to settle.
 # The individual geometry and interaction deadlines stay in the test cases.
-if(WIN32 OR APPLE)
-  # Native release runners have exceeded 90 seconds on Windows and 75 on macOS.
+if(WIN32)
+  # On GitHub's Windows runner the final layout row was still running at 120s.
+  set_tests_properties(MainWindowFlowTests PROPERTIES TIMEOUT 150)
+elseif(APPLE)
   set_tests_properties(MainWindowFlowTests PROPERTIES TIMEOUT 120)
 else()
   set_tests_properties(MainWindowFlowTests PROPERTIES TIMEOUT 60)
