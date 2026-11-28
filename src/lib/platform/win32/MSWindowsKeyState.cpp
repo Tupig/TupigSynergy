@@ -46,12 +46,12 @@ MSWindowsKeyState::MSWindowsKeyState(
       m_eventTarget(eventTarget),
       m_desks(desks),
       m_keyLayout(GetKeyboardLayout(0)),
+      m_events(events),
       m_fixTimer(nullptr),
       m_lastDown(0),
       m_useSavedModifiers(false),
       m_savedModifiers(0),
-      m_originalSavedModifiers(0),
-      m_events(events)
+      m_originalSavedModifiers(0)
 {
   init();
 }
@@ -64,12 +64,12 @@ MSWindowsKeyState::MSWindowsKeyState(
       m_eventTarget(eventTarget),
       m_desks(desks),
       m_keyLayout(GetKeyboardLayout(0)),
+      m_events(events),
       m_fixTimer(nullptr),
       m_lastDown(0),
       m_useSavedModifiers(false),
       m_savedModifiers(0),
-      m_originalSavedModifiers(0),
-      m_events(events)
+      m_originalSavedModifiers(0)
 {
   init();
 }
