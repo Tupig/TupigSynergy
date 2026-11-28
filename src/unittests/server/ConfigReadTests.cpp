@@ -8,6 +8,7 @@
 
 #include "server/Config.h"
 
+#include <limits>
 #include <sstream>
 #include <string>
 
@@ -148,6 +149,72 @@ void ConfigReadTests::roundTripsClipboardSharingSize()
   QCOMPARE(readback->at(kOptionClipboardSharingSize), size);
   QCOMPARE(readback->at(kOptionDefaultLockToScreenState), 1);
   QCOMPARE(readback->at(kOptionDisableLockToScreen), 0);
+}
+
+void ConfigReadTests::parseInt_data()
+{
+  QTest::addColumn<std::string>("value");
+  QTest::addColumn<bool>("valid");
+  QTest::newRow("min") << std::to_string(std::numeric_limits<OptionValue>::min()) << true;
+  QTest::newRow("max") << std::to_string(std::numeric_limits<OptionValue>::max()) << true;
+  QTest::newRow("plus") << std::string("+1") << true;
+  QTest::newRow("minus") << std::string("-1") << true;
+  QTest::newRow("leading-whitespace") << std::string(" 42") << true;
+  QTest::newRow("trailing-whitespace") << std::string("42 ") << false;
+  QTest::newRow("empty") << std::string() << false;
+  QTest::newRow("no-digit") << std::string("+") << false;
+  QTest::newRow("trailing") << std::string("12x") << false;
+  QTest::newRow("nul") << std::string("12\0x", 4) << false;
+  QTest::newRow("overflow") << std::to_string(static_cast<long long>(std::numeric_limits<OptionValue>::max()) + 1)
+                            << false;
+  QTest::newRow("underflow") << std::to_string(static_cast<long long>(std::numeric_limits<OptionValue>::min()) - 1)
+                             << false;
+  QTest::newRow("long-overflow") << std::string(64, '9') << false;
+}
+
+void ConfigReadTests::parseInt()
+{
+  QFETCH(std::string, value);
+  QFETCH(bool, valid);
+  std::istringstream input;
+  ConfigReadContext context(input);
+  try {
+    const auto parsed = context.parseInt(value);
+    QVERIFY(valid);
+    QCOMPARE(parsed, static_cast<OptionValue>(std::stoll(value)));
+  } catch (const ServerConfigReadException &) {
+    QVERIFY(!valid);
+  }
+}
+
+void ConfigReadTests::parseIntervalBoundaries_data()
+{
+  QTest::addColumn<ConfigReadContext::ArgList>("args");
+  QTest::addColumn<bool>("valid");
+  QTest::addColumn<Config::Interval>("expected");
+  QTest::newRow("default") << ConfigReadContext::ArgList{} << true << Config::Interval{0.0f, 1.0f};
+  QTest::newRow("fractional") << ConfigReadContext::ArgList{"0.5", "99.5"} << true << Config::Interval{0.005f, 0.995f};
+  QTest::newRow("nan-start") << ConfigReadContext::ArgList{"nan", "50"} << false << Config::Interval{};
+  QTest::newRow("nan-end") << ConfigReadContext::ArgList{"0", "nan"} << false << Config::Interval{};
+  QTest::newRow("whitespace") << ConfigReadContext::ArgList{" ", "50"} << false << Config::Interval{};
+  QTest::newRow("nul-start") << ConfigReadContext::ArgList{std::string("0\0x", 3), "50"} << false << Config::Interval{};
+  QTest::newRow("nul-end") << ConfigReadContext::ArgList{"0", std::string("50\0x", 4)} << false << Config::Interval{};
+}
+
+void ConfigReadTests::parseIntervalBoundaries()
+{
+  QFETCH(ConfigReadContext::ArgList, args);
+  QFETCH(bool, valid);
+  QFETCH(Config::Interval, expected);
+  std::istringstream input;
+  ConfigReadContext context(input);
+  try {
+    const auto parsed = context.parseInterval(args);
+    QVERIFY(valid);
+    QCOMPARE(parsed, expected);
+  } catch (const ServerConfigReadException &) {
+    QVERIFY(!valid);
+  }
 }
 
 QTEST_MAIN(ConfigReadTests)

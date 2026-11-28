@@ -18,8 +18,11 @@
 #include "server/Server.h"
 
 #include <assert.h>
+#include <cerrno>
+#include <cmath>
 #include <cstdlib>
 #include <istream>
+#include <limits>
 #include <ostream>
 
 using namespace synergy::string;
@@ -99,19 +102,18 @@ OptionValue ConfigReadContext::parseBoolean(const std::string &arg) const
 
 OptionValue ConfigReadContext::parseInt(const std::string &arg) const
 {
-  const char *s = arg.c_str();
+  const char *start = arg.c_str();
   char *end;
-  long tmp = strtol(s, &end, 10);
-  if (*end != '\0') {
-    // invalid characters
+  errno = 0;
+  const long long value = std::strtoll(start, &end, 10);
+  if (end == start || end != start + arg.size()) {
     throw ServerConfigReadException(*this, "invalid integer argument \"%{1}\"", arg);
   }
-  auto value = static_cast<OptionValue>(tmp);
-  if (value != tmp) {
-    // out of range
+  if (errno == ERANGE || value < std::numeric_limits<OptionValue>::min() ||
+      value > std::numeric_limits<OptionValue>::max()) {
     throw ServerConfigReadException(*this, "integer argument \"%{1}\" out of range", arg);
   }
-  return value;
+  return static_cast<OptionValue>(value);
 }
 
 OptionValue ConfigReadContext::parseModifierKey(const std::string &arg) const
@@ -220,12 +222,14 @@ Config::Interval ConfigReadContext::parseInterval(const ArgList &args) const
   }
 
   char *end;
-  double startValue = strtod(args[0].c_str(), &end);
-  if (end[0] != '\0') {
+  const char *startBound = args[0].c_str();
+  const double startValue = std::strtod(startBound, &end);
+  if (end != startBound + args[0].size() || !std::isfinite(startValue)) {
     throw ServerConfigReadException(*this, "invalid interval \"%{1}\"", concatArgs(args));
   }
-  double endValue = strtod(args[1].c_str(), &end);
-  if (end[0] != '\0') {
+  const char *endBound = args[1].c_str();
+  const double endValue = std::strtod(endBound, &end);
+  if (end != endBound + args[1].size() || !std::isfinite(endValue)) {
     throw ServerConfigReadException(*this, "invalid interval \"%{1}\"", concatArgs(args));
   }
 

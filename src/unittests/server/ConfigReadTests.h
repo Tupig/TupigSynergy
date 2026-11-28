@@ -18,4 +18,8 @@ private Q_SLOTS:
   void rejectsDataOutsideSection();
   void roundTripsClipboardSharingSize_data();
   void roundTripsClipboardSharingSize();
+  void parseInt_data();
+  void parseInt();
+  void parseIntervalBoundaries_data();
+  void parseIntervalBoundaries();
 };
