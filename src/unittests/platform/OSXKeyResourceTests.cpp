@@ -4,10 +4,14 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
+#include "../synergy/MockEventQueue.h"
 #include "OSXAutoTypes.h"
+#include "OSXKeyState.h"
 #include "OSXUchrKeyResource.h"
+#include "base/Log.h"
 
 #include <QTest>
+#include <type_traits>
 
 class OSXKeyResourceTests : public QObject
 {
@@ -81,6 +85,41 @@ private Q_SLOTS:
     QCOMPARE(IOSXKeyResource::getKeyID(0x1f), kKeyDown);
     QCOMPARE(IOSXKeyResource::getKeyID(0x7f), kKeyDelete);
   }
+
+  void buildsMapFromEnabledLayouts()
+  {
+    synergy::KeyMap map;
+    MockEventQueue events;
+    OSXKeyState state(&events, map, {}, false);
+    // Reads enabled layouts and builds the local map. No layout is selected.
+    state.updateKeyMap();
+    const auto *items = map.findCompatibleKey(kKeyF1, 0, 0, 0);
+    QVERIFY(items && !items->empty());
+    QCOMPARE(items->front().m_button, static_cast<KeyButton>(kVK_F1 + 1));
+    QVERIFY(map.isHalfDuplex(kKeyCapsLock, static_cast<KeyButton>(kVK_CapsLock + 1)));
+  }
+
+  void mapsFunctionKeyEventWithoutPosting()
+  {
+    MockEventQueue events;
+    OSXKeyState state(&events, {}, false);
+    using EventPtr = std::unique_ptr<std::remove_pointer_t<CGEventRef>, CFDeallocator>;
+    const EventPtr down(CGEventCreateKeyboardEvent(nullptr, kVK_F1, true), CFRelease);
+    const EventPtr up(CGEventCreateKeyboardEvent(nullptr, kVK_F1, false), CFRelease);
+    QVERIFY(down);
+    QVERIFY(up);
+
+    OSXKeyState::KeyIDs keys;
+    KeyModifierMask modifiers = KeyModifierAltGr;
+    QCOMPARE(state.mapKeyFromEvent(keys, &modifiers, down.get()), static_cast<KeyButton>(kVK_F1 + 1));
+    QCOMPARE(keys, OSXKeyState::KeyIDs{kKeyF1});
+    QCOMPARE(modifiers & KeyModifierAltGr, 0);
+    QCOMPARE(state.mapKeyFromEvent(keys, nullptr, up.get()), static_cast<KeyButton>(kVK_F1 + 1));
+    QCOMPARE(keys, OSXKeyState::KeyIDs{kKeyNone});
+  }
+
+private:
+  Log m_log;
 };
 
 QTEST_GUILESS_MAIN(OSXKeyResourceTests)
