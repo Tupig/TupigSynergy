@@ -83,7 +83,7 @@ void FileTail::setWatchedFile(const QString &filePath)
     }
     m_watcher->addPath(m_filePath);
   }
-  qDebug() << "starting file tail:" << m_filePath;
+  qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "Watching log file: %1").arg(m_filePath);
 }
 
 void FileTail::setWatchedDirectory(const QString &directoryPath)

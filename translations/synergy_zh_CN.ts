@@ -3046,6 +3046,46 @@ Package: %3</source>
 <context>
     <name>GuiLogMessages</name>
     <message>
+        <source>Loading server configuration</source>
+        <translation>正在读取服务端配置</translation>
+    </message>
+    <message>
+        <source>Watching log file: %1</source>
+        <translation>正在跟踪日志文件：%1</translation>
+    </message>
+    <message>
+        <source>Hiding to the system tray</source>
+        <translation>正在隐藏到系统托盘</translation>
+    </message>
+    <message>
+        <source>Quitting application</source>
+        <translation>正在退出应用</translation>
+    </message>
+    <message>
+        <source>Stopping the sharing engine</source>
+        <translation>正在停止共享引擎</translation>
+    </message>
+    <message>
+        <source>Ignoring client: %1</source>
+        <translation>已忽略客户端：%1</translation>
+    </message>
+    <message>
+        <source>Fingerprint prompt already handled</source>
+        <translation>已处理指纹提示</translation>
+    </message>
+    <message>
+        <source>The fingerprint is already trusted</source>
+        <translation>已信任此指纹</translation>
+    </message>
+    <message>
+        <source>Remembering that sharing was started</source>
+        <translation>已记录共享启动状态</translation>
+    </message>
+    <message>
+        <source>Sharing connection state changed: %1</source>
+        <translation>共享连接状态已变更：%1</translation>
+    </message>
+    <message>
         <source>Active settings directory: %1</source>
         <translation>当前设置目录：%1</translation>
     </message>

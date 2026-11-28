@@ -384,7 +384,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
       return;
     }
     Settings::setValue(Settings::Gui::WindowGeometry, geometry());
-    qDebug() << "hiding to tray";
+    qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "Hiding to the system tray");
     hide();
     event->ignore();
     return;
@@ -394,7 +394,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     Settings::setValue(Settings::Gui::WindowGeometry, geometry());
     Settings::setValue(Settings::Gui::AutoStartCore, m_coreProcess.isStarted());
   }
-  qDebug() << "quitting application";
+  qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "Quitting application");
 
   event->accept();
   QApplication::quit();

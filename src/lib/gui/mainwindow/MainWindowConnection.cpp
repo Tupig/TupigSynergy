@@ -141,7 +141,7 @@ void MainWindow::startCore(CoreStartSource source)
 
 void MainWindow::stopCore()
 {
-  qDebug() << "stopping core process";
+  qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "Stopping the sharing engine");
   m_coreProcess.stop();
   toggleCanRunCore(canRunCore());
 }
@@ -154,7 +154,7 @@ void MainWindow::handleLogLine(const QString &line)
 void MainWindow::handleUnrecognisedClient(const QString &clientName)
 {
   if (m_ignoredClients.contains(clientName)) {
-    qDebug("ignoring %s:", qPrintable(clientName));
+    qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "Ignoring client: %1").arg(clientName);
     return;
   }
 
@@ -268,7 +268,7 @@ void MainWindow::handlePeerFingerprint(const QString &fingerprint)
   const bool isClient = m_coreProcess.mode() == CoreMode::Client;
   auto *prompts = isClient ? &m_serverFingerprintPrompts : &m_clientFingerprintPrompts;
   if (prompts->pending.contains(sha256Text) || prompts->declined.contains(sha256Text)) {
-    qDebug("ignoring fingerprint, already handled");
+    qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "Fingerprint prompt already handled");
     return;
   }
 
@@ -277,7 +277,7 @@ void MainWindow::handlePeerFingerprint(const QString &fingerprint)
   db.read(databasePath);
 
   if (db.isTrusted(sha256)) {
-    qDebug("fingerprint is trusted");
+    qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "The fingerprint is already trusted");
     return;
   }
 
@@ -340,7 +340,7 @@ void MainWindow::coreProcessStateChanged(ProcessState state)
   using enum ProcessState;
   updateStatus();
   if (state == Started) {
-    qDebug() << "recording that core has started";
+    qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "Remembering that sharing was started");
     Settings::setValue(Settings::Gui::AutoStartCore, true);
   }
 
@@ -375,7 +375,8 @@ void MainWindow::coreProcessStateChanged(ProcessState state)
 
 void MainWindow::coreConnectionStateChanged(ConnectionState state)
 {
-  qDebug() << "core connection state changed:" << static_cast<int>(state);
+  qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "Sharing connection state changed: %1")
+                            .arg(static_cast<int>(state));
 
   updateStatus();
 
