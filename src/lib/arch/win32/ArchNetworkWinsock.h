@@ -95,7 +95,7 @@ private:
   [[noreturn]] void throwError(int) const override;
   [[noreturn]] void throwNameError(int) const override;
 
-  using EventList = std::list<WSAEVENT>;
+  using EventList = std::list<WSAEVENT *>;
 
   std::mutex m_mutex;
   EventList m_unblockEvents;

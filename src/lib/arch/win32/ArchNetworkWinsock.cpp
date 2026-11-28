@@ -85,17 +85,19 @@ ArchNetAddressImpl *ArchNetAddressImpl::alloc(size_t size)
 
 ArchNetworkWinsock::~ArchNetworkWinsock()
 {
+  for (const auto event : m_unblockEvents) {
+    if (event != nullptr && *event != WSA_INVALID_EVENT && WSACloseEvent_winsock != nullptr) {
+      WSACloseEvent_winsock(*event);
+    }
+    delete event;
+  }
+  m_unblockEvents.clear();
   if (s_networkModule != nullptr) {
     WSACleanup_winsock();
     ::FreeLibrary(s_networkModule);
 
     WSACleanup_winsock = nullptr;
     s_networkModule = nullptr;
-  }
-
-  EventList::iterator it;
-  for (it = m_unblockEvents.begin(); it != m_unblockEvents.end(); it++) {
-    delete *it;
   }
 }
 
