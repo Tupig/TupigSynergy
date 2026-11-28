@@ -307,7 +307,7 @@ if(BUILD_GUI)
   add_test(NAME R4VisualContractTests COMMAND $<TARGET_FILE:R4VisualProbe>)
   set_tests_properties(R4VisualContractTests PROPERTIES ENVIRONMENT "SYNERGY_R4_AUTOMATED=1" TIMEOUT 240
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui")
-  set_property(GLOBAL APPEND PROPERTY ${CMAKE_PROJECT_NAME}_tests R4VisualContractTests)
+  set_property(GLOBAL APPEND PROPERTY ${CMAKE_PROJECT_NAME}_tests R4VisualProbe)
 endif()
 
 # Bound hangs with per-target receipts rather than an unbounded native CI step.
