@@ -105,4 +105,49 @@ void ConfigReadTests::rejectsDataOutsideSection()
   QVERIFY(threw);
 }
 
+void ConfigReadTests::roundTripsClipboardSharingSize_data()
+{
+  QTest::addColumn<int>("size");
+  QTest::newRow("zero") << 0;
+  QTest::newRow("one") << 1;
+  QTest::newRow("4096") << 4096;
+}
+
+void ConfigReadTests::roundTripsClipboardSharingSize()
+{
+  QFETCH(int, size);
+  std::istringstream input(
+      "section: options\n  clipboardSharingSize = " + std::to_string(size) +
+      "\n  defaultLockToScreenState = true\n  disableLockToScreen = false\nend\n"
+  );
+  Config first(nullptr);
+  ConfigReadContext readFirst(input);
+  first.read(readFirst);
+  const auto *options = first.getOptions("");
+  QVERIFY(options != nullptr);
+  QCOMPARE(options->at(kOptionClipboardSharingSize), size);
+
+  std::ostringstream serialized;
+  serialized << first;
+  const auto output = serialized.str();
+  QVERIFY2(
+      output.find("clipboardSharingSize = " + std::to_string(size)) != std::string::npos,
+      qPrintable(QString::fromStdString(output))
+  );
+  QVERIFY2(
+      output.find("defaultLockToScreenState = true") != std::string::npos, qPrintable(QString::fromStdString(output))
+  );
+  QVERIFY2(output.find("disableLockToScreen = false") != std::string::npos, qPrintable(QString::fromStdString(output)));
+
+  std::istringstream reparsed(output);
+  Config second(nullptr);
+  ConfigReadContext readSecond(reparsed);
+  second.read(readSecond);
+  const auto *readback = second.getOptions("");
+  QVERIFY(readback != nullptr);
+  QCOMPARE(readback->at(kOptionClipboardSharingSize), size);
+  QCOMPARE(readback->at(kOptionDefaultLockToScreenState), 1);
+  QCOMPARE(readback->at(kOptionDisableLockToScreen), 0);
+}
+
 QTEST_MAIN(ConfigReadTests)

@@ -16,4 +16,6 @@ private Q_SLOTS:
   void parsesGlobalOptions();
   void rejectsUnknownSectionWithLineNumber();
   void rejectsDataOutsideSection();
+  void roundTripsClipboardSharingSize_data();
+  void roundTripsClipboardSharingSize();
 };
