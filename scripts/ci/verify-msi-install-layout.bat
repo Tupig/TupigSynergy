@@ -69,18 +69,33 @@ set "stage=registry"
 "%system_bin%\findstr.exe" /i /l /c:"InstallLocation" "%evidence%\registered-location.txt" >nul || goto :failed
 
 set "stage=removal"
-call :remove_msi || goto :failed
+start "" /wait "%install_root%\bin\uninstall.exe" /unknown >nul 2>&1
+if not errorlevel 1 goto :failed
+>"%evidence%\uninstall-sentinel-expected.txt" echo sentinel-preserved
+copy /y "%evidence%\uninstall-sentinel-expected.txt" "%install_root%\logs\uninstall-sentinel.txt" >nul || goto :failed
+start "" /wait "%install_root%\bin\uninstall.exe" /quiet
+if errorlevel 1 goto :failed
+set /a remove_wait=0
+:wait_for_quiet_removal
 "%system_bin%\sc.exe" query "%service_name%" > "%evidence%\service-removed.txt" 2>&1
-if not "%ERRORLEVEL%"=="1060" goto :failed
-if exist "%install_root%\bin\synergy.exe" goto :failed
-if exist "%install_root%\bin\uninstall.exe" goto :failed
+if not "%ERRORLEVEL%"=="1060" goto :quiet_removal_wait
+if exist "%install_root%\bin\synergy.exe" goto :quiet_removal_wait
+if exist "%install_root%\bin\synergy-core.exe" goto :quiet_removal_wait
+if exist "%install_root%\bin\synergy-daemon.exe" goto :quiet_removal_wait
+if exist "%install_root%\bin\uninstall.exe" goto :quiet_removal_wait
+if not exist "%install_root%\logs\uninstall-sentinel.txt" goto :failed
+"%system_bin%\fc.exe" /b "%evidence%\uninstall-sentinel-expected.txt" "%install_root%\logs\uninstall-sentinel.txt" >nul || goto :failed
+copy /y "%install_root%\logs\uninstall-sentinel.txt" "%evidence%\uninstall-sentinel.txt" >nul || goto :failed
+goto :quiet_removal_done
+:quiet_removal_wait
+if %remove_wait% GEQ 20 goto :failed
+"%system_bin%\ping.exe" -n 2 127.0.0.1 >nul
+set /a remove_wait+=1
+goto :wait_for_quiet_removal
+:quiet_removal_done
 
 echo PASS: custom MSI path, registered location, service startup and MSI removal.
 exit /b 0
-
-:remove_msi
-start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%evidence%\uninstall.log"
-exit /b %ERRORLEVEL%
 
 :failed
 echo ERROR: MSI layout or lifecycle check failed at stage %stage%. Logs: "%evidence%"
