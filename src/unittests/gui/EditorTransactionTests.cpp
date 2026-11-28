@@ -452,7 +452,9 @@ void EditorTransactionTests::logFollowsTailWhenLayoutChangesDuringScroll()
       scroll->setMaximum(value + 29);
     }
   });
-  scroll->setMaximum(scroll->maximum() + 1);
+  // Use the table's real range change. A synthetic maximum set here can be
+  // overwritten by QTableWidget before its deferred scroll runs on Windows.
+  log.appendLine(QStringLiteral("[time] INFO: appended record"));
   QTRY_VERIFY(reflowed);
   QTRY_COMPARE_WITH_TIMEOUT(scroll->value(), scroll->maximum(), 1000);
 }
