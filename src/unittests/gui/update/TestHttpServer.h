@@ -28,6 +28,7 @@ public:
     bool closeAfterPrefix = false;
     bool stallAfterPrefix = false;
     int resumeAfterMs = -1;
+    bool omitContentLength = false;
   };
 
   explicit TestHttpServer(QObject *parent = nullptr) : QTcpServer(parent)
@@ -130,9 +131,11 @@ protected:
         const auto prefix = ordinary.prefixLength >= 0 ? ordinary.prefixLength : ordinary.body.size();
         const auto sent = ordinary.body.left(static_cast<int>(qMin<qint64>(prefix, ordinary.body.size())));
         const auto ordinaryReason = ordinary.status == 200 ? QByteArrayLiteral("OK") : QByteArrayLiteral("Error");
+        const auto contentLength =
+            ordinary.omitContentLength ? QByteArray() : "Content-Length: " + QByteArray::number(length) + "\r\n";
         response = "HTTP/1.1 " + QByteArray::number(ordinary.status) + " " + ordinaryReason +
-                   "\r\nContent-Type: " + m_contentType + "\r\nContent-Length: " + QByteArray::number(length) + "\r\n" +
-                   m_extraHeaders + "Connection: close\r\n\r\n" + sent;
+                   "\r\nContent-Type: " + m_contentType + "\r\n" + contentLength + m_extraHeaders +
+                   "Connection: close\r\n\r\n" + sent;
         socket->write(response);
         if (ordinary.stallAfterPrefix) {
           if (ordinary.resumeAfterMs >= 0) {

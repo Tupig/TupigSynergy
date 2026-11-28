@@ -21,6 +21,7 @@
 #include <QSysInfo>
 
 #include <algorithm>
+#include <utility>
 
 namespace synergy::gui::update {
 namespace {
@@ -84,8 +85,14 @@ UpdateChecker::UpdateChecker(QObject *parent)
 
 UpdateChecker::~UpdateChecker()
 {
-  if (m_reply != nullptr) {
-    m_reply->abort();
+  abortCurrentReply();
+}
+
+void UpdateChecker::abortCurrentReply()
+{
+  if (auto *reply = std::exchange(m_reply, nullptr)) {
+    reply->abort();
+    reply->deleteLater();
   }
 }
 
@@ -176,12 +183,7 @@ QString UpdateChecker::sanitizedNotes(const QString &notes)
 void UpdateChecker::checkForUpdates()
 {
   qCDebug(updateLog).noquote() << tr("Checking for updates…");
-  if (m_reply != nullptr) {
-    auto *previous = m_reply;
-    m_reply = nullptr;
-    previous->abort();
-    previous->deleteLater();
-  }
+  abortCurrentReply();
 
   QNetworkRequest request(m_apiUrl);
   request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Synergy-UpdateChecker"));
@@ -193,6 +195,7 @@ void UpdateChecker::checkForUpdates()
 #endif
 
   auto *reply = m_network->get(request);
+  reply->setReadBufferSize(kResponseLimit + 1);
   m_reply = reply;
   // Capture the reply so a superseded request can never handle a newer one.
   connect(reply, &QNetworkReply::finished, this, [this, reply]() {
@@ -203,13 +206,19 @@ void UpdateChecker::checkForUpdates()
     reply->deleteLater();
     handleResponse(reply);
   });
-  connect(reply, &QNetworkReply::downloadProgress, this, [this, reply](qint64 received, qint64 total) {
-    if (m_reply != reply) {
+  const auto rejectOversized = [this, reply](qint64 size) {
+    if (m_reply != reply || size <= kResponseLimit) {
       return;
     }
-    if (received > kResponseLimit || total > kResponseLimit) {
-      reply->abort();
-    }
+    abortCurrentReply();
+    Q_EMIT failed(tr("GitHub Releases response is unexpectedly large."));
+  };
+  connect(reply, &QNetworkReply::metaDataChanged, this, [reply, rejectOversized]() {
+    rejectOversized(reply->header(QNetworkRequest::ContentLengthHeader).toLongLong());
+  });
+  connect(reply, &QIODevice::readyRead, this, [reply, rejectOversized]() { rejectOversized(reply->bytesAvailable()); });
+  connect(reply, &QNetworkReply::downloadProgress, this, [rejectOversized](qint64 received, qint64 total) {
+    rejectOversized(std::max(received, total));
   });
 }
 

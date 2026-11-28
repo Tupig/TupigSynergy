@@ -19,6 +19,13 @@ private Q_SLOTS:
   void malformedJsonFails();
   void refusalsOfferOfficialReleases_data();
   void refusalsOfferOfficialReleases();
+  void invalidReleaseMetadata_data();
+  void invalidReleaseMetadata();
+  void truncatesLongReleaseNotes();
+  void supersedingCheckIgnoresCanceledReply();
+  void destroyingCheckerDoesNotReportFailure();
+  void refusesOversizedResponseBeforeReadingBody_data();
+  void refusesOversizedResponseBeforeReadingBody();
   void selectsPlatformAsset();
   void rejectsMetadataRedirectOutsideApiOrigin();
   void prereleaseIsIgnored();

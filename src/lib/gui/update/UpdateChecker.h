@@ -68,6 +68,7 @@ Q_SIGNALS:
   void failed(const QString &reason, bool retryAvailable = true);
 
 private:
+  void abortCurrentReply();
   void handleResponse(QNetworkReply *reply);
   static QStringList defaultAssetSuffixes();
   static bool isAllowedReleaseUrl(const QUrl &url);
