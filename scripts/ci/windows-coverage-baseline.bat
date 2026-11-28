@@ -28,6 +28,7 @@ for /f "tokens=1,2,3" %%A in ("%SYNERGY_CI_VCPKG_CONFIG%") do (
 if not defined VCPKG_TOOLCHAIN exit /b 1
 cmake -S . -B build-coverage -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSKIP_BUILD_TESTS=ON -DSYNERGY_ENABLE_INTERACTIVE_TESTS=OFF -DSYNERGY_ENABLE_LTO=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DSYNERGY_CI_QT_NOTICES="%SYNERGY_CI_QT_NOTICES%" -DSYNERGY_CI_QT_NOTICES_SHA256="%SYNERGY_CI_QT_NOTICES_SHA256%" -DCMAKE_C_COMPILER="!CLANGCL!" -DCMAKE_CXX_COMPILER="!CLANGCL!" -DCMAKE_EXE_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_SHARED_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_C_FLAGS="/clang:-fprofile-instr-generate /clang:-fcoverage-mapping" -DCMAKE_CXX_FLAGS="/EHsc /clang:-fprofile-instr-generate /clang:-fcoverage-mapping /clang:-Wno-error=cast-function-type-mismatch /clang:-Wno-error=braced-scalar-init" !VCPKG_TOOLCHAIN! !VCPKG_TRIPLET! !VCPKG_MANIFEST! > build-coverage\coverage\configure.txt 2>&1 || exit /b 1
 if /i "%~1"=="object-probe" goto :object_probe
+if /i "%~1"=="core-entry-probe" goto :core_entry_probe
 rem Use the runner's separate LLVM distribution for COFF section alignment.
 rem Keep clang-cl and llvm-profdata from the same installation for raw profiles.
 set "COV_READER=%ProgramFiles%\LLVM\bin\llvm-cov.exe"
@@ -78,6 +79,15 @@ findstr /i /c:"Unicode.cpp" build-coverage\coverage\coverage.json >nul || exit /
 if not "%TEST_STATUS%"=="0" exit /b %TEST_STATUS%
 if not "%ENTRY_STATUS%"=="0" exit /b %ENTRY_STATUS%
 exit /b 0
+
+:core_entry_probe
+cmake --build build-coverage --target synergy-core --parallel 4 --verbose > build-coverage\coverage\build.txt 2>&1 || exit /b 1
+set "QT_QPA_PLATFORM=windows"
+set "QT_STYLE_OVERRIDE=fusion"
+cmake "-DCOVERAGE_BUILD=%CD%/build-coverage" -DCORE_ONLY=ON -P scripts/ci/windows-coverage-entry.cmake > build-coverage\coverage\product-entry.txt 2>&1
+set ENTRY_STATUS=%ERRORLEVEL%
+"%SystemRoot%\System32\wevtutil.exe" qe Application "/q:*[System[Provider[@Name='SideBySide']]]" /rd:true /c:8 /f:text > build-coverage\coverage\loader-events.txt 2>&1
+exit /b %ENTRY_STATUS%
 
 :object_probe
 set "PROBE_DIR=build-coverage\coverage"
