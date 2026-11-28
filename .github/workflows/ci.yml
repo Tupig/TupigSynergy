@@ -59,4 +59,7 @@ jobs:
             build-coverage/coverage/*.txt
             build-coverage/coverage/*.json
             build-coverage/coverage/*.xml
+            build-coverage/coverage/*.lcov
+            build-coverage/coverage/objects.rsp
+            build-coverage/src/unittests/test-results/MainWindowFlowTests.txt
           if-no-files-found: warn

@@ -38,9 +38,18 @@ set TEST_STATUS=%ERRORLEVEL%
 for %%P in (build-coverage\coverage\native-*.profraw) do if exist "%%~fP" echo "%%~fP">>build-coverage\coverage\profiles.rsp
 "!LLVM_BIN!llvm-profdata.exe" merge -sparse @build-coverage\coverage\profiles.rsp -o build-coverage\coverage\merged.profdata > build-coverage\coverage\profdata.txt 2>&1 || exit /b 1
 >build-coverage\coverage\objects.rsp type nul
-for /r build-coverage\bin %%B in (*.exe) do if exist "%%~fB" echo -object="%%~fB">>build-coverage\coverage\objects.rsp
-for /r build-coverage\src\unittests %%B in (*.exe) do if exist "%%~fB" echo -object="%%~fB">>build-coverage\coverage\objects.rsp
-for /r build-coverage\src\lib %%B in (*.lib) do if exist "%%~fB" echo -object="%%~fB">>build-coverage\coverage\objects.rsp
+rem Enumerate production compiler objects; archives may corrupt COFF coverage section boundaries.
+for /r build-coverage\src\apps %%B in (*.obj) do if exist "%%~fB" echo -object="%%~fB">>build-coverage\coverage\objects.rsp
+for /r build-coverage\src\lib %%B in (*.obj) do if exist "%%~fB" echo -object="%%~fB">>build-coverage\coverage\objects.rsp
+(
+  echo only_zero_coverage_input
+  echo 0
+  echo 1
+  echo 0
+)>build-coverage\coverage\zero.proftext
+"!LLVM_BIN!llvm-profdata.exe" merge build-coverage\coverage\zero.proftext -o build-coverage\coverage\zero.profdata > build-coverage\coverage\zero-profdata.txt 2>&1 || exit /b 1
+"!LLVM_BIN!llvm-cov.exe" export --format=lcov @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\zero.profdata > build-coverage\coverage\coverage-zero.lcov 2>build-coverage\coverage\coverage-zero.txt || exit /b 1
+"!LLVM_BIN!llvm-cov.exe" export --format=lcov @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\merged.profdata > build-coverage\coverage\coverage-executed.lcov 2>build-coverage\coverage\coverage-executed.txt || exit /b 1
 "!LLVM_BIN!llvm-cov.exe" export --summary-only @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\merged.profdata > build-coverage\coverage\coverage.json 2>build-coverage\coverage\coverage.txt || exit /b 1
 findstr /i /c:"Unicode.cpp" build-coverage\coverage\coverage.json >nul || exit /b 1
 if not "%TEST_STATUS%"=="0" exit /b %TEST_STATUS%
