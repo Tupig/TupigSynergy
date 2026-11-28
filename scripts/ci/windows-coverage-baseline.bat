@@ -27,6 +27,7 @@ for /f "tokens=1,2,3" %%A in ("%SYNERGY_CI_VCPKG_CONFIG%") do (
 )
 if not defined VCPKG_TOOLCHAIN exit /b 1
 cmake -S . -B build-coverage -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSKIP_BUILD_TESTS=ON -DSYNERGY_ENABLE_INTERACTIVE_TESTS=OFF -DSYNERGY_ENABLE_LTO=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DSYNERGY_CI_QT_NOTICES="%SYNERGY_CI_QT_NOTICES%" -DSYNERGY_CI_QT_NOTICES_SHA256="%SYNERGY_CI_QT_NOTICES_SHA256%" -DCMAKE_C_COMPILER="!CLANGCL!" -DCMAKE_CXX_COMPILER="!CLANGCL!" -DCMAKE_EXE_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_SHARED_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_C_FLAGS="/clang:-fprofile-instr-generate /clang:-fcoverage-mapping" -DCMAKE_CXX_FLAGS="/EHsc /clang:-fprofile-instr-generate /clang:-fcoverage-mapping /clang:-Wno-error=cast-function-type-mismatch /clang:-Wno-error=braced-scalar-init" !VCPKG_TOOLCHAIN! !VCPKG_TRIPLET! !VCPKG_MANIFEST! > build-coverage\coverage\configure.txt 2>&1 || exit /b 1
+if /i "%~1"=="object-probe" goto :object_probe
 cmake --build build-coverage --parallel 4 -- -k 0 > build-coverage\coverage\build.txt 2>&1 || exit /b 1
 set "QT_QPA_FONTDIR=%SystemRoot%\Fonts"
 set "QT_QPA_PLATFORM=windows"
@@ -53,4 +54,32 @@ for /r build-coverage\src\lib %%B in (*.obj) do if exist "%%~fB" echo -object="%
 "!LLVM_BIN!llvm-cov.exe" export --summary-only @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\merged.profdata > build-coverage\coverage\coverage.json 2>build-coverage\coverage\coverage.txt || exit /b 1
 findstr /i /c:"Unicode.cpp" build-coverage\coverage\coverage.json >nul || exit /b 1
 if not "%TEST_STATUS%"=="0" exit /b %TEST_STATUS%
+exit /b 0
+
+:object_probe
+set "PROBE_DIR=build-coverage\coverage"
+set "PROBE_TARGET=src/lib/arch/CMakeFiles/arch.dir/win32/ArchLogWindows.cpp.obj"
+cmake --build build-coverage --target "!PROBE_TARGET!" > "!PROBE_DIR!\build.txt" 2>&1 || exit /b 1
+copy /y "build-coverage\!PROBE_TARGET:/=\!" "!PROBE_DIR!\ArchLogWindows.obj" >nul || exit /b 1
+(
+  echo int branch^(int value^) { return value ^> 10 ? value + 1 : value - 1; }
+  echo int leaf^(int value^) { return value + 9; }
+)> "!PROBE_DIR!\fixture.cpp"
+"!CLANGCL!" /nologo /c /O2 /Zi /clang:-fprofile-instr-generate /clang:-fcoverage-mapping /Fo"!PROBE_DIR!\fixture.obj" /Fd"!PROBE_DIR!\fixture.pdb" "!PROBE_DIR!\fixture.cpp" > "!PROBE_DIR!\fixture-build.txt" 2>&1 || exit /b 1
+(
+  echo only_zero_coverage_input
+  echo 0
+  echo 1
+  echo 0
+)> "!PROBE_DIR!\zero.proftext"
+"!LLVM_BIN!llvm-profdata.exe" merge "!PROBE_DIR!\zero.proftext" -o "!PROBE_DIR!\zero.profdata" > "!PROBE_DIR!\zero-profdata.txt" 2>&1 || exit /b 1
+>"!PROBE_DIR!\objects.rsp" echo -object="%CD%\!PROBE_DIR!\ArchLogWindows.obj"
+call :probe_cov fixture "!PROBE_DIR!\fixture.obj"
+call :probe_cov direct "!PROBE_DIR!\ArchLogWindows.obj"
+call :probe_cov response @"!PROBE_DIR!\objects.rsp"
+exit /b 0
+
+:probe_cov
+"!LLVM_BIN!llvm-cov.exe" export --format=lcov %2 -instr-profile="!PROBE_DIR!\zero.profdata" > "!PROBE_DIR!\%1.lcov" 2> "!PROBE_DIR!\%1.txt"
+>> "!PROBE_DIR!\export-status.txt" echo %1 !ERRORLEVEL!
 exit /b 0
