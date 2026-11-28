@@ -40,13 +40,13 @@ jobs:
         with:
           qt-version: 6.10.3
           vcpkg-triplet: x64-windows-release
-      - name: Capture failing coverage object
+      - name: Build and test coverage baseline
         shell: cmd
         env:
           SYNERGY_CI_VCPKG_CONFIG: ${{ steps.get-deps.outputs.vcpkg-cmake-config }}
           SYNERGY_CI_QT_NOTICES: ${{ steps.get-deps.outputs.qt-notice-root }}
           SYNERGY_CI_QT_NOTICES_SHA256: ${{ steps.get-deps.outputs.qt-notice-sha256 }}
-        run: scripts\ci\windows-coverage-baseline.bat object-probe
+        run: scripts\ci\windows-coverage-baseline.bat
       - name: Upload coverage evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

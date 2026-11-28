@@ -28,9 +28,16 @@ for /f "tokens=1,2,3" %%A in ("%SYNERGY_CI_VCPKG_CONFIG%") do (
 if not defined VCPKG_TOOLCHAIN exit /b 1
 cmake -S . -B build-coverage -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSKIP_BUILD_TESTS=ON -DSYNERGY_ENABLE_INTERACTIVE_TESTS=OFF -DSYNERGY_ENABLE_LTO=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DSYNERGY_CI_QT_NOTICES="%SYNERGY_CI_QT_NOTICES%" -DSYNERGY_CI_QT_NOTICES_SHA256="%SYNERGY_CI_QT_NOTICES_SHA256%" -DCMAKE_C_COMPILER="!CLANGCL!" -DCMAKE_CXX_COMPILER="!CLANGCL!" -DCMAKE_EXE_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_SHARED_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_C_FLAGS="/clang:-fprofile-instr-generate /clang:-fcoverage-mapping" -DCMAKE_CXX_FLAGS="/EHsc /clang:-fprofile-instr-generate /clang:-fcoverage-mapping /clang:-Wno-error=cast-function-type-mismatch /clang:-Wno-error=braced-scalar-init" !VCPKG_TOOLCHAIN! !VCPKG_TRIPLET! !VCPKG_MANIFEST! > build-coverage\coverage\configure.txt 2>&1 || exit /b 1
 if /i "%~1"=="object-probe" goto :object_probe
+rem Use the runner's separate LLVM distribution for COFF section alignment.
+rem Keep clang-cl and llvm-profdata from the same installation for raw profiles.
+set "COV_READER=%ProgramFiles%\LLVM\bin\llvm-cov.exe"
+if not exist "!COV_READER!" exit /b 1
+"!COV_READER!" --version > build-coverage\coverage\reader-version.txt || exit /b 1
+findstr /r /c:"LLVM version 2[0-9]\." build-coverage\coverage\reader-version.txt >nul || exit /b 1
 cmake --build build-coverage --parallel 4 -- -k 0 > build-coverage\coverage\build.txt 2>&1 || exit /b 1
 set "QT_QPA_FONTDIR=%SystemRoot%\Fonts"
 set "QT_QPA_PLATFORM=windows"
+set "QT_STYLE_OVERRIDE=fusion"
 set "LIB=!RESOURCE_DIR!\lib\windows;%LIB%"
 set LLVM_PROFILE_FILE=%CD%\build-coverage\coverage\native-%%p.profraw
 ctest --test-dir build-coverage\src\unittests --build-config RelWithDebInfo --output-on-failure --no-tests=error --output-junit "%CD%\build-coverage\coverage\ctest.xml" > build-coverage\coverage\ctest.txt 2>&1
@@ -49,9 +56,9 @@ for /r build-coverage\src\lib %%B in (*.obj) do if exist "%%~fB" echo -object="%
   echo 0
 )>build-coverage\coverage\zero.proftext
 "!LLVM_BIN!llvm-profdata.exe" merge build-coverage\coverage\zero.proftext -o build-coverage\coverage\zero.profdata > build-coverage\coverage\zero-profdata.txt 2>&1 || exit /b 1
-"!LLVM_BIN!llvm-cov.exe" export --format=lcov @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\zero.profdata > build-coverage\coverage\coverage-zero.lcov 2>build-coverage\coverage\coverage-zero.txt || exit /b 1
-"!LLVM_BIN!llvm-cov.exe" export --format=lcov @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\merged.profdata > build-coverage\coverage\coverage-executed.lcov 2>build-coverage\coverage\coverage-executed.txt || exit /b 1
-"!LLVM_BIN!llvm-cov.exe" export --summary-only @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\merged.profdata > build-coverage\coverage\coverage.json 2>build-coverage\coverage\coverage.txt || exit /b 1
+"!COV_READER!" export --format=lcov @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\zero.profdata > build-coverage\coverage\coverage-zero.lcov 2>build-coverage\coverage\coverage-zero.txt || exit /b 1
+"!COV_READER!" export --format=lcov @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\merged.profdata > build-coverage\coverage\coverage-executed.lcov 2>build-coverage\coverage\coverage-executed.txt || exit /b 1
+"!COV_READER!" export --summary-only @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\merged.profdata > build-coverage\coverage\coverage.json 2>build-coverage\coverage\coverage.txt || exit /b 1
 findstr /i /c:"Unicode.cpp" build-coverage\coverage\coverage.json >nul || exit /b 1
 if not "%TEST_STATUS%"=="0" exit /b %TEST_STATUS%
 exit /b 0
