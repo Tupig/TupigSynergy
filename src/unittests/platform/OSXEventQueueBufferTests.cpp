@@ -36,7 +36,7 @@ private Q_SLOTS:
     QVERIFY(queue.addEvent(42));
     QVERIFY(queue.addEvent(17));
     QVERIFY(!queue.isEmpty());
-    queue.waitForEvent(0.0);
+    queue.waitForEvent(-1.0);
     QCOMPARE(queue.getEvent(event, id), IEventQueueBuffer::Type::User);
     QCOMPARE(id, 42u);
     QCOMPARE(queue.getEvent(event, id), IEventQueueBuffer::Type::User);
@@ -60,26 +60,25 @@ private Q_SLOTS:
     std::promise<uint32_t> delivered;
     auto started = waiting.get_future();
     auto received = delivered.get_future();
-    {
-      const std::jthread consumer([&] {
-        waiting.set_value();
-        queue.waitForEvent(-1.0);
-        Event event;
-        uint32_t id = 0;
-        if (queue.getEvent(event, id) == IEventQueueBuffer::Type::User)
-          delivered.set_value(id);
-        else
-          delivered.set_value(0);
-      });
-      started.wait();
-      const auto before = received.wait_for(20ms);
-      const bool added = queue.addEvent(71);
-      const auto after = received.wait_for(2s);
-      QCOMPARE(before, std::future_status::timeout);
-      QVERIFY(added);
-      QCOMPARE(after, std::future_status::ready);
-      QCOMPARE(received.get(), 71u);
-    }
+    std::thread consumer([&] {
+      waiting.set_value();
+      queue.waitForEvent(3.0);
+      Event event;
+      uint32_t id = 0;
+      if (queue.getEvent(event, id) == IEventQueueBuffer::Type::User)
+        delivered.set_value(id);
+      else
+        delivered.set_value(0);
+    });
+    started.wait();
+    const auto before = received.wait_for(20ms);
+    const bool added = queue.addEvent(71);
+    const auto after = received.wait_for(2s);
+    consumer.join();
+    QCOMPARE(before, std::future_status::timeout);
+    QVERIFY(added);
+    QCOMPARE(after, std::future_status::ready);
+    QCOMPARE(received.get(), 71u);
     QVERIFY(queue.isEmpty());
   }
 
