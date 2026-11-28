@@ -340,8 +340,8 @@ void ConfigReadTests::parseInt_data()
 {
   QTest::addColumn<std::string>("value");
   QTest::addColumn<bool>("valid");
-  QTest::newRow("min") << std::to_string(std::numeric_limits<OptionValue>::min()) << true;
-  QTest::newRow("max") << std::to_string(std::numeric_limits<OptionValue>::max()) << true;
+  QTest::newRow("min") << std::to_string((std::numeric_limits<OptionValue>::min)()) << true;
+  QTest::newRow("max") << std::to_string((std::numeric_limits<OptionValue>::max)()) << true;
   QTest::newRow("plus") << std::string("+1") << true;
   QTest::newRow("minus") << std::string("-1") << true;
   QTest::newRow("leading-whitespace") << std::string(" 42") << true;
@@ -350,9 +350,9 @@ void ConfigReadTests::parseInt_data()
   QTest::newRow("no-digit") << std::string("+") << false;
   QTest::newRow("trailing") << std::string("12x") << false;
   QTest::newRow("nul") << std::string("12\0x", 4) << false;
-  QTest::newRow("overflow") << std::to_string(static_cast<long long>(std::numeric_limits<OptionValue>::max()) + 1)
+  QTest::newRow("overflow") << std::to_string(static_cast<long long>((std::numeric_limits<OptionValue>::max)()) + 1)
                             << false;
-  QTest::newRow("underflow") << std::to_string(static_cast<long long>(std::numeric_limits<OptionValue>::min()) - 1)
+  QTest::newRow("underflow") << std::to_string(static_cast<long long>((std::numeric_limits<OptionValue>::min)()) - 1)
                              << false;
   QTest::newRow("long-overflow") << std::string(64, '9') << false;
 }
