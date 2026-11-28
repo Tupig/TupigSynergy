@@ -288,7 +288,10 @@ void ServerTests::loopbackClientSwitchesAndReconnects()
   events.addHandler(EventTypes::ClientConnectionFailed, client.getEventTarget(), recordFailure);
   events.addHandler(EventTypes::ClientConnectionRefused, client.getEventTarget(), recordFailure);
 
-  for (int cycle = 1; cycle <= 2; ++cycle) {
+  // This test previously exercised two reconnect cycles. Keep every existing
+  // protocol assertion, but run a meaningful bounded lifecycle soak per row.
+  constexpr int kReconnectCycles = 64;
+  for (int cycle = 1; cycle <= kReconnectCycles; ++cycle) {
     client.connect();
     const bool handshakeCompleted =
         pumpUntil(events, connectionFailure, [&] { return connected == cycle && server.getNumClients() == 2; });
