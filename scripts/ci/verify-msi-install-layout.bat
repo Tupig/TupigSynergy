@@ -3,9 +3,22 @@ rem SPDX-License-Identifier: MIT
 setlocal EnableExtensions DisableDelayedExpansion
 
 rem Run only on a disposable Windows test host with a trusted build artifact.
+set "legacy_msi="
+set "legacy_started="
+set "candidate_started="
+if /i "%~1"=="--upgrade-disposable" goto :upgrade_arguments
 if /i not "%~1"=="--disposable" goto :usage
-if "%~4"=="" goto :usage
 if not "%~5"=="" goto :usage
+goto :common_arguments
+
+:upgrade_arguments
+if "%~5"=="" goto :usage
+if not "%~6"=="" goto :usage
+set "legacy_msi=%~f5"
+if not exist "%legacy_msi%" goto :usage
+
+:common_arguments
+if "%~4"=="" goto :usage
 set "package_dir=%~f2"
 set "install_root=%~f3"
 set "evidence=%~f4"
@@ -29,20 +42,47 @@ if "%ERRORLEVEL%"=="0" goto :unsafe_host
 if errorlevel 1 goto :unsafe_host
 
 mkdir "%evidence%" || exit /b 1
+if not defined legacy_msi goto :install_candidate
+set "stage=legacy_hash"
+"%system_bin%\certutil.exe" -hashfile "%legacy_msi%" SHA256 > "%evidence%\legacy-sha256.txt" || goto :failed
+"%system_bin%\findstr.exe" /i /x /l /c:"de9367151620e2ebf807e191ea06fbdf155b4e752fba2147b2731b17d5f74a14" "%evidence%\legacy-sha256.txt" >nul || goto :failed
+set "stage=legacy_install"
+set "legacy_started=1"
+start "" /wait "%system_bin%\msiexec.exe" /i "%legacy_msi%" INSTALL_ROOT="%install_root%" /qn /norestart /L*v "%evidence%\legacy-install.log"
+set "installer_result=%ERRORLEVEL%"
+echo Legacy MSI returned %installer_result%.
+>"%evidence%\legacy-msi-exit-code.txt" echo %installer_result%
+if not "%installer_result%"=="0" goto :failed
+set "stage=legacy_service"
+for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe) do (
+    if not exist "%install_root%\%%F" goto :failed
+)
+"%system_bin%\sc.exe" qc "%service_name%" > "%evidence%\legacy-service.txt" || goto :failed
+"%system_bin%\find.exe" /i "%install_root%\synergy-daemon.exe" "%evidence%\legacy-service.txt" >nul || goto :failed
+call :await_running_service "%evidence%\legacy-service-state.txt" || goto :failed
+echo PASS: the legacy service is running from the previous install layout.
+
+:install_candidate
 set "stage=install"
+if defined legacy_msi set "stage=upgrade"
+set "candidate_started=1"
 start "" /wait "%system_bin%\msiexec.exe" /i "%package%" INSTALL_ROOT="%install_root%" /qn /norestart /L*v "%evidence%\install.log"
-if errorlevel 1 goto :failed
+set "installer_result=%ERRORLEVEL%"
+echo Candidate MSI returned %installer_result%.
+>"%evidence%\candidate-msi-exit-code.txt" echo %installer_result%
+if not "%installer_result%"=="0" goto :failed
 set "stage=payload"
 for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe uninstall.exe) do (
     if not exist "%install_root%\bin\%%F" goto :failed
 )
-if exist "%install_root%\synergy.exe" goto :failed
+for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe uninstall.exe) do (
+    if exist "%install_root%\%%F" goto :failed
+)
 if not exist "%install_root%\licenses\LICENSE" goto :failed
 set "stage=service"
 "%system_bin%\sc.exe" qc "%service_name%" > "%evidence%\service.txt" || goto :failed
 "%system_bin%\find.exe" /i "%install_root%\bin\synergy-daemon.exe" "%evidence%\service.txt" >nul || goto :failed
-"%system_bin%\sc.exe" query "%service_name%" > "%evidence%\service-state.txt" || goto :failed
-"%system_bin%\findstr.exe" /r /c:": *4 " "%evidence%\service-state.txt" >nul || goto :failed
+call :await_running_service "%evidence%\service-state.txt" || goto :failed
 set "stage=log"
 if not exist "%install_root%\logs\service" goto :failed
 if not exist "%install_root%\logs\accounts" goto :failed
@@ -93,13 +133,30 @@ if %remove_wait% GEQ 20 goto :failed
 set /a remove_wait+=1
 goto :wait_for_quiet_removal
 :quiet_removal_done
+>"%evidence%\scenario-result.txt" echo pass
 
-echo PASS: custom MSI path, registered location, service startup and MSI removal.
+if defined legacy_msi (
+    echo PASS: running old service upgraded with no reboot code, old executables replaced, new service running, and standalone uninstall completed.
+) else (
+    echo PASS: custom MSI path, registered location, service startup and standalone uninstall completed.
+)
 exit /b 0
 
+:await_running_service
+set /a service_wait=0
+:poll_service_state
+"%system_bin%\sc.exe" query "%service_name%" > "%~1" 2>&1
+"%system_bin%\findstr.exe" /r /c:"STATE *: *4 " "%~1" >nul && exit /b 0
+if %service_wait% GEQ 20 exit /b 1
+"%system_bin%\ping.exe" -n 2 127.0.0.1 >nul
+set /a service_wait+=1
+goto :poll_service_state
+
 :failed
+>"%evidence%\scenario-result.txt" echo failure %stage%
 echo ERROR: MSI layout or lifecycle check failed at stage %stage%. Logs: "%evidence%"
-start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%evidence%\recovery.log"
+if defined candidate_started start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%evidence%\recovery.log"
+if defined legacy_started start "" /wait "%system_bin%\msiexec.exe" /x "%legacy_msi%" /qn /norestart /L*v "%evidence%\legacy-recovery.log"
 exit /b 1
 
 :unsafe_host
@@ -108,4 +165,5 @@ exit /b 1
 
 :usage
 echo Usage: %~nx0 --disposable package-directory custom-install-directory evidence-directory
+echo Usage: %~nx0 --upgrade-disposable package-directory custom-install-directory evidence-directory official-2.1.23-msi
 exit /b 2

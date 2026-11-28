@@ -588,6 +588,29 @@ jobs:
         timeout-minutes: 5
         run: scripts\ci\verify-msi-install-layout.bat --disposable build "%RUNNER_TEMP%\TuPig Synergy MSI Test" build\r3-test-evidence\windows-msi-lifecycle
 
+      - name: Fetch previous official Windows MSI
+        shell: cmd
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v2.1.23 --repo Tupig/TupigSynergy --pattern synergy_2.1.23_windows_x64.msi --dir "%RUNNER_TEMP%\synergy-legacy-msi"
+
+      - name: Verify Windows MSI upgrade with the old service running
+        shell: cmd
+        timeout-minutes: 8
+        run: scripts\ci\verify-msi-install-layout.bat --upgrade-disposable build "%RUNNER_TEMP%\TuPig Synergy MSI Upgrade Test" "%RUNNER_TEMP%\synergy-msi-upgrade-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi"
+
+      - name: Preserve Windows MSI upgrade results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-msi-upgrade-results
+          path: |
+            ${{ runner.temp }}/synergy-msi-upgrade-evidence/*-msi-exit-code.txt
+            ${{ runner.temp }}/synergy-msi-upgrade-evidence/scenario-result.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Upload package
         # 每次构建都上传产物，便于直接下载 GitHub 构建版本做验收。
         if: ${{ success() }}
