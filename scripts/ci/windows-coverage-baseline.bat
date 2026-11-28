@@ -1,0 +1,47 @@
+@echo off
+rem SPDX-License-Identifier: MIT
+setlocal EnableExtensions EnableDelayedExpansion
+if not defined SYNERGY_CI_VCPKG_CONFIG exit /b 1
+if not defined SYNERGY_CI_QT_NOTICES exit /b 1
+if not defined SYNERGY_CI_QT_NOTICES_SHA256 exit /b 1
+if not exist build-coverage mkdir build-coverage || exit /b 1
+if not exist build-coverage\coverage mkdir build-coverage\coverage || exit /b 1
+set "CLANGCL="
+for /f "delims=" %%C in ('where clang-cl') do if not defined CLANGCL set "CLANGCL=%%C"
+if not defined CLANGCL exit /b 1
+set "RESOURCE_DIR="
+for /f "delims=" %%R in ('"!CLANGCL!" /clang:-print-resource-dir') do if not defined RESOURCE_DIR set "RESOURCE_DIR=%%R"
+if not defined RESOURCE_DIR exit /b 1
+if not exist "!RESOURCE_DIR!\lib\windows\clang_rt.profile-x86_64.lib" exit /b 1
+set "LIB=!RESOURCE_DIR!\lib\windows;%LIB%"
+for %%D in ("!CLANGCL!") do set "LLVM_BIN=%%~dpD"
+if not exist "!LLVM_BIN!llvm-profdata.exe" exit /b 1
+if not exist "!LLVM_BIN!llvm-cov.exe" exit /b 1
+"!CLANGCL!" --version > build-coverage\coverage\tool-versions.txt || exit /b 1
+"!LLVM_BIN!llvm-profdata.exe" --version >> build-coverage\coverage\tool-versions.txt || exit /b 1
+"!LLVM_BIN!llvm-cov.exe" --version >> build-coverage\coverage\tool-versions.txt || exit /b 1
+for /f "tokens=1,2,3" %%A in ("%SYNERGY_CI_VCPKG_CONFIG%") do (
+  set "VCPKG_TOOLCHAIN=%%A"
+  set "VCPKG_TRIPLET=%%B"
+  set "VCPKG_MANIFEST=%%C"
+)
+if not defined VCPKG_TOOLCHAIN exit /b 1
+cmake -S . -B build-coverage -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSKIP_BUILD_TESTS=ON -DSYNERGY_ENABLE_INTERACTIVE_TESTS=OFF -DSYNERGY_ENABLE_LTO=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DSYNERGY_CI_QT_NOTICES="%SYNERGY_CI_QT_NOTICES%" -DSYNERGY_CI_QT_NOTICES_SHA256="%SYNERGY_CI_QT_NOTICES_SHA256%" -DCMAKE_C_COMPILER="!CLANGCL!" -DCMAKE_CXX_COMPILER="!CLANGCL!" -DCMAKE_EXE_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_SHARED_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_C_FLAGS="/clang:-fprofile-instr-generate /clang:-fcoverage-mapping" -DCMAKE_CXX_FLAGS="/clang:-fprofile-instr-generate /clang:-fcoverage-mapping" !VCPKG_TOOLCHAIN! !VCPKG_TRIPLET! !VCPKG_MANIFEST! > build-coverage\coverage\configure.txt 2>&1 || exit /b 1
+cmake --build build-coverage --parallel 4 > build-coverage\coverage\build.txt 2>&1 || exit /b 1
+set "QT_QPA_FONTDIR=%SystemRoot%\Fonts"
+set "QT_QPA_PLATFORM=windows"
+set "LIB=!RESOURCE_DIR!\lib\windows;%LIB%"
+set LLVM_PROFILE_FILE=%CD%\build-coverage\coverage\native-%%p.profraw
+ctest --test-dir build-coverage\src\unittests --build-config RelWithDebInfo --output-on-failure --no-tests=error --output-junit "%CD%\build-coverage\coverage\ctest.xml" > build-coverage\coverage\ctest.txt 2>&1
+set TEST_STATUS=%ERRORLEVEL%
+>build-coverage\coverage\profiles.rsp type nul
+for %%P in (build-coverage\coverage\native-*.profraw) do if exist "%%~fP" echo "%%~fP">>build-coverage\coverage\profiles.rsp
+"!LLVM_BIN!llvm-profdata.exe" merge -sparse @build-coverage\coverage\profiles.rsp -o build-coverage\coverage\merged.profdata > build-coverage\coverage\profdata.txt 2>&1 || exit /b 1
+>build-coverage\coverage\objects.rsp type nul
+for /r build-coverage\bin %%B in (*.exe) do if exist "%%~fB" echo -object="%%~fB">>build-coverage\coverage\objects.rsp
+for /r build-coverage\src\unittests %%B in (*.exe) do if exist "%%~fB" echo -object="%%~fB">>build-coverage\coverage\objects.rsp
+for /r build-coverage\src\lib %%B in (*.lib) do if exist "%%~fB" echo -object="%%~fB">>build-coverage\coverage\objects.rsp
+"!LLVM_BIN!llvm-cov.exe" export --summary-only @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\merged.profdata > build-coverage\coverage\coverage.json 2>build-coverage\coverage\coverage.txt || exit /b 1
+findstr /i /c:"Unicode.cpp" build-coverage\coverage\coverage.json >nul || exit /b 1
+if not "%TEST_STATUS%"=="0" exit /b %TEST_STATUS%
+exit /b 0
