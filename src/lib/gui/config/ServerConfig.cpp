@@ -177,7 +177,7 @@ void ServerConfig::commit()
 
 void ServerConfig::recall()
 {
-  qDebug("recalling server config");
+  qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "Loading server configuration");
 
   settings().beginGroup("internalConfig");
 
