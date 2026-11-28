@@ -1340,6 +1340,10 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <translation>检查更新失败</translation>
     </message>
     <message>
+        <source>Open Official Releases</source>
+        <translation>打开官方发布页</translation>
+    </message>
+    <message>
         <source>OK</source>
         <translation>确定</translation>
     </message>
@@ -2713,6 +2717,14 @@ Now you can connect your client computers to this server. You should see a promp
     <message>
         <source>Could not reach GitHub Releases: %1</source>
         <translation>无法连接 GitHub Releases：%1</translation>
+    </message>
+    <message>
+        <source>GitHub has temporarily limited update checks. Wait before retrying or open the official releases page.</source>
+        <translation>GitHub 暂时限制了更新检查。请稍后再试，或打开官方发布页。</translation>
+    </message>
+    <message>
+        <source>GitHub denied the update check (HTTP 403). Open the official releases page to check manually.</source>
+        <translation>GitHub 拒绝了更新检查（HTTP 403）。你可以打开官方发布页手动查看。</translation>
     </message>
     <message>
         <source>GitHub Releases response is unexpectedly large.</source>

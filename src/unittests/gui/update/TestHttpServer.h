@@ -61,6 +61,11 @@ public:
     m_redirect = location;
   }
 
+  void setExtraHeaders(const QByteArray &headers)
+  {
+    m_extraHeaders = headers;
+  }
+
   void setByteRanges(bool enabled, bool incorrect = false)
   {
     m_ranges = enabled;
@@ -126,8 +131,8 @@ protected:
         const auto sent = ordinary.body.left(static_cast<int>(qMin<qint64>(prefix, ordinary.body.size())));
         const auto ordinaryReason = ordinary.status == 200 ? QByteArrayLiteral("OK") : QByteArrayLiteral("Error");
         response = "HTTP/1.1 " + QByteArray::number(ordinary.status) + " " + ordinaryReason +
-                   "\r\nContent-Type: " + m_contentType + "\r\nContent-Length: " + QByteArray::number(length) +
-                   "\r\nConnection: close\r\n\r\n" + sent;
+                   "\r\nContent-Type: " + m_contentType + "\r\nContent-Length: " + QByteArray::number(length) + "\r\n" +
+                   m_extraHeaders + "Connection: close\r\n\r\n" + sent;
         socket->write(response);
         if (ordinary.stallAfterPrefix) {
           if (ordinary.resumeAfterMs >= 0) {
@@ -156,6 +161,7 @@ private:
   int m_status = 200;
   QByteArray m_body;
   QByteArray m_contentType = QByteArrayLiteral("application/json");
+  QByteArray m_extraHeaders;
   QUrl m_redirect;
   bool m_ranges = false;
   bool m_incorrectRange = false;

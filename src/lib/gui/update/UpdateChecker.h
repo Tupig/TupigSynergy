@@ -65,7 +65,7 @@ public:
 Q_SIGNALS:
   void updateAvailable(const UpdateInfo &info);
   void noUpdate(const QString &currentVersion);
-  void failed(const QString &reason);
+  void failed(const QString &reason, bool retryAvailable = true);
 
 private:
   void handleResponse(QNetworkReply *reply);

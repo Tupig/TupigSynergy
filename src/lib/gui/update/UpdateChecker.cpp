@@ -215,6 +215,19 @@ void UpdateChecker::checkForUpdates()
 
 void UpdateChecker::handleResponse(QNetworkReply *reply)
 {
+  const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+  if (status == 403 || status == 429) {
+    const bool limited = status == 429 || reply->rawHeader("X-RateLimit-Remaining").trimmed() == "0" ||
+                         !reply->rawHeader("Retry-After").trimmed().isEmpty();
+    Q_EMIT failed(
+        limited ? tr("GitHub has temporarily limited update checks. Wait before retrying or open the official releases "
+                     "page.")
+                : tr("GitHub denied the update check (HTTP 403). Open the official releases page to check manually."),
+        false
+    );
+    return;
+  }
+
   if (reply->error() != QNetworkReply::NoError) {
     Q_EMIT failed(tr("Could not reach GitHub Releases: %1").arg(reply->errorString()));
     return;

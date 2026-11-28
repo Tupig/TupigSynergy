@@ -231,7 +231,7 @@ void MainWindow::checkForUpdates(bool manual)
       connect(ok, &QPushButton::clicked, page, &QDialog::accept);
       showPage(page);
     });
-    connect(m_updateChecker, &UpdateChecker::failed, this, [this](const QString &reason) {
+    connect(m_updateChecker, &UpdateChecker::failed, this, [this](const QString &reason, bool retryAvailable) {
       qCWarning(synergy::gui::updateLog).noquote()
           << QCoreApplication::translate("GuiLogMessages", "update check failed:") << reason;
       if (!finishUpdateCheck()) {
@@ -240,12 +240,17 @@ void MainWindow::checkForUpdates(bool manual)
       auto *page = new MessagePage(this, MessagePage::Kind::Warning, tr("Update Check Failed"), reason);
       auto *close = page->addButton(tr("Close"));
       connect(close, &QPushButton::clicked, page, &QDialog::reject);
-      auto *retry = page->addButton(tr("Retry"), true);
-      connect(retry, &QPushButton::clicked, this, [this, page, retry] {
-        retry->setEnabled(false);
-        page->accept();
-        checkForUpdates(true);
-      });
+      if (retryAvailable) {
+        auto *retry = page->addButton(tr("Retry"), true);
+        connect(retry, &QPushButton::clicked, this, [this, page, retry] {
+          retry->setEnabled(false);
+          page->accept();
+          checkForUpdates(true);
+        });
+      } else {
+        auto *releases = page->addButton(tr("Open Official Releases"), true);
+        connect(releases, &QPushButton::clicked, page, [] { QDesktopServices::openUrl(QUrl(kUrlReleases)); });
+      }
       showPage(page);
     });
   }

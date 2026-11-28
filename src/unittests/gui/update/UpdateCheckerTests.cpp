@@ -146,6 +146,42 @@ void UpdateCheckerTests::malformedJsonFails()
   QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, 5000);
 }
 
+void UpdateCheckerTests::refusalsOfferOfficialReleases_data()
+{
+  QTest::addColumn<int>("status");
+  QTest::addColumn<QByteArray>("headers");
+  QTest::addColumn<bool>("limited");
+  QTest::newRow("forbidden") << 403 << QByteArray() << false;
+  QTest::newRow("quota-exhausted") << 403 << QByteArray("X-RateLimit-Remaining: 0\r\n") << true;
+  QTest::newRow("retry-after") << 403 << QByteArray("Retry-After: 60\r\n") << true;
+  QTest::newRow("too-many-requests") << 429 << QByteArray() << true;
+}
+
+void UpdateCheckerTests::refusalsOfferOfficialReleases()
+{
+  QFETCH(int, status);
+  QFETCH(QByteArray, headers);
+  QFETCH(bool, limited);
+  TestHttpServer server;
+  QVERIFY(server.isListening());
+  server.setJson(QByteArrayLiteral("{\"message\":\"example gateway response\"}"), status);
+  server.setExtraHeaders(headers);
+
+  UpdateChecker checker;
+  checker.setApiUrl(server.url());
+  QSignalSpy failed(&checker, &UpdateChecker::failed);
+  QSignalSpy available(&checker, &UpdateChecker::updateAvailable);
+  checker.checkForUpdates();
+  QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, 5000);
+  const QString reason = failed.first().first().toString();
+  QVERIFY2(reason.contains(limited ? QStringLiteral("limited") : QStringLiteral("HTTP 403")), qPrintable(reason));
+  QVERIFY(!reason.contains(server.url().toString()));
+  QCOMPARE(failed.first().size(), 2);
+  QCOMPARE(failed.first().at(1).toBool(), false);
+  QCOMPARE(available.count(), 0);
+  QCOMPARE(server.ordinaryRequests(), 1);
+}
+
 void UpdateCheckerTests::selectsPlatformAsset()
 {
   TestHttpServer server;

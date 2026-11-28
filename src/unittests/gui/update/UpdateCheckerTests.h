@@ -17,6 +17,8 @@ private Q_SLOTS:
   void missingDigestFails();
   void nonGithubAssetFails();
   void malformedJsonFails();
+  void refusalsOfferOfficialReleases_data();
+  void refusalsOfferOfficialReleases();
   void selectsPlatformAsset();
   void rejectsMetadataRedirectOutsideApiOrigin();
   void prereleaseIsIgnored();
