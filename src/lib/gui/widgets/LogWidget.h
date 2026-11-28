@@ -76,6 +76,6 @@ private:
   int m_visibleLines = kDefaultVisibleRecords;
   int m_messageColumnWidth = 1;
   mutable bool m_followTail = true;
-  bool m_adjustingContents = false;
+  mutable bool m_adjustingContents = false;
   bool m_viewportUpdatePending = false;
 };
