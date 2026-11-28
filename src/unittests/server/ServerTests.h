@@ -21,6 +21,10 @@ private Q_SLOTS:
   void pressedMousePreventsEdgeSwitch();
   void explicitSwitchReturnsToPrimary();
   void unknownTargetDoesNotSwitch();
+  void switchesDirectionAndTogglesActiveScreen();
+  void toggleWithNoSecondaryKeepsPrimary();
+  void cursorLockPreventsCrossingUntilUnlocked();
+  void routesRepeatButtonsAndWheelToActiveScreen();
   void routesKeyEventsWithBroadcast_data();
   void routesKeyEventsWithBroadcast();
   void configurationWithoutPrimaryIsRejected();

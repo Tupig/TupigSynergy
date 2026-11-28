@@ -257,6 +257,100 @@ void ServerTests::unknownTargetDoesNotSwitch()
   QVERIFY(fixture.secondaryStream->written.empty());
 }
 
+void ServerTests::switchesDirectionAndTogglesActiveScreen()
+{
+  protocol_test::ServerFixture fixture;
+  auto *filter = fixture.config.getInputFilter();
+  const auto switchInDirection = [&](Direction direction) {
+    Server::SwitchInDirectionInfo info(direction);
+    return fixture.events.dispatchEvent(
+        Event(EventTypes::ServerSwitchInDirection, filter, &info, Event::EventFlags::DontFreeData)
+    );
+  };
+  QVERIFY(switchInDirection(Direction::Left));
+  QVERIFY(fixture.screen.isOnScreen());
+  QVERIFY(fixture.secondaryStream->written.empty());
+  QVERIFY(switchInDirection(Direction::Right));
+  QVERIFY(!fixture.screen.isOnScreen());
+  QVERIFY(fixture.secondaryStream->written.starts_with("CINN"));
+
+  fixture.secondaryStream->written.clear();
+  QVERIFY(fixture.events.dispatchEvent(Event(EventTypes::ServerToggleScreen, filter)));
+  QVERIFY(fixture.screen.isOnScreen());
+  QVERIFY(fixture.secondaryStream->written.starts_with("COUT"));
+  fixture.secondaryStream->written.clear();
+  QVERIFY(fixture.events.dispatchEvent(Event(EventTypes::ServerToggleScreen, filter)));
+  QVERIFY(!fixture.screen.isOnScreen());
+  QVERIFY(fixture.secondaryStream->written.starts_with("CINN"));
+}
+
+void ServerTests::toggleWithNoSecondaryKeepsPrimary()
+{
+  protocol_test::ServerFixture fixture(false);
+  QVERIFY(fixture.events.dispatchEvent(Event(EventTypes::ServerToggleScreen, fixture.config.getInputFilter())));
+  QVERIFY(fixture.screen.isOnScreen());
+}
+
+void ServerTests::cursorLockPreventsCrossingUntilUnlocked()
+{
+  protocol_test::ServerFixture fixture;
+  using Lock = Server::LockCursorToScreenInfo;
+  const auto setLock = [&](Lock::State state) {
+    Lock info(state);
+    return fixture.events.dispatchEvent(Event(
+        EventTypes::ServerLockCursorToScreen, fixture.config.getInputFilter(), &info, Event::EventFlags::DontFreeData
+    ));
+  };
+  QVERIFY(setLock(Lock::kOn));
+  fixture.movePrimary(799, 300);
+  QVERIFY(fixture.screen.isOnScreen());
+  QVERIFY(fixture.secondaryStream->written.empty());
+
+  QVERIFY(setLock(Lock::kToggle));
+  fixture.movePrimary(400, 300);
+  QVERIFY(setLock(Lock::kOff));
+  fixture.movePrimary(799, 300);
+  QVERIFY(!fixture.screen.isOnScreen());
+  QVERIFY(fixture.secondaryStream->written.starts_with("CINN"));
+}
+
+void ServerTests::routesRepeatButtonsAndWheelToActiveScreen()
+{
+  protocol_test::ServerFixture fixture;
+  auto *filter = fixture.config.getInputFilter();
+  constexpr auto key = kKeyF4;
+  constexpr auto mask = KeyModifierShift;
+  IKeyState::KeyInfo repeat{key, mask, 14, 3, {}};
+  IPrimaryScreen::ButtonInfo button{2, 0};
+  IPrimaryScreen::WheelInfo wheel{120, -240};
+  const auto relay = [&] {
+    QVERIFY(fixture.events.dispatchEvent(
+        Event(EventTypes::KeyStateKeyRepeat, filter, &repeat, Event::EventFlags::DontFreeData)
+    ));
+    QVERIFY(fixture.events.dispatchEvent(
+        Event(EventTypes::PrimaryScreenButtonDown, filter, &button, Event::EventFlags::DontFreeData)
+    ));
+    QVERIFY(fixture.events.dispatchEvent(
+        Event(EventTypes::PrimaryScreenButtonUp, filter, &button, Event::EventFlags::DontFreeData)
+    ));
+    QVERIFY(fixture.events.dispatchEvent(
+        Event(EventTypes::PrimaryScreenWheel, fixture.primary.getEventTarget(), &wheel, Event::EventFlags::DontFreeData)
+    ));
+  };
+  relay();
+  QVERIFY(fixture.secondaryStream->written.empty());
+
+  fixture.switchTo("secondary");
+  QVERIFY(!fixture.screen.isOnScreen());
+  fixture.secondaryStream->written.clear();
+  fixture.movePrimary(799, 300);
+  QVERIFY(fixture.secondaryStream->written.empty());
+  relay();
+  const auto expected = "DKRP" + protocol_test::integers16({key, mask, 3}) + "DMDN\x02" + "DMUP\x02" + "DMWM" +
+                        protocol_test::integers16({-240});
+  QCOMPARE(fixture.secondaryStream->written, expected);
+}
+
 void ServerTests::routesKeyEventsWithBroadcast_data()
 {
   QTest::addColumn<bool>("broadcast");
