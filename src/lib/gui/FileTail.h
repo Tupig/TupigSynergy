@@ -11,6 +11,7 @@
 #include <QObject>
 #include <QString>
 
+class QFile;
 class QFileSystemWatcher;
 
 namespace synergy::gui {
@@ -31,6 +32,8 @@ private Q_SLOTS:
   void handlePathChanged(const QString &path);
 
 private:
+  void readCompleteLines(QFile &file);
+
   QFileSystemWatcher *m_watcher = nullptr;
   QString m_filePath;
   QString m_directoryPath;

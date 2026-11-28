@@ -14,7 +14,6 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QRegularExpression>
-#include <QTextStream>
 
 #include <algorithm>
 
@@ -152,11 +151,7 @@ void FileTail::handlePathChanged(const QString &path)
       QFile file(QDir(m_directoryPath).filePath(segment));
       if (!file.open(QIODevice::ReadOnly) || !file.seek(m_lastPos))
         continue;
-      QTextStream stream(&file);
-      while (!stream.atEnd())
-        Q_EMIT newLine(stream.readLine());
-      m_lastPos = file.pos();
-      m_tailAnchor = tailAnchor(file, m_lastPos);
+      readCompleteLines(file);
     }
     return;
   }
@@ -192,11 +187,22 @@ void FileTail::handlePathChanged(const QString &path)
                          << m_filePath;
     return;
   }
-  QTextStream stream(&file);
-  while (!stream.atEnd()) {
-    Q_EMIT newLine(stream.readLine());
+  readCompleteLines(file);
+}
+
+void FileTail::readCompleteLines(QFile &file)
+{
+  while (!file.atEnd()) {
+    auto line = file.readLine();
+    if (!line.endsWith('\n')) {
+      // Leave the offset before a partial record so the next watcher event
+      // can read it in full, including any split UTF-8 sequence.
+      break;
+    }
+    m_lastPos = file.pos();
+    line.chop(line.endsWith("\r\n") ? 2 : 1);
+    Q_EMIT newLine(QString::fromUtf8(line));
   }
-  m_lastPos = file.pos();
   m_tailAnchor = tailAnchor(file, m_lastPos);
 }
 
