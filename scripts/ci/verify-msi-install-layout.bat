@@ -13,6 +13,7 @@ set "system_bin=%SystemRoot%\System32"
 set "service_name=TuPig Synergy"
 set "arp=HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
 set "package="
+set "stage=preflight"
 for %%F in ("%package_dir%\*.msi") do if exist "%%~fF" (
     if defined package goto :usage
     set "package=%%~fF"
@@ -28,17 +29,21 @@ if "%ERRORLEVEL%"=="0" goto :unsafe_host
 if errorlevel 1 goto :unsafe_host
 
 mkdir "%evidence%" || exit /b 1
+set "stage=install"
 start "" /wait "%system_bin%\msiexec.exe" /i "%package%" INSTALL_ROOT="%install_root%" /qn /norestart /L*v "%evidence%\install.log"
 if errorlevel 1 goto :failed
+set "stage=payload"
 for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe uninstall.exe) do (
     if not exist "%install_root%\bin\%%F" goto :failed
 )
 if exist "%install_root%\synergy.exe" goto :failed
 if not exist "%install_root%\licenses\LICENSE" goto :failed
+set "stage=service"
 "%system_bin%\sc.exe" qc "%service_name%" > "%evidence%\service.txt" || goto :failed
-"%system_bin%\findstr.exe" /i /l /c:"%install_root%\bin\synergy-daemon.exe" "%evidence%\service.txt" >nul || goto :failed
+"%system_bin%\find.exe" /i "%install_root%\bin\synergy-daemon.exe" "%evidence%\service.txt" >nul || goto :failed
 "%system_bin%\sc.exe" query "%service_name%" > "%evidence%\service-state.txt" || goto :failed
 "%system_bin%\findstr.exe" /r /c:": *4 " "%evidence%\service-state.txt" >nul || goto :failed
+set "stage=log"
 if not exist "%install_root%\logs\service" goto :failed
 if not exist "%install_root%\logs\accounts" goto :failed
 if not exist "%install_root%\bin\synergy.install" goto :failed
@@ -59,9 +64,11 @@ goto :wait_for_service_log
 "%system_bin%\icacls.exe" "%install_root%\logs\accounts" > "%evidence%\account-log-acl.txt" || goto :failed
 "%system_bin%\findstr.exe" /i /l /c:"SYSTEM" /c:"BUILTIN\Administrators" "%evidence%\account-log-acl.txt" >nul || goto :failed
 "%system_bin%\icacls.exe" "%install_root%\bin" > "%evidence%\bin-acl.txt" || goto :failed
+set "stage=registry"
 "%system_bin%\reg.exe" query "%arp%" /s /f "%install_root%" /d /reg:64 > "%evidence%\registered-location.txt" || goto :failed
 "%system_bin%\findstr.exe" /i /l /c:"InstallLocation" "%evidence%\registered-location.txt" >nul || goto :failed
 
+set "stage=removal"
 call :remove_msi || goto :failed
 "%system_bin%\sc.exe" query "%service_name%" > "%evidence%\service-removed.txt" 2>&1
 if not "%ERRORLEVEL%"=="1060" goto :failed
@@ -76,7 +83,7 @@ start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%e
 exit /b %ERRORLEVEL%
 
 :failed
-echo ERROR: MSI layout or lifecycle check failed. Logs: "%evidence%"
+echo ERROR: MSI layout or lifecycle check failed at stage %stage%. Logs: "%evidence%"
 start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%evidence%\recovery.log"
 exit /b 1
 
