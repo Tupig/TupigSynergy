@@ -14,6 +14,8 @@ class ConfigReadTests : public QObject
 private Q_SLOTS:
   void parsesScreensAndLinks();
   void parsesGlobalOptions();
+  void skipsWhitespaceOnlyLines();
+  void preservesErrorLineAfterWhitespace();
   void rejectsUnknownSectionWithLineNumber();
   void rejectsDataOutsideSection();
   void roundTripsClipboardSharingSize_data();

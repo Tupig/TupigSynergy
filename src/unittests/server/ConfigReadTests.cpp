@@ -63,6 +63,41 @@ void ConfigReadTests::parsesGlobalOptions()
   QVERIFY(option->second != 0);
 }
 
+void ConfigReadTests::skipsWhitespaceOnlyLines()
+{
+  std::istringstream input(
+      " \t\r\n"
+      "section: screens\r\n"
+      "\t \r\n"
+      "  alpha: \t# existing screen\r\n"
+      "  # comment only\r\n"
+      "end\r\n"
+      " \t"
+  );
+  Config config(nullptr);
+  ConfigReadContext context(input);
+  try {
+    config.read(context);
+  } catch (const ServerConfigReadException &error) {
+    QFAIL(error.what());
+  }
+  QVERIFY(config.isScreen("alpha"));
+}
+
+void ConfigReadTests::preservesErrorLineAfterWhitespace()
+{
+  std::istringstream input(" \t\n# comment\n\r\ngarbage\n");
+  Config config(nullptr);
+  ConfigReadContext context(input);
+  try {
+    config.read(context);
+    QFAIL("Expected an error for data outside a section");
+  } catch (const ServerConfigReadException &error) {
+    QCOMPARE(context.getLineNumber(), 4u);
+    QVERIFY(QString::fromStdString(error.what()).contains(QStringLiteral("line 4")));
+  }
+}
+
 void ConfigReadTests::rejectsUnknownSectionWithLineNumber()
 {
   std::istringstream input(

@@ -18,6 +18,7 @@
 #include "server/Server.h"
 
 #include <assert.h>
+#include <cctype>
 #include <cerrno>
 #include <cmath>
 #include <cstdlib>
@@ -57,7 +58,9 @@ bool ConfigReadContext::readLine(std::string &line)
       line.erase(i);
     }
     i = line.find_last_not_of(" \r\t");
-    if (i != std::string::npos) {
+    if (i == std::string::npos) {
+      line.clear();
+    } else {
       line.erase(i + 1);
     }
 
@@ -65,8 +68,11 @@ bool ConfigReadContext::readLine(std::string &line)
     if (!line.empty()) {
       // make sure there are no invalid characters
       for (i = 0; i < line.length(); ++i) {
-        if (!isgraph(line[i]) && line[i] != ' ' && line[i] != '\t') {
-          throw ServerConfigReadException(*this, "invalid character %{1}", synergy::string::sprintf("%#2x", line[i]));
+        const auto ch = static_cast<unsigned char>(line[i]);
+        if (!std::isgraph(ch) && ch != ' ' && ch != '\t') {
+          throw ServerConfigReadException(
+              *this, "invalid character %{1}", synergy::string::sprintf("%#2x", static_cast<unsigned int>(ch))
+          );
         }
       }
 
