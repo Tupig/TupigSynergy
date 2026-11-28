@@ -21,6 +21,8 @@ private Q_SLOTS:
   void pressedMousePreventsEdgeSwitch();
   void explicitSwitchReturnsToPrimary();
   void unknownTargetDoesNotSwitch();
+  void routesKeyEventsWithBroadcast_data();
+  void routesKeyEventsWithBroadcast();
   void configurationWithoutPrimaryIsRejected();
   void clipboardSharingPolicy_data();
   void clipboardSharingPolicy();
