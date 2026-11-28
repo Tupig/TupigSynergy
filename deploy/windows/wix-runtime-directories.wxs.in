@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <ComponentGroup Id="SynergyRuntimeDirectories">
+      <Component Id="SynergyBinPermissions" Directory="CM_DP_bin" Guid="7486FB2D-64E6-4503-B160-27A4EB6C5585" KeyPath="yes">
+        <CreateFolder><PermissionEx Sddl="@_wix_program_permissions@" /></CreateFolder>
+      </Component>
+@_wix_plugin_component@
+    </ComponentGroup>
+  </Fragment>
+</Wix>

@@ -129,6 +129,22 @@ list(APPEND CPACK_WIX_EXTENSIONS "WixToolset.Util.wixext" "WixToolset.Firewall.w
 # Make sure to also put the xmlns for the ext into the wix block on generated files
 list(APPEND CPACK_WIX_CUSTOM_XMLNS "util=http://wixtoolset.org/schemas/v4/wxs/util" "firewall=http://wixtoolset.org/schemas/v4/wxs/firewall")
 
+# Protect the directories that contain executable code before InstallFiles.
+# The CPack directory IDs correspond to bin and the shared Qt staging tree.
+set(_wix_program_permissions "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)")
+set(_wix_plugin_component "")
+if(QT_IS_SHARED)
+  string(CONFIGURE [=[
+      <Component Id="SynergyPluginsPermissions" Directory="CM_DP_plugins" Guid="96F462C2-AEAE-4C0F-B9E8-011A55E07904" KeyPath="yes">
+        <CreateFolder><PermissionEx Sddl="@_wix_program_permissions@" /></CreateFolder>
+      </Component>
+]=] _wix_plugin_component @ONLY)
+endif()
+configure_file(
+  "${MY_DIR}/wix-runtime-directories.wxs.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/wix-runtime-directories.wxs" @ONLY
+)
+
 # Preserve MSI service and firewall registration.
 configure_file(
   ${MY_DIR}/wix-patch.xml.in
@@ -137,4 +153,7 @@ configure_file(
 
 # This patch sets up firewall rules and the service.
 set(CPACK_WIX_PATCH_FILE "${CMAKE_CURRENT_BINARY_DIR}/wix-patch.xml")
-set(CPACK_WIX_EXTRA_SOURCES "${MY_DIR}/wix-log-directories.wxs")
+set(CPACK_WIX_EXTRA_SOURCES
+  "${MY_DIR}/wix-log-directories.wxs"
+  "${CMAKE_CURRENT_BINARY_DIR}/wix-runtime-directories.wxs"
+)
