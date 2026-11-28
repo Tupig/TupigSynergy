@@ -2,8 +2,10 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include <msi.h>
+// The Windows Installer declarations depend on types defined by windows.h.
 #include <windows.h>
+
+#include <msi.h>
 
 #include <array>
 #include <optional>
