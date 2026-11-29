@@ -59,6 +59,13 @@ public:
         EventTypes::PrimaryScreenMotionOnPrimary, primary.getEventTarget(), &info, Event::EventFlags::DontFreeData
     ));
   }
+  bool moveSecondary(int32_t dx, int32_t dy)
+  {
+    IPrimaryScreen::MotionInfo info{dx, dy};
+    return events.dispatchEvent(Event(
+        EventTypes::PrimaryScreenMotionOnSecondary, primary.getEventTarget(), &info, Event::EventFlags::DontFreeData
+    ));
+  }
   void switchTo(const std::string &name)
   {
     Server::SwitchToScreenInfo info(name);
