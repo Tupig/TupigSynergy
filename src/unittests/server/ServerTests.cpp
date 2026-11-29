@@ -220,6 +220,44 @@ void ServerTests::crossingMissingNeighborDoesNotSwitch()
   QVERIFY(fixture.screen.isOnScreen());
 }
 
+void ServerTests::crossingOfflineCycleDoesNotSwitch()
+{
+  protocol_test::ServerFixture fixture;
+  auto &config = fixture.config;
+  QVERIFY(config.addScreen("offline-a"));
+  QVERIFY(config.addScreen("offline-b"));
+  QVERIFY(config.disconnect("primary", Direction::Right));
+  QVERIFY(config.connect("primary", Direction::Right, 0.0f, 1.0f, "offline-a", 0.0f, 1.0f));
+  QVERIFY(config.connect("offline-a", Direction::Right, 0.0f, 1.0f, "offline-b", 0.0f, 1.0f));
+  QVERIFY(config.connect("offline-b", Direction::Right, 0.0f, 1.0f, "offline-a", 0.0f, 1.0f));
+  QVERIFY(fixture.server->setConfig(config));
+  fixture.secondaryStream->written.clear();
+
+  fixture.movePrimary(799, 300);
+  QVERIFY(fixture.screen.isOnScreen());
+  QCOMPARE(fixture.platform->leaves, 0);
+  QVERIFY(fixture.secondaryStream->written.empty());
+}
+
+void ServerTests::crossingOfflineCycleCanExitAtDifferentPosition()
+{
+  protocol_test::ServerFixture fixture;
+  auto &config = fixture.config;
+  QVERIFY(config.addScreen("offline-a"));
+  QVERIFY(config.addScreen("offline-b"));
+  QVERIFY(config.disconnect("primary", Direction::Right));
+  QVERIFY(config.connect("primary", Direction::Right, 0.0f, 1.0f, "offline-a", 0.0f, 1.0f));
+  QVERIFY(config.connect("offline-a", Direction::Right, 0.0f, 0.5f, "offline-b", 0.0f, 1.0f));
+  QVERIFY(config.connect("offline-a", Direction::Right, 0.5f, 1.0f, "secondary", 0.0f, 1.0f));
+  QVERIFY(config.connect("offline-b", Direction::Right, 0.0f, 1.0f, "offline-a", 0.5f, 1.0f));
+  QVERIFY(fixture.server->setConfig(config));
+  fixture.secondaryStream->written.clear();
+
+  fixture.movePrimary(799, 100);
+  QVERIFY(!fixture.screen.isOnScreen());
+  QVERIFY(fixture.secondaryStream->written.starts_with("CINN" + protocol_test::integers16({0, 201})));
+}
+
 void ServerTests::deniedLeaveDoesNotEnterSecondary()
 {
   protocol_test::ServerFixture fixture;

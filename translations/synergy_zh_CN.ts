@@ -4994,6 +4994,10 @@ Package: %3</source>
         <translation>鼠标移动倍率无效，已按原始速度处理。</translation>
     </message>
     <message>
+        <source>Screen layout route loops through offline screens.</source>
+        <translation>切屏路径在离线屏幕之间形成了循环。</translation>
+    </message>
+    <message>
         <source>invalid message from server: %c%c%c%c</source>
         <translation>来自服务器的消息无效：%c%c%c%c</translation>
     </message>
