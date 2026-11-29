@@ -25,6 +25,8 @@ private Q_SLOTS:
   void toggleWithNoSecondaryKeepsPrimary();
   void cursorLockPreventsCrossingUntilUnlocked();
   void routesRepeatButtonsAndWheelToActiveScreen();
+  void secondaryMotionClampsAndReturnsToPrimary();
+  void lockedSecondaryMotionUsesRelativePackets();
   void routesKeyEventsWithBroadcast_data();
   void routesKeyEventsWithBroadcast();
   void configurationWithoutPrimaryIsRejected();

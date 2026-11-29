@@ -163,6 +163,7 @@ void ServerTests::KeyboardBroadcastInfo_alloc_stateAndSceens()
 
 void ServerTests::initTestCase()
 {
+  qunsetenv("SYNERGY_MOUSE_ADJUSTMENT");
   m_log.setFilter(LogLevel::Level::Error);
 #ifdef Q_OS_WIN
   m_arch.init();
@@ -349,6 +350,56 @@ void ServerTests::routesRepeatButtonsAndWheelToActiveScreen()
   const auto expected = "DKRP" + protocol_test::integers16({key, mask, 3}) + "DMDN\x02" + "DMUP\x02" + "DMWM" +
                         protocol_test::integers16({-240});
   QCOMPARE(fixture.secondaryStream->written, expected);
+}
+
+void ServerTests::secondaryMotionClampsAndReturnsToPrimary()
+{
+  protocol_test::ServerFixture fixture;
+  QVERIFY(fixture.moveSecondary(1, 1));
+  QVERIFY(fixture.secondaryStream->written.empty());
+  fixture.switchTo("secondary");
+  QVERIFY(!fixture.screen.isOnScreen());
+  fixture.secondaryStream->written.clear();
+
+  // The secondary has a left-hand neighbor. Its other three edges clamp.
+  QVERIFY(fixture.moveSecondary(900, 0));
+  QVERIFY(fixture.moveSecondary(0, 700));
+  QVERIFY(fixture.moveSecondary(0, -700));
+  QVERIFY(fixture.secondaryStream->written.ends_with("DMMV" + protocol_test::integers16({799, 0})));
+  QVERIFY(fixture.secondaryStream->written.find("DMMV" + protocol_test::integers16({799, 599})) != std::string::npos);
+
+  fixture.secondaryStream->written.clear();
+  QVERIFY(fixture.moveSecondary(0, -1));
+  QVERIFY(fixture.secondaryStream->written.empty());
+  QVERIFY(fixture.moveSecondary(-900, 300));
+  QVERIFY(fixture.screen.isOnScreen());
+  QVERIFY(fixture.secondaryStream->written.starts_with("COUT"));
+}
+
+void ServerTests::lockedSecondaryMotionUsesRelativePackets()
+{
+  protocol_test::ServerFixture fixture(true, Direction::Right, true);
+  QVERIFY(fixture.config.addOption("", kOptionRelativeMouseMoves, 1));
+  QVERIFY(fixture.server->setConfig(fixture.config));
+  fixture.switchTo("secondary");
+  QVERIFY(!fixture.screen.isOnScreen());
+  Server::LockCursorToScreenInfo lock(Server::LockCursorToScreenInfo::kOn);
+  QVERIFY(fixture.events.dispatchEvent(Event(
+      EventTypes::ServerLockCursorToScreen, fixture.config.getInputFilter(), &lock, Event::EventFlags::DontFreeData
+  )));
+  fixture.secondaryStream->written.clear();
+
+  QVERIFY(fixture.moveSecondary(-12, 19));
+  QCOMPARE(fixture.secondaryStream->written, "DMRM" + protocol_test::integers16({-12, 19}));
+  QVERIFY(!fixture.screen.isOnScreen());
+
+  lock.m_state = Server::LockCursorToScreenInfo::kOff;
+  QVERIFY(fixture.events.dispatchEvent(Event(
+      EventTypes::ServerLockCursorToScreen, fixture.config.getInputFilter(), &lock, Event::EventFlags::DontFreeData
+  )));
+  fixture.secondaryStream->written.clear();
+  QVERIFY(fixture.moveSecondary(20, 20));
+  QVERIFY(fixture.secondaryStream->written.starts_with("DMMV"));
 }
 
 void ServerTests::routesKeyEventsWithBroadcast_data()
