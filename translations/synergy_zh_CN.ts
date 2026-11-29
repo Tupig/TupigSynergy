@@ -4998,6 +4998,10 @@ Package: %3</source>
         <translation>切屏路径在离线屏幕之间形成了循环。</translation>
     </message>
     <message>
+        <source>Delayed screen switch conditions changed.</source>
+        <translation>延时切屏的条件已经改变，已取消切屏。</translation>
+    </message>
+    <message>
         <source>invalid message from server: %c%c%c%c</source>
         <translation>来自服务器的消息无效：%c%c%c%c</translation>
     </message>

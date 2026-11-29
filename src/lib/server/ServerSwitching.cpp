@@ -517,6 +517,17 @@ bool Server::isSwitchOkay(
     return false;
   }
 
+  if (isLockedToScreen()) {
+    LOG_VERBOSE("locked to screen");
+    stopSwitch();
+    return false;
+  }
+  if (!hasRequiredSwitchModifiers()) {
+    LOG_VERBOSE("need modifiers to switch");
+    stopSwitch();
+    return false;
+  }
+
   // should we switch or not?
   bool preventSwitch = false;
   bool allowSwitch = false;
@@ -575,24 +586,14 @@ bool Server::isSwitchOkay(
     }
   }
 
-  // ignore if mouse is locked to screen and don't try to switch later
-  if (!preventSwitch && isLockedToScreen()) {
-    LOG_VERBOSE("locked to screen");
-    preventSwitch = true;
-    stopSwitch();
-  }
-
-  // check for optional needed modifiers
-  if (KeyModifierMask mods = this->m_primaryClient->getToggleMask();
-      !preventSwitch && ((this->m_switchNeedsShift && ((mods & KeyModifierShift) != KeyModifierShift)) ||
-                         (this->m_switchNeedsControl && ((mods & KeyModifierControl) != KeyModifierControl)) ||
-                         (this->m_switchNeedsAlt && ((mods & KeyModifierAlt) != KeyModifierAlt)))) {
-    LOG_VERBOSE("need modifiers to switch");
-    preventSwitch = true;
-    stopSwitch();
-  }
-
   return !preventSwitch;
+}
+
+bool Server::hasRequiredSwitchModifiers() const
+{
+  const auto required = (m_switchNeedsShift ? KeyModifierShift : 0) | (m_switchNeedsControl ? KeyModifierControl : 0) |
+                        (m_switchNeedsAlt ? KeyModifierAlt : 0);
+  return required == 0 || (m_primaryClient->getToggleMask() & required) == required;
 }
 
 void Server::noSwitch(int32_t x, int32_t y)

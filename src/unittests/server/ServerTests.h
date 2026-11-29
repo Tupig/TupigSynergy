@@ -17,6 +17,8 @@ private Q_SLOTS:
   void crossingConnectedEdgeEntersSecondary_data();
   void crossingConnectedEdgeEntersSecondary();
   void crossingMissingNeighborDoesNotSwitch();
+  void delayedEdgeSwitchHonorsModifiersAndTimer_data();
+  void delayedEdgeSwitchHonorsModifiersAndTimer();
   void crossingOfflineCycleDoesNotSwitch();
   void crossingOfflineCycleCanExitAtDifferentPosition();
   void deniedLeaveDoesNotEnterSecondary();

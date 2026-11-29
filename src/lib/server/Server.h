@@ -250,6 +250,7 @@ private:
   // returns true iff mouse should be locked to the current screen
   // according to this object or the primary client.
   bool isLockedToScreen() const;
+  bool hasRequiredSwitchModifiers() const;
 
   // returns the jump zone of the client
   int32_t getJumpZoneSize(const BaseClientProxy *) const;
@@ -350,7 +351,7 @@ private:
   void handleMotionPrimaryEvent(const Event &event);
   void handleMotionSecondaryEvent(const Event &event);
   void handleWheelEvent(const Event &event);
-  void handleSwitchWaitTimeout();
+  void handleSwitchWaitTimeout(const Event &event);
   void handleClientDisconnected(BaseClientProxy *client);
   void handleClientCloseTimeout(BaseClientProxy *client);
   void handleSwitchToScreenEvent(const Event &event);

@@ -220,6 +220,47 @@ void ServerTests::crossingMissingNeighborDoesNotSwitch()
   QVERIFY(fixture.screen.isOnScreen());
 }
 
+void ServerTests::delayedEdgeSwitchHonorsModifiersAndTimer_data()
+{
+  QTest::addColumn<bool>("heldAtEdge");
+  QTest::addColumn<bool>("heldAtTimeout");
+  QTest::addColumn<bool>("currentTimer");
+  QTest::newRow("missing-at-edge") << false << false << true;
+  QTest::newRow("released-before-timeout") << true << false << true;
+  QTest::newRow("unrelated-timer") << true << true << false;
+  QTest::newRow("held-through-timeout") << true << true << true;
+}
+
+void ServerTests::delayedEdgeSwitchHonorsModifiersAndTimer()
+{
+  QFETCH(bool, heldAtEdge);
+  QFETCH(bool, heldAtTimeout);
+  QFETCH(bool, currentTimer);
+  protocol_test::ServerFixture fixture;
+  QVERIFY(fixture.config.addOption("", kOptionScreenSwitchDelay, 300));
+  QVERIFY(fixture.config.addOption("", kOptionScreenSwitchNeedsShift, 1));
+  QVERIFY(fixture.server->setConfig(fixture.config));
+  fixture.secondaryStream->written.clear();
+  fixture.platform->modifiers = heldAtEdge ? KeyModifierShift : 0;
+  fixture.movePrimary(799, 300);
+  auto *timer = fixture.events.timerForTarget(fixture.server.get());
+  QCOMPARE(timer != nullptr, heldAtEdge);
+  QVERIFY(fixture.screen.isOnScreen());
+  if (!heldAtEdge)
+    return;
+
+  fixture.platform->modifiers = heldAtTimeout ? KeyModifierShift : 0;
+  EventQueueTimer otherTimer;
+  IEventQueue::TimerEvent timeout{currentTimer ? timer : &otherTimer, 1};
+  QVERIFY(fixture.events.dispatchEvent(
+      Event(EventTypes::Timer, fixture.server.get(), &timeout, Event::EventFlags::DontFreeData)
+  ));
+  const bool switched = heldAtTimeout && currentTimer;
+  QCOMPARE(fixture.screen.isOnScreen(), !switched);
+  QCOMPARE(fixture.secondaryStream->written.starts_with("CINN"), switched);
+  QCOMPARE(fixture.events.timerForTarget(fixture.server.get()) != nullptr, !currentTimer);
+}
+
 void ServerTests::crossingOfflineCycleDoesNotSwitch()
 {
   protocol_test::ServerFixture fixture;
