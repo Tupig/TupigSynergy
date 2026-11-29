@@ -4990,6 +4990,10 @@ Package: %3</source>
         <translation>无效的 %s 值：%s</translation>
     </message>
     <message>
+        <source>Invalid mouse movement multiplier. Using the original speed.</source>
+        <translation>鼠标移动倍率无效，已按原始速度处理。</translation>
+    </message>
+    <message>
         <source>invalid message from server: %c%c%c%c</source>
         <translation>来自服务器的消息无效：%c%c%c%c</translation>
     </message>
