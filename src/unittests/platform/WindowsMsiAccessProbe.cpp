@@ -25,13 +25,25 @@ bool isInstalledLayout(const Path &root)
   return marker != INVALID_FILE_ATTRIBUTES && !(marker & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
 }
 
-bool tokenHasSid(WELL_KNOWN_SID_TYPE type, bool expected)
+bool expectTokenMembership(const char *label, WELL_KNOWN_SID_TYPE type, bool expected)
 {
   alignas(DWORD) std::array<BYTE, SECURITY_MAX_SID_SIZE> sid{};
   DWORD size = static_cast<DWORD>(sid.size());
+  if (!CreateWellKnownSid(type, nullptr, sid.data(), &size)) {
+    std::printf("FAIL %s: CreateWellKnownSid (%lu)\n", label, GetLastError());
+    return false;
+  }
+
   BOOL member = FALSE;
-  return CreateWellKnownSid(type, nullptr, sid.data(), &size) && CheckTokenMembership(nullptr, sid.data(), &member) &&
-         (member != FALSE) == expected;
+  if (!CheckTokenMembership(nullptr, sid.data(), &member)) {
+    std::printf("FAIL %s: CheckTokenMembership (%lu)\n", label, GetLastError());
+    return false;
+  }
+
+  const bool present = member != FALSE;
+  const bool passed = present == expected;
+  std::printf("%s %s: member=%d expected=%d\n", passed ? "PASS" : "FAIL", label, present, expected);
+  return passed;
 }
 
 bool expectAccess(const char *label, const Path &path, DWORD access, bool allowed)
@@ -51,7 +63,10 @@ bool expectAccess(const char *label, const Path &path, DWORD access, bool allowe
 
 bool probe(const Path &root, bool hasPlugins)
 {
-  if (!tokenHasSid(WinInteractiveSid, true) || !tokenHasSid(WinBuiltinAdministratorsSid, false)) {
+  const bool interactive = expectTokenMembership("interactive group", WinInteractiveSid, true);
+  const bool nonAdministrator =
+      expectTokenMembership("built-in administrators group", WinBuiltinAdministratorsSid, false);
+  if (!interactive || !nonAdministrator) {
     std::puts("FAIL: expected an interactive non-administrator token");
     return false;
   }
