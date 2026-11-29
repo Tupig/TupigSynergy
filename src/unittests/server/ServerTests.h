@@ -27,6 +27,8 @@ private Q_SLOTS:
   void routesRepeatButtonsAndWheelToActiveScreen();
   void secondaryMotionClampsAndReturnsToPrimary();
   void lockedSecondaryMotionUsesRelativePackets();
+  void secondaryMotionScaling_data();
+  void secondaryMotionScaling();
   void routesKeyEventsWithBroadcast_data();
   void routesKeyEventsWithBroadcast();
   void configurationWithoutPrimaryIsRejected();

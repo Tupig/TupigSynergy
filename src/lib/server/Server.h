@@ -376,6 +376,7 @@ private:
   void onMouseUp(ButtonID);
   bool onMouseMovePrimary(int32_t x, int32_t y);
   void onMouseMoveSecondary(int32_t dx, int32_t dy);
+  static double readMouseMotionScale();
   void onMouseWheel(int32_t xDelta, int32_t yDelta);
 
   // add client to list and attach event handlers for client
@@ -484,6 +485,7 @@ private:
   int32_t m_yDelta = 0;
   int32_t m_xDelta2 = 0;
   int32_t m_yDelta2 = 0;
+  const double m_mouseMotionScale = readMouseMotionScale();
 
   int32_t m_xSaver;
   int32_t m_ySaver;

@@ -23,12 +23,14 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QHostAddress>
+#include <QScopeGuard>
 #include <QSslCertificate>
 #include <QTcpSocket>
 #include <QTimer>
 
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -362,7 +364,8 @@ void ServerTests::secondaryMotionClampsAndReturnsToPrimary()
   fixture.secondaryStream->written.clear();
 
   // The secondary has a left-hand neighbor. Its other three edges clamp.
-  QVERIFY(fixture.moveSecondary(900, 0));
+  QVERIFY(fixture.moveSecondary(20, 0));
+  QVERIFY(fixture.moveSecondary(std::numeric_limits<int>::max(), 0));
   QVERIFY(fixture.moveSecondary(0, 700));
   QVERIFY(fixture.moveSecondary(0, -700));
   QVERIFY(fixture.secondaryStream->written.ends_with("DMMV" + protocol_test::integers16({799, 0})));
@@ -400,6 +403,48 @@ void ServerTests::lockedSecondaryMotionUsesRelativePackets()
   fixture.secondaryStream->written.clear();
   QVERIFY(fixture.moveSecondary(20, 20));
   QVERIFY(fixture.secondaryStream->written.starts_with("DMMV"));
+}
+
+void ServerTests::secondaryMotionScaling_data()
+{
+  QTest::addColumn<QByteArray>("setting");
+  QTest::addColumn<int>("dx");
+  QTest::addColumn<int>("dy");
+  QTest::addColumn<int>("expectedX");
+  QTest::addColumn<int>("expectedY");
+  QTest::newRow("fraction") << QByteArray(" 1.5 ") << -3 << 3 << -5 << 5;
+  QTest::newRow("zero") << QByteArray("0") << -3 << 3 << 0 << 0;
+  QTest::newRow("inversion") << QByteArray("-2") << -3 << 3 << 6 << -6;
+  QTest::newRow("trailing-junk") << QByteArray("2x") << 7 << -11 << 7 << -11;
+  QTest::newRow("not-a-number") << QByteArray("NaN") << 7 << -11 << 7 << -11;
+  QTest::newRow("infinity") << QByteArray("inf") << 7 << -11 << 7 << -11;
+  QTest::newRow("out-of-range-setting") << QByteArray("1e309") << 7 << -11 << 7 << -11;
+  QTest::newRow("large-finite-setting") << QByteArray("1e300") << 7 << -11 << 32767 << -32768;
+  QTest::newRow("large-event") << QByteArray() << std::numeric_limits<int>::min() << std::numeric_limits<int>::max()
+                               << -32768 << 32767;
+}
+
+void ServerTests::secondaryMotionScaling()
+{
+  QFETCH(QByteArray, setting);
+  QFETCH(int, dx);
+  QFETCH(int, dy);
+  QFETCH(int, expectedX);
+  QFETCH(int, expectedY);
+  if (!setting.isNull())
+    QVERIFY(qputenv("SYNERGY_MOUSE_ADJUSTMENT", setting));
+  const auto restore = qScopeGuard([] { qunsetenv("SYNERGY_MOUSE_ADJUSTMENT"); });
+  protocol_test::ServerFixture fixture(true, Direction::Right, true);
+  QVERIFY(fixture.config.addOption("", kOptionRelativeMouseMoves, 1));
+  QVERIFY(fixture.server->setConfig(fixture.config));
+  fixture.switchTo("secondary");
+  Server::LockCursorToScreenInfo lock(Server::LockCursorToScreenInfo::kOn);
+  QVERIFY(fixture.events.dispatchEvent(Event(
+      EventTypes::ServerLockCursorToScreen, fixture.config.getInputFilter(), &lock, Event::EventFlags::DontFreeData
+  )));
+  fixture.secondaryStream->written.clear();
+  QVERIFY(fixture.moveSecondary(dx, dy));
+  QCOMPARE(fixture.secondaryStream->written, "DMRM" + protocol_test::integers16({expectedX, expectedY}));
 }
 
 void ServerTests::routesKeyEventsWithBroadcast_data()
