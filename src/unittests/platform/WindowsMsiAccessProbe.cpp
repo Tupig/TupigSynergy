@@ -43,7 +43,8 @@ bool expectAccess(const char *label, const Path &path, DWORD access, bool allowe
   const DWORD result = file == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
   if (file != INVALID_HANDLE_VALUE)
     CloseHandle(file);
-  const bool matches = result == (allowed ? ERROR_SUCCESS : ERROR_ACCESS_DENIED);
+  const DWORD expected = allowed ? ERROR_SUCCESS : ERROR_ACCESS_DENIED;
+  const bool matches = result == expected;
   std::printf("%s %s mask=0x%08lx result=%lu\n", matches ? "PASS" : "FAIL", label, access, result);
   return matches;
 }
