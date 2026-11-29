@@ -98,6 +98,14 @@ foreach(policy Desks Hook Watchdog)
 endforeach()
 
 if(WIN32)
+  # The disposable MSI verifier calls this executable explicitly after installation.
+  add_executable(WindowsMsiAccessProbe WindowsMsiAccessProbe.cpp)
+  set_target_properties(WindowsMsiAccessProbe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+  target_link_libraries(WindowsMsiAccessProbe PRIVATE advapi32 bcrypt netapi32)
+  if(MINGW)
+    target_link_options(WindowsMsiAccessProbe PRIVATE -municode)
+  endif()
+
   create_test(
     NAME MSWindowsKeyStateTests
     DEPENDS platform

@@ -610,6 +610,7 @@ jobs:
             ${{ runner.temp }}/synergy-msi-upgrade-evidence/scenario-result.txt
             ${{ runner.temp }}/synergy-msi-upgrade-evidence/*-acl.sddl
             ${{ runner.temp }}/synergy-msi-upgrade-evidence/*-acl-check.txt
+            ${{ runner.temp }}/synergy-msi-upgrade-evidence/standard-account-access.txt
           if-no-files-found: ignore
           retention-days: 14
 

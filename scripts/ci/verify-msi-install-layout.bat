@@ -111,6 +111,9 @@ if exist "%install_root%\bin\Qt6Core.dll" (
 if exist "%install_root%\plugins\." (
     call :verify_program_acl "%install_root%\plugins" plugins || goto :failed
 )
+set "stage=standard_account_access"
+"%package_dir%\src\unittests\platform\WindowsMsiAccessProbe.exe" --disposable "%install_root%" > "%evidence%\standard-account-access.txt" 2>&1
+set "standard_account_result=%ERRORLEVEL%"
 set "stage=registry"
 "%system_bin%\reg.exe" query "%arp%" /s /f "%install_root%" /d /reg:64 > "%evidence%\registered-location.txt" || goto :failed
 "%system_bin%\findstr.exe" /i /l /c:"InstallLocation" "%evidence%\registered-location.txt" >nul || goto :failed
@@ -142,6 +145,11 @@ if %remove_wait% GEQ 20 goto :failed
 set /a remove_wait+=1
 goto :wait_for_quiet_removal
 :quiet_removal_done
+if not "%standard_account_result%"=="0" (
+    >"%evidence%\scenario-result.txt" echo failure standard_account_access
+    echo ERROR: Standard account access check failed. See "%evidence%\standard-account-access.txt".
+    exit /b 1
+)
 >"%evidence%\scenario-result.txt" echo pass
 
 if defined legacy_msi (
