@@ -45,7 +45,7 @@ set "QT_QPA_FONTDIR=%SystemRoot%\Fonts"
 set "QT_QPA_PLATFORM=windows"
 set "QT_STYLE_OVERRIDE=fusion"
 set "LIB=!RESOURCE_DIR!\lib\windows;%LIB%"
-set LLVM_PROFILE_FILE=%CD%\build-coverage\coverage\native-%%p.profraw
+set "LLVM_PROFILE_FILE=%CD%\build-coverage\coverage\native-%%p-%%m.profraw"
 ctest --test-dir build-coverage\src\unittests --build-config RelWithDebInfo --output-on-failure --no-tests=error --output-junit "%CD%\build-coverage\coverage\ctest.xml" > build-coverage\coverage\ctest.txt 2>&1
 set TEST_STATUS=%ERRORLEVEL%
 cmake "-DCOVERAGE_BUILD=%CD%/build-coverage" -P scripts/ci/windows-coverage-entry.cmake > build-coverage\coverage\product-entry.txt 2>&1
@@ -53,6 +53,12 @@ set ENTRY_STATUS=%ERRORLEVEL%
 >build-coverage\coverage\profiles.rsp type nul
 for %%P in (build-coverage\coverage\native-*.profraw) do if exist "%%~fP" echo "%%~fP">>build-coverage\coverage\profiles.rsp
 "!LLVM_BIN!llvm-profdata.exe" merge -sparse @build-coverage\coverage\profiles.rsp -o build-coverage\coverage\merged.profdata > build-coverage\coverage\profdata.txt 2>&1 || exit /b 1
+set "PROFILE_STATUS=0"
+rem Preserve evidence even when one executed suite did not write counters.
+for %%T in (IpcServerTests ServerProxyTests ServerTests) do (
+  "!LLVM_BIN!llvm-profdata.exe" show --function=@%%T@@ build-coverage\coverage\merged.profdata > build-coverage\coverage\profile-%%T.txt 2>&1 || exit /b 1
+  findstr /l /c:"@%%T@@" build-coverage\coverage\profile-%%T.txt >nul || set "PROFILE_STATUS=1"
+)
 set "ENTRY_COUNT=0"
 >build-coverage\coverage\entry-profiles.rsp echo "%CD%\build-coverage\coverage\tests-only.profdata"
 for %%P in (build-coverage\coverage\entry-*.profraw) do if exist "%%~fP" (
@@ -84,6 +90,7 @@ if !ENTRY_COUNT! GTR 0 (
 findstr /i /c:"Unicode.cpp" build-coverage\coverage\coverage.json >nul || exit /b 1
 if not "%TEST_STATUS%"=="0" exit /b %TEST_STATUS%
 if not "%ENTRY_STATUS%"=="0" exit /b %ENTRY_STATUS%
+if not "%PROFILE_STATUS%"=="0" exit /b %PROFILE_STATUS%
 exit /b 0
 
 :core_entry_probe
