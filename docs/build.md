@@ -460,11 +460,11 @@ The default whitelist is `utf-8`, which means UTF-8 without a BOM. An ASCII file
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `roots` | `src`, `cmake`, `scripts`, `deploy`, `.github`, `translations` | Directories scanned from the repository root |
+| `roots` | `.` | Start scanning at the repository root |
 | `extensions` | C/C++, Qt, CMake, scripts, YAML, JSON, XML | Suffixes that count as source |
 | `names` | `CMakeLists.txt` | Extra file names, regardless of suffix |
 | `allowed` | `utf-8` | Whitelist. Also accepts `ascii` and `utf-8-bom` |
-| `exclude_dirs` | `vendor`, `build`, `.git`, `dist`, `node_modules`, `downloads`, `vcpkg_installed`, `generated`, `autogen`, `CMakeFiles` | Directory names skipped at any depth |
+| `exclude_dirs` | `vendor`, `build`, `.git`, `dist`, `node_modules`, `downloads`, `logs`, `vcpkg_installed`, `generated`, `autogen`, `CMakeFiles` | Directory names skipped at any depth |
 | `on_violation` | `fail` | `fail` exits 1. `warn` prints and exits 0 |
 
 A failing line looks like this. The path and the detected encoding are on the same line:
@@ -892,11 +892,11 @@ CI 作业 `lint-encoding` 在版本计划之后、编译和打包之前运行 `p
 
 | 键 | 默认 | 含义 |
 |----|------|------|
-| `roots` | `src`、`cmake`、`scripts`、`deploy`、`.github`、`translations` | 从仓库根开始扫描的目录 |
+| `roots` | `.` | 从仓库根目录开始扫描 |
 | `extensions` | C/C++、Qt、CMake、脚本、YAML、JSON、XML | 算作源码的后缀 |
 | `names` | `CMakeLists.txt` | 不论后缀都纳入的文件名 |
 | `allowed` | `utf-8` | 白名单。也可写 `ascii` 和 `utf-8-bom` |
-| `exclude_dirs` | `vendor`、`build`、`.git`、`dist`、`node_modules`、`downloads`、`vcpkg_installed`、`generated`、`autogen`、`CMakeFiles` | 任意层级都跳过的目录名 |
+| `exclude_dirs` | `vendor`、`build`、`.git`、`dist`、`node_modules`、`downloads`、`logs`、`vcpkg_installed`、`generated`、`autogen`、`CMakeFiles` | 任意层级都跳过的目录名 |
 | `on_violation` | `fail` | `fail` 以 1 退出。`warn` 只打印并以 0 退出 |
 
 失败时路径和检测到的编码在同一行：

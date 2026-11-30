@@ -2,7 +2,7 @@
 
 ## English
 
-This is the maintained documentation entry point. The project layout stays `src/apps`, `src/lib`, `src/unittests`, `cmake`, `scripts`, `deploy`, `translations` and `triplets`.
+Start here for project documentation. Application translations live in `src/translations`, vcpkg triplets in `cmake/triplets`, and CI helpers in `scripts/ci`.
 
 | Guide | Purpose |
 |---|---|
@@ -19,7 +19,7 @@ The version source remains `cmake/Version.cmake`; documentation does not duplica
 
 ## 中文
 
-这里是持续维护的文档入口。项目继续使用 `src/apps`、`src/lib`、`src/unittests`、`cmake`、`scripts`、`deploy`、`translations` 与 `triplets`。
+这里是项目文档入口。应用翻译放在 `src/translations`，vcpkg 的构建配置放在 `cmake/triplets`，CI 辅助脚本放在 `scripts/ci`。
 
 | 指南 | 用途 |
 |---|---|

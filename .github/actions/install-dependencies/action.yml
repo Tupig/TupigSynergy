@@ -128,7 +128,7 @@ runs:
                 # Keep libgl-dev above; this line is a no-op if the distro already
                 # satisfies it via qt6-base-dev dependencies.
                 synergy_ci_apt_get apt-libgl install libgl-dev -y || true
-                # qtbase_en.qm (Qt's own catalogue, required by translations/CMakeLists.txt)
+                # qtbase_en.qm (Qt's own catalogue, required by src/translations/CMakeLists.txt)
                 # ships in a separate package on Debian/Ubuntu; install whichever exists.
                 if [[ "$selection" == full ]]; then
                   for pkg in qt6-translations qt6-l10n; do

@@ -1,14 +1,13 @@
-# synergy/ — 应用库（App Library）+ TuPig 叠加层
+# app/ — 应用库（App Library）+ TuPig 叠加层
 
 > **English** below / 中文见下
 
 ## English
 
 This directory is the **application library** (CMake target name: `app`, see
-`CMakeLists.txt` → `set(lib_name app)`). Despite the directory being named
-`synergy` (the project name), it is not a catch-all: it owns the runtime that ties
-the lower-level libraries (`arch`, `base`, `client`, `common`, `io`, `mt`, `net`,
-`platform`, `server`) into a running keyboard/mouse-sharing application.
+`CMakeLists.txt` → `set(lib_name app)`). It ties the lower-level libraries
+(`arch`, `base`, `client`, `common`, `io`, `net`, `platform`, `server`) into a
+running keyboard/mouse-sharing application. Threading code lives in `base/mt`.
 
 | Subdirectory | Responsibility |
 |---|---|
@@ -34,9 +33,8 @@ TuPig-only code stays in the overlay instead of editing upstream files in place.
 ## 中文
 
 本目录是**应用库**（CMake target 名：`app`，见 `CMakeLists.txt` 的 `set(lib_name app)`）。
-目录虽然叫 `synergy`（与项目同名），但不是杂物堆：它负责把底层库
-（`arch`、`base`、`client`、`common`、`io`、`mt`、`net`、`platform`、`server`）
-组装成一个能跑的键鼠共享应用。
+`app/` 把底层库（`arch`、`base`、`client`、`common`、`io`、`net`、`platform`、`server`）
+组装成一个能跑的键鼠共享应用。线程代码在 `base/mt`。
 
 | 子目录 | 职责 |
 |---|---|
