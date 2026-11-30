@@ -96,7 +96,19 @@ The diagram names CMake targets. On disk the Windows GUI file is `synergy_<X.Y.Z
 
 ## 🚀 Quick Start / 快速开始
 
-### One-command build / 一条命令构建
+### One-click build / 一键构建（Windows）
+
+**双击 `一键构建.bat` 即可**——它会自动装齐工具链（CMake / MSVC / Git）、引导仓库内 vcpkg 并完成编译。全程无需手动操作，首次约 20-40 分钟（主要是下载和编译依赖），之后因为依赖有本地二进制缓存，几秒到几分钟。
+
+**Just double-click `一键构建.bat`** — it installs the toolchain, bootstraps the repository-local vcpkg and builds. No manual steps; the first run takes 20–40 minutes (downloading and compiling dependencies), later runs are fast thanks to the local vcpkg binary cache.
+
+```bat
+git clone https://github.com/Tupig/Tupig_synergy.git
+cd Tupig_synergy
+一键构建.bat
+```
+
+### Manual build / 手动构建
 
 Qt 与 OpenSSL 由仓库内 vcpkg 清单安装，不要再装一份系统 Qt，也不要设置 `VCPKG_ROOT`。版本号只来自 `cmake/Version.cmake`。`scripts\build.bat release` 与 `./scripts/build.sh release` 会打开 `SYNERGY_VERSION_RELEASE`，版本字符串是 `X.Y.Z`，不含 `-dev`。
 
@@ -116,6 +128,10 @@ scripts\build.bat release
 # macOS also needs full selected Xcode and the host tools in docs/build.md. Linux needs the documented X11 / libei / libportal packages.
 ./scripts/build.sh release
 ```
+
+> **构建加速 / Build acceleration**：`vendor/vcpkg-cache/` 是 vcpkg 的本地二进制缓存。依赖编译一次后，重新构建（切换分支、清理 `build/`）会直接复用，不再重编。缓存目录已被 `.gitignore` 忽略，不会入库。
+>
+> `vendor/vcpkg-cache/` is the local vcpkg binary cache. Dependencies are compiled once and reused on rebuilds (branch switches, `build/` cleanups). The cache is git-ignored and never committed.
 
 | Platform / 平台 | GUI | Core | Daemon |
 |---|---|---|---|

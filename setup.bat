@@ -65,25 +65,43 @@ if %errorlevel% equ 0 (
 )
 echo MSVC Build Tools not found. Installing via winget...
 echo.
-echo IMPORTANT: After winget finishes, the Visual Studio Installer will open.
-echo You MUST select the "Desktop development with C++" workload.
-echo.
-winget install Microsoft.VisualStudio.2022.BuildTools --accept-package-agreements --accept-source-agreements
+REM 自动带上 "Desktop development with C++" 工作负载，用户无需手动勾选。
+REM --override 传入 VSLayout 参数；已安装时 winget 会直接返回成功。
+winget install Microsoft.VisualStudio.2022.BuildTools ^
+    --accept-package-agreements --accept-source-agreements ^
+    --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 if %errorlevel% neq 0 (
-    echo [ERROR] MSVC Build Tools installation failed (error %errorlevel%)
-    echo Please install manually: https://visualstudio.microsoft.com/visual-cpp-build-tools/
-    echo Select: "Desktop development with C++" workload
+    echo [WARN] 首次安装失败，重试一次 / retrying once...
+    winget install Microsoft.VisualStudio.2022.BuildTools ^
+        --accept-package-agreements --accept-source-agreements ^
+        --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+)
+REM 无论是否刚装好，刷新 PATH 让 cl.exe 立即可见
+call :refresh_vs_path
+where cl >nul 2>&1
+if %errorlevel% neq 0 (
+    echo [ERROR] MSVC 编译器仍不可用。请安装 Visual Studio Build Tools 并勾选
+    echo         "使用 C++ 的桌面开发" 工作负载，然后重新运行本脚本。
+    echo [ERROR] MSVC C++ toolset still unavailable. Install "Desktop development
+    echo         with C++" workload, then re-run this script.
     pause
     exit /b 1
 )
-echo [OK] MSVC Build Tools installed
+echo [OK] MSVC Build Tools ready
 echo.
-echo NOTE: If the Visual Studio Installer opened, please:
-echo   1. Select "Desktop development with C++" workload
-echo   2. Click Install
-echo   3. Re-run this script after installation completes
-echo.
-echo.
+goto :check_git
+
+:refresh_vs_path
+REM 通过 vswhere 找到最新 VS 安装，把 VC Tools 的 bin 目录加入 PATH。
+REM 这样同一个 cmd 会话里无需重启就能找到 cl.exe。
+set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+if not exist "!VSWHERE!" exit /b 0
+for /f "usebackq tokens=*" %%i in (`"!VSWHERE!" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSPATH=%%i"
+if not defined VSPATH exit /b 0
+if exist "!VSPATH!\VC\Auxiliary\Build\vcvars64.bat" (
+    call "!VSPATH!\VC\Auxiliary\Build\vcvars64.bat" >nul 2>&1
+)
+exit /b 0
 
 :check_git
 REM --- Step 3: Check / Install Git ---

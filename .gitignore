@@ -16,6 +16,9 @@
 # vcpkg runtime (bootstrapped, never committed)
 /vendor/
 
+# Scratch dirs used by build verification
+/.build-test/
+
 # IDE / editor
 .vscode/
 .vs/

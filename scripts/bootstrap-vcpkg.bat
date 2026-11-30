@@ -44,11 +44,19 @@ if not defined BASELINE (
 echo Baseline (from vcpkg.json): %BASELINE%
 
 REM --- clone if absent --------------------------------------------------------
+REM 网络抖动很常见，clone 失败重试最多 3 次（每次先清理半成品目录）。
 if not exist "%VCPKG_DIR%\.git" (
-    echo Cloning vcpkg ^(shallow^) into vendor\vcpkg ...
-    git clone --depth 1 "%VCPKG_REPO%" "%VCPKG_DIR%"
-    if errorlevel 1 (
-        echo [ERROR] git clone failed.
+    set "CLONE_OK="
+    for /l %%i in (1,1,3) do (
+        if not defined CLONE_OK (
+            echo Cloning vcpkg ^(shallow^) into vendor\vcpkg ... ^(attempt %%i/3^)
+            if exist "%VCPKG_DIR%" rmdir /s /q "%VCPKG_DIR%"
+            git clone --depth 1 "%VCPKG_REPO%" "%VCPKG_DIR%"
+            if not errorlevel 1 set "CLONE_OK=1"
+        )
+    )
+    if not defined CLONE_OK (
+        echo [ERROR] git clone failed after 3 attempts. Check network / proxy.
         exit /b 1
     )
 )
@@ -70,14 +78,21 @@ if errorlevel 1 (
 )
 
 REM --- bootstrap the vcpkg tool ----------------------------------------------
+REM vcpkg 工具从 GitHub 下载 exe，失败重试最多 3 次。
 if not exist "%VCPKG_DIR%\vcpkg.exe" (
-    echo Bootstrapping vcpkg tool ...
-    pushd "%VCPKG_DIR%"
-    call bootstrap-vcpkg.bat -disableMetrics
-    set "BOOTSTRAP_RC=!errorlevel!"
-    popd
-    if not "!BOOTSTRAP_RC!"=="0" (
-        echo [ERROR] vcpkg bootstrap failed.
+    set "BOOTSTRAP_OK="
+    for /l %%i in (1,1,3) do (
+        if not defined BOOTSTRAP_OK (
+            echo Bootstrapping vcpkg tool ... ^(attempt %%i/3^)
+            pushd "%VCPKG_DIR%"
+            call bootstrap-vcpkg.bat -disableMetrics
+            set "BOOTSTRAP_RC=!errorlevel!"
+            popd
+            if "!BOOTSTRAP_RC!"=="0" set "BOOTSTRAP_OK=1"
+        )
+    )
+    if not defined BOOTSTRAP_OK (
+        echo [ERROR] vcpkg bootstrap failed after 3 attempts.
         exit /b 1
     )
 )

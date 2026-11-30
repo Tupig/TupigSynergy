@@ -4,6 +4,10 @@
 #auto handle line feed
 * text=auto eol=lf
 
+# Windows batch files must keep CRLF, or cmd's goto/if blocks break.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
 .gitattributes export-ignore
 .gitignore export-ignore
 .github* export-ignore
