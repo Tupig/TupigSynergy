@@ -6,6 +6,7 @@
 
 #include "ConfigReadTests.h"
 
+#include "OptionTypes.h"
 #include "server/Config.h"
 
 #include <sstream>
@@ -25,7 +26,7 @@ void ConfigReadTests::parsesScreensAndLinks()
       "  alpha:\n"
       "    right = beta\n"
       "  beta:\n"
-      "    left = alpha\n"
+      "    left=alpha\n"
       "end\n"
   );
 
@@ -48,6 +49,7 @@ void ConfigReadTests::parsesGlobalOptions()
   std::istringstream input(
       "section: options\n"
       "  clipboardSharing = true\n"
+      "  switchDelay=500\n"
       "end\n"
   );
 
@@ -60,6 +62,44 @@ void ConfigReadTests::parsesGlobalOptions()
   const auto option = options->find(kOptionClipboardSharing);
   QVERIFY(option != options->end());
   QVERIFY(option->second != 0);
+  QCOMPARE(options->at(kOptionScreenSwitchDelay), 500);
+}
+
+void ConfigReadTests::rejectsMissingEquals_data()
+{
+  QTest::addColumn<std::string>("text");
+  QTest::addColumn<unsigned>("line");
+  QTest::newRow("option") << std::string("section: options\n  switchDelay 500\nend\n") << 2u;
+  QTest::newRow(
+      "link"
+  ) << std::string("section: screens\n  alpha:\n  beta:\nend\nsection: links\n  alpha:\n    right xbeta\nend\n")
+    << 7u;
+}
+
+void ConfigReadTests::rejectsMissingEquals()
+{
+  QFETCH(std::string, text);
+  QFETCH(unsigned, line);
+  Config active(nullptr);
+  std::istringstream valid(
+      "section: screens\n  primary:\n  secondary:\nend\n"
+      "section: links\n  primary:\n    left(0,100) = secondary(0,100)\nend\n"
+      "section: options\n  switchDelay = 100\nend\n"
+  );
+  valid >> active;
+  const auto before = active;
+
+  std::istringstream invalid(text);
+  ConfigReadContext context(invalid);
+  try {
+    active.read(context);
+    QFAIL("Expected a missing equals sign to be rejected");
+  } catch (const ServerConfigReadException &error) {
+    const auto message = QString::fromStdString(error.what());
+    QCOMPARE(context.getLineNumber(), line);
+    QVERIFY2(message.contains(QStringLiteral("expected =")), qPrintable(message));
+  }
+  QCOMPARE(active, before);
 }
 
 void ConfigReadTests::rejectsUnknownSectionWithLineNumber()

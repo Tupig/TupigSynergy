@@ -274,6 +274,9 @@ void ConfigReadContext::parseNameWithArgs(
     return;
   }
   if (line[i] != '(') {
+    if (needDelim && delim.find(line[i]) == std::string::npos) {
+      throw ServerConfigReadException(*this, std::string("expected ") + delim[0]);
+    }
     // no arguments
     index = i;
     return;

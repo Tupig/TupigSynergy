@@ -14,6 +14,8 @@ class ConfigReadTests : public QObject
 private Q_SLOTS:
   void parsesScreensAndLinks();
   void parsesGlobalOptions();
+  void rejectsMissingEquals_data();
+  void rejectsMissingEquals();
   void rejectsUnknownSectionWithLineNumber();
   void rejectsDataOutsideSection();
 };
