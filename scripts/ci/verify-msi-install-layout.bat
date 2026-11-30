@@ -6,7 +6,9 @@ rem Run only on a disposable Windows test host with a trusted build artifact.
 set "legacy_msi="
 set "legacy_started="
 set "candidate_started="
+set "candidate_no_argument="
 if /i "%~1"=="--upgrade-disposable" goto :upgrade_arguments
+if /i "%~1"=="--upgrade-no-argument" goto :upgrade_no_argument
 if /i not "%~1"=="--disposable" goto :usage
 if not "%~5"=="" goto :usage
 goto :common_arguments
@@ -15,6 +17,14 @@ goto :common_arguments
 if "%~5"=="" goto :usage
 if not "%~6"=="" goto :usage
 set "legacy_msi=%~f5"
+if not exist "%legacy_msi%" goto :usage
+goto :common_arguments
+
+:upgrade_no_argument
+if "%~5"=="" goto :usage
+if not "%~6"=="" goto :usage
+set "legacy_msi=%~f5"
+set "candidate_no_argument=1"
 if not exist "%legacy_msi%" goto :usage
 
 :common_arguments
@@ -62,12 +72,21 @@ for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe) do (
 "%system_bin%\find.exe" /i "%install_root%\synergy-daemon.exe" "%evidence%\legacy-service.txt" >nul || goto :failed
 call :await_running_service "%evidence%\legacy-service-state.txt" || goto :failed
 echo PASS: the legacy service is running from the previous install layout.
+if defined legacy_msi if not defined candidate_no_argument (
+    set "stage=rejected_upgrade"
+    set "candidate_started=1"
+    call :verify_rejected_upgrade || goto :failed
+)
 
 :install_candidate
 set "stage=install"
 if defined legacy_msi set "stage=upgrade"
 set "candidate_started=1"
-start "" /wait "%system_bin%\msiexec.exe" /i "%package%" INSTALL_ROOT="%install_root%" /qn /norestart /L*v "%evidence%\install.log"
+if defined candidate_no_argument (
+    start "" /wait "%system_bin%\msiexec.exe" /i "%package%" /qn /norestart /L*v "%evidence%\install.log"
+) else (
+    start "" /wait "%system_bin%\msiexec.exe" /i "%package%" INSTALL_ROOT="%install_root%" /qn /norestart /L*v "%evidence%\install.log"
+)
 set "installer_result=%ERRORLEVEL%"
 echo Candidate MSI returned %installer_result%.
 >"%evidence%\candidate-msi-exit-code.txt" echo %installer_result%
@@ -190,6 +209,47 @@ rd "%existing%" || exit /b 1
 echo PASS: unrelated installation directory rejected with contents and access rules preserved.
 exit /b 0
 
+:verify_rejected_upgrade
+set "rejected=%install_root%-wrong-location"
+if exist "%rejected%" exit /b 1
+mkdir "%rejected%" || exit /b 1
+>"%rejected%\legacy-sentinel.txt" echo legacy-location-must-stay-empty
+copy /y "%rejected%\legacy-sentinel.txt" "%evidence%\rejected-sentinel.txt" >nul || goto :rejected_failed
+"%system_bin%\icacls.exe" "%install_root%" /save "%evidence%\rejected-old.sddl" /T > "%evidence%\rejected-old-acl.txt" || goto :rejected_failed
+"%system_bin%\icacls.exe" "%rejected%" /save "%evidence%\rejected-target-old.sddl" /T > "%evidence%\rejected-target-old-acl.txt" || goto :rejected_failed
+for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe) do "%system_bin%\certutil.exe" -hashfile "%install_root%\%%F" SHA256 >> "%evidence%\rejected-old-hashes.txt" || goto :rejected_failed
+start "" /wait "%system_bin%\msiexec.exe" /i "%package%" INSTALL_ROOT="%rejected%" /qn /norestart /L*v "%evidence%\rejected-upgrade.log"
+set "rejected_result=%ERRORLEVEL%"
+>"%evidence%\rejected-upgrade-exit-code.txt" echo %rejected_result%
+if "%rejected_result%"=="0" goto :rejected_failed
+if not "%rejected_result%"=="1603" goto :rejected_failed
+"%system_bin%\findstr.exe" /l /c:"SynergyRejectInstallRoot" "%evidence%\rejected-upgrade.log" >nul || goto :rejected_failed
+"%system_bin%\findstr.exe" /i /l /c:"Doing action: RemoveExistingProducts" /c:"Doing action: InstallInitialize" "%evidence%\rejected-upgrade.log" >nul && goto :rejected_failed
+"%system_bin%\sc.exe" qc "%service_name%" > "%evidence%\rejected-service.txt" || goto :rejected_failed
+"%system_bin%\find.exe" /i "%install_root%\synergy-daemon.exe" "%evidence%\rejected-service.txt" >nul || goto :rejected_failed
+call :await_running_service "%evidence%\rejected-service-state.txt" || goto :rejected_failed
+if not exist "%install_root%\synergy.exe" goto :rejected_failed
+if not exist "%install_root%\synergy-core.exe" goto :rejected_failed
+if not exist "%install_root%\synergy-daemon.exe" goto :rejected_failed
+if exist "%rejected%\bin" goto :rejected_failed
+"%system_bin%\icacls.exe" "%install_root%" /save "%evidence%\rejected-new.sddl" /T > "%evidence%\rejected-new-acl.txt" || goto :rejected_failed
+"%system_bin%\fc.exe" /b "%evidence%\rejected-old.sddl" "%evidence%\rejected-new.sddl" >nul || goto :rejected_failed
+"%system_bin%\icacls.exe" "%rejected%" /save "%evidence%\rejected-target-new.sddl" /T > "%evidence%\rejected-target-new-acl.txt" || goto :rejected_failed
+"%system_bin%\fc.exe" /b "%evidence%\rejected-target-old.sddl" "%evidence%\rejected-target-new.sddl" >nul || goto :rejected_failed
+for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe) do "%system_bin%\certutil.exe" -hashfile "%install_root%\%%F" SHA256 >> "%evidence%\rejected-new-hashes.txt" || goto :rejected_failed
+"%system_bin%\fc.exe" /b "%evidence%\rejected-old-hashes.txt" "%evidence%\rejected-new-hashes.txt" >nul || goto :rejected_failed
+"%system_bin%\fc.exe" /b "%evidence%\rejected-sentinel.txt" "%rejected%\legacy-sentinel.txt" >nul || goto :rejected_failed
+del "%rejected%\legacy-sentinel.txt" || goto :rejected_failed
+rd "%rejected%" || goto :rejected_failed
+echo PASS: wrong-location upgrade rejected with legacy service and payload preserved.
+exit /b 0
+:rejected_failed
+>"%evidence%\scenario-result.txt" echo failure rejected_upgrade
+echo ERROR: wrong-location upgrade was not rejected safely.
+if exist "%rejected%\legacy-sentinel.txt" del "%rejected%\legacy-sentinel.txt" >nul 2>&1
+if exist "%rejected%" rd "%rejected%" >nul 2>&1
+exit /b 1
+
 :verify_program_acl
 "%system_bin%\icacls.exe" "%~1" > "%evidence%\%~2-acl.txt" || exit /b 1
 pushd "%install_root%" || exit /b 1
@@ -224,4 +284,5 @@ exit /b 1
 :usage
 echo Usage: %~nx0 --disposable package-directory custom-install-directory evidence-directory
 echo Usage: %~nx0 --upgrade-disposable package-directory custom-install-directory evidence-directory official-2.1.23-msi
+echo Usage: %~nx0 --upgrade-no-argument package-directory custom-install-directory evidence-directory official-2.1.23-msi
 exit /b 2

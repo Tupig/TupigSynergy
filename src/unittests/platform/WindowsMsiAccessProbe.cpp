@@ -6,12 +6,15 @@
 #include <Windows.h>
 #include <bcrypt.h>
 #include <lm.h>
+#include <sddl.h>
 
 #include <array>
 #include <cstdio>
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <vector>
 
 namespace {
 
@@ -104,6 +107,146 @@ bool probe(const Path &root, bool hasPlugins)
   return passed;
 }
 
+bool probeAccountLog(const Path &root)
+{
+  HANDLE token = nullptr;
+  if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &token))
+    return false;
+  DWORD size = 0;
+  GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+  std::vector<BYTE> data(size);
+  const bool tokenRead = size != 0 && GetTokenInformation(token, TokenUser, data.data(), size, &size);
+  CloseHandle(token);
+  if (!tokenRead)
+    return false;
+  LPWSTR sidText = nullptr;
+  if (!ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER *>(data.data())->User.Sid, &sidText))
+    return false;
+  const std::wstring sid(sidText);
+  LocalFree(sidText);
+  const auto account = root / L"logs" / L"accounts" / (L"TpProbe-" + sid.substr(2));
+  const auto path = account / L"probe.log";
+  const std::wstring sddl = L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;" + sid + L")";
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &descriptor, nullptr))
+    return false;
+  SECURITY_ATTRIBUTES security{sizeof(security), descriptor, FALSE};
+  const bool directoryCreated = CreateDirectoryW(account.c_str(), &security) != FALSE;
+  LocalFree(descriptor);
+  if (!directoryCreated)
+    return false;
+  const char first[] = "first\n";
+  const char second[] = "second\n";
+  char contents[sizeof(first) + sizeof(second) - 2]{};
+  HANDLE file =
+      CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    std::printf("FAIL account log create (%lu)\n", GetLastError());
+    if (!RemoveDirectoryW(account.c_str()))
+      std::printf("FAIL account log directory cleanup (%lu)\n", GetLastError());
+    return false;
+  }
+  const auto cleanup = [&] {
+    const bool fileRemoved = DeleteFileW(path.c_str()) != FALSE;
+    const DWORD fileError = fileRemoved ? ERROR_SUCCESS : GetLastError();
+    const bool directoryRemoved = RemoveDirectoryW(account.c_str()) != FALSE;
+    const DWORD directoryError = directoryRemoved ? ERROR_SUCCESS : GetLastError();
+    if (!fileRemoved)
+      std::printf("FAIL account log file cleanup (%lu)\n", fileError);
+    if (!directoryRemoved)
+      std::printf("FAIL account log directory cleanup (%lu)\n", directoryError);
+    return fileRemoved && directoryRemoved;
+  };
+  DWORD written = 0;
+  bool passed = WriteFile(file, first, sizeof(first) - 1, &written, nullptr) != FALSE && written == sizeof(first) - 1;
+  CloseHandle(file);
+  file = INVALID_HANDLE_VALUE;
+  if (!passed) {
+    std::printf("FAIL account log write (%lu)\n", GetLastError());
+    cleanup();
+    return false;
+  }
+  file = CreateFileW(
+      path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr
+  );
+  passed = file != INVALID_HANDLE_VALUE;
+  if (passed)
+    passed = WriteFile(file, second, sizeof(second) - 1, &written, nullptr) != FALSE && written == sizeof(second) - 1;
+  if (file != INVALID_HANDLE_VALUE)
+    CloseHandle(file);
+  if (!passed) {
+    std::printf("FAIL account log append (%lu)\n", GetLastError());
+    cleanup();
+    return false;
+  }
+  file =
+      CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file != INVALID_HANDLE_VALUE)
+    passed = ReadFile(file, contents, sizeof(contents), &written, nullptr) != FALSE && written == sizeof(contents) &&
+             std::string_view(contents, written) == "first\nsecond\n";
+  else
+    passed = false;
+  if (file != INVALID_HANDLE_VALUE)
+    CloseHandle(file);
+  const bool cleaned = cleanup();
+  std::printf("%s account log create/write/append/read/remove\n", passed && cleaned ? "PASS:" : "FAIL:");
+  return passed && cleaned;
+}
+
+bool probeReadableFile(const Path &path, const char *label)
+{
+  HANDLE file = CreateFileW(
+      path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+      FILE_ATTRIBUTE_NORMAL, nullptr
+  );
+  if (file == INVALID_HANDLE_VALUE) {
+    std::printf("FAIL %s read (%lu)\n", label, GetLastError());
+    return false;
+  }
+  char buffer[256]{};
+  DWORD read = 0;
+  const bool passed = ReadFile(file, buffer, sizeof(buffer), &read, nullptr) != FALSE && read != 0;
+  CloseHandle(file);
+  std::printf("%s %s read\n", passed ? "PASS:" : "FAIL:", label);
+  return passed;
+}
+
+bool probeTranslations(const Path &translations)
+{
+  const DWORD attributes = GetFileAttributesW(translations.c_str());
+  if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
+      (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+    std::puts("FAIL: translations directory is not accessible as a plain directory");
+    return false;
+  }
+
+  WIN32_FIND_DATAW entry{};
+  const auto pattern = translations / L"*.qm";
+  const HANDLE search = FindFirstFileW(pattern.c_str(), &entry);
+  if (search == INVALID_HANDLE_VALUE) {
+    std::printf("FAIL translation search (%lu)\n", GetLastError());
+    return false;
+  }
+
+  bool found = false;
+  bool passed = true;
+  do {
+    if (!(entry.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) {
+      found = true;
+      passed &= probeReadableFile(translations / entry.cFileName, "translation");
+    }
+  } while (FindNextFileW(search, &entry));
+  const DWORD enumerationError = GetLastError();
+  FindClose(search);
+  if (enumerationError != ERROR_NO_MORE_FILES) {
+    std::printf("FAIL translation enumeration (%lu)\n", enumerationError);
+    return false;
+  }
+  if (!found)
+    std::puts("FAIL: translations directory contains no ordinary .qm files");
+  return found && passed;
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t **argv)
@@ -114,6 +257,10 @@ int wmain(int argc, wchar_t **argv)
     return 2;
   }
   const bool hasPlugins = GetFileAttributesW((root / L"plugins").c_str()) != INVALID_FILE_ATTRIBUTES;
+  const auto translations = root / L"translations";
+  const bool expectsTranslations =
+      GetFileAttributesW(translations.c_str()) != INVALID_FILE_ATTRIBUTES ||
+      GetFileAttributesW((root / L"bin" / L"Qt6Core.dll").c_str()) != INVALID_FILE_ATTRIBUTES;
   constexpr wchar_t hex[] = L"0123456789abcdef";
   std::array<UCHAR, 24> random{};
   if (BCryptGenRandom(nullptr, random.data(), static_cast<ULONG>(random.size()), BCRYPT_USE_SYSTEM_PREFERRED_RNG) !=
@@ -152,18 +299,33 @@ int wmain(int argc, wchar_t **argv)
     std::printf("FAIL: log on as disposable account (%lu)\n", logonError);
   } else if (!isStandardInteractiveAccount(token)) {
     std::puts("FAIL: expected an interactive non-administrator token");
-  } else if (!ImpersonateLoggedOnUser(token)) {
-    std::printf("FAIL: impersonate disposable account (%lu)\n", GetLastError());
   } else {
-    std::puts("PASS: interactive non-administrator token");
     try {
-      passed = probe(root, hasPlugins);
+      std::thread worker([&] {
+        if (!ImpersonateLoggedOnUser(token)) {
+          std::printf("FAIL: impersonate disposable account (%lu)\n", GetLastError());
+          return;
+        }
+        std::puts("PASS: interactive non-administrator token");
+        try {
+          passed = probe(root, hasPlugins);
+          passed &= probeReadableFile(root / L"licenses" / L"LICENSE", "license");
+          if (expectsTranslations)
+            passed &= probeTranslations(translations);
+          passed &= probeAccountLog(root);
+        } catch (...) {
+          std::puts("FAIL: could not finish disposable access checks");
+          passed = false;
+        }
+        if (!RevertToSelf()) {
+          std::printf("FAIL: revert disposable account (%lu)\n", GetLastError());
+          passed = false;
+        }
+      });
+      worker.join();
     } catch (...) {
-      std::puts("FAIL: could not finish disposable access checks");
-    }
-    if (!RevertToSelf()) {
-      std::printf("FAIL: revert disposable account (%lu)\n", GetLastError());
-      return 1;
+      std::puts("FAIL: could not start disposable access worker");
+      passed = false;
     }
   }
   if (token)
