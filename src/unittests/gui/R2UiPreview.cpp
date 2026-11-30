@@ -13,7 +13,7 @@
 #include "gui/MainWindow.h"
 #include "gui/TlsUtility.h"
 #include "gui/config/ServerConfig.h"
-#include "synergy/gui/TestSettings.h"
+#include "app/gui/TestSettings.h"
 #include <QAction>
 #include <QApplication>
 #include <QDir>

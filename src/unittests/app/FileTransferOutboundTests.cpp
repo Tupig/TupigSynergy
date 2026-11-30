@@ -6,7 +6,7 @@
 
 #include "FileTransferOutboundTests.h"
 
-#include "synergy/protocol/FileTransferOutbound.h"
+#include "app/protocol/FileTransferOutbound.h"
 
 #include <QFile>
 #include <string>

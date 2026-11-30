@@ -21,8 +21,8 @@
 #include "common/Constants.h"
 #include "common/RuntimeContext.h"
 #include "common/Settings.h"
-#include "synergy/gui/SettingsMigrationMap.h"
-#include "synergy/gui/SettingsScope.h"
+#include "app/gui/SettingsMigrationMap.h"
+#include "app/gui/SettingsScope.h"
 
 #include <QDebug>
 #include <QFile>

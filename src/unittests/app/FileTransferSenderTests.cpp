@@ -10,10 +10,10 @@
 #include "ProtocolUtil.h"
 #include "TestStreams.h"
 #include "io/IStream.h"
-#include "synergy/protocol/FileChunk.h"
-#include "synergy/protocol/FileTransferPath.h"
-#include "synergy/protocol/FileTransferSender.h"
-#include "synergy/protocol/FileTransferSource.h"
+#include "app/protocol/FileChunk.h"
+#include "app/protocol/FileTransferPath.h"
+#include "app/protocol/FileTransferSender.h"
+#include "app/protocol/FileTransferSource.h"
 
 #include <QDir>
 #include <QFile>

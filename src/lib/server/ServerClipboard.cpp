@@ -24,8 +24,8 @@
 #include "server/ClientProxy.h"
 #include "server/ClientProxyUnknown.h"
 #include "server/PrimaryClient.h"
-#include "synergy/protocol/FileChunk.h"
-#include "synergy/protocol/FileTransferOutbound.h"
+#include "app/protocol/FileChunk.h"
+#include "app/protocol/FileTransferOutbound.h"
 
 #include <QString>
 #include <QStringList>

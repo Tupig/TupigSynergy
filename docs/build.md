@@ -145,12 +145,12 @@ the owning library under `src/unittests`.
 - `ServerInput.cpp`, `ServerSwitching.cpp` and `ServerClipboard.cpp` separate server input dispatch,
   screen transitions and clipboard/file transfer from client lifecycle management.
 - `gui/mainwindow/` owns connection and configuration actions; `gui/config/` types use `synergy::gui`.
-- `src/lib/synergy/` is the application library (CMake target `app`); its `gui/` sub-directory is the
+- `src/lib/app/` is the application library (CMake target `app`); its `gui/` sub-directory is the
   TuPig overlay (settings hooks, branded widgets) built as `synergy-gui` and linked into the upstream
-  `gui` target. See `src/lib/synergy/README.md` for the split rationale.
+  `gui` target. See `src/lib/app/README.md` for the split rationale.
 - Platform screen implementations are split into event, input and display/session responsibilities
   within their existing `platform/<os>/` directory. Key lookup tables remain separate from dispatch code.
-- `synergy/protocol/ProtocolTypes.h` remains the include entry point; control, input and data message
+- `app/protocol/ProtocolTypes.h` remains the include entry point; control, input and data message
   declarations live in domain headers. Their wire names, versions and serialized field order are unchanged.
 
 CMake lists every translation unit explicitly. A source split must preserve platform guards and compile
@@ -638,7 +638,7 @@ macOS 与 Linux 的 vcpkg overlay 使用平台系统运行库（`VCPKG_CRT_LINKA
   从客户端生命周期管理中分离。
 - `gui/mainwindow/` 负责连接与配置操作；`gui/config/` 的类型统一放在 `synergy::gui` 命名空间。
 - 平台屏幕实现仍位于 `platform/<os>/`，按事件、输入、显示或会话职责拆分；按键查找表与事件派发代码分离。
-- `synergy/protocol/ProtocolTypes.h` 保持为包含入口，控制、输入与数据消息的声明按领域拆分。
+- `app/protocol/ProtocolTypes.h` 保持为包含入口，控制、输入与数据消息的声明按领域拆分。
   协议名称、版本和序列化字段顺序保持不变。
 
 CMake 显式列出每个编译单元。拆分源码时必须保留平台条件并验证 Windows、macOS 与 Linux 构建；

@@ -7,7 +7,7 @@
 #pragma once
 
 #include "base/Log.h"
-#include "synergy/protocol/FileTransferReceiver.h"
+#include "app/protocol/FileTransferReceiver.h"
 
 #include <QTemporaryDir>
 #include <QTest>

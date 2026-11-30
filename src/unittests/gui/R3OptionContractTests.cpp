@@ -16,7 +16,7 @@
 #include "gui/dialogs/ScreenSettingsDialog.h"
 #include "gui/dialogs/SettingsDialog.h"
 #include "gui/widgets/KeySequenceWidget.h"
-#include "synergy/gui/SettingsScope.h"
+#include "app/gui/SettingsScope.h"
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QComboBox>

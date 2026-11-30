@@ -6,9 +6,9 @@
 
 #include "InputValidatorTests.h"
 
-#include "synergy/input/InputValidator.h"
-#include "synergy/input/KeyTypes.h"
-#include "synergy/input/MouseTypes.h"
+#include "app/input/InputValidator.h"
+#include "app/input/KeyTypes.h"
+#include "app/input/MouseTypes.h"
 
 #include <chrono>
 

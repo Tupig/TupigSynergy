@@ -11,7 +11,7 @@
 #include <base/Log.h>
 #include <openssl/err.h>
 #include <openssl/ssl.h>
-#include <synergy/ipc/CoreIpc.h>
+#include <app/ipc/CoreIpc.h>
 
 namespace {
 

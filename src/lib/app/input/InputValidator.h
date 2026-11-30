@@ -6,8 +6,8 @@
 
 #pragma once
 
-#include "synergy/input/KeyTypes.h"
-#include "synergy/input/MouseTypes.h"
+#include "app/input/KeyTypes.h"
+#include "app/input/MouseTypes.h"
 
 #include <chrono>
 #include <cstdint>

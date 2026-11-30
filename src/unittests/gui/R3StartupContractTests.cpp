@@ -4,7 +4,7 @@
  */
 #include "common/Constants.h"
 #include "common/ExitCodes.h"
-#include "synergy/gui/SettingsMigration.h"
+#include "app/gui/SettingsMigration.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>

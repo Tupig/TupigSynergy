@@ -46,11 +46,11 @@ endforeach()
 
 # Trees scanned for translatable strings.
 #
-# The Synergy overlay under src/lib/synergy carries user-visible strings of its own
+# The Synergy overlay under src/lib/app carries user-visible strings of its own
 # (the settings scope tab, the About dialog). lupdate only looks where it is
 # told, so omitting it left those strings English in every language while the
 # .ts files still reported themselves complete - an easy thing to miss.
-# src/ already covers src/lib/synergy recursively.
+# src/ already covers src/lib/app recursively.
 set(TR_SOURCE_DIRS
   ${CMAKE_SOURCE_DIR}/src
 )

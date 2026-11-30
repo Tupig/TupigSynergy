@@ -19,7 +19,7 @@
 #pragma once
 
 #include "common/VersionInfo.h"
-#include "synergy/build_config.h"
+#include "app/build_config.h"
 
 #include <QString>
 #include <QStringList>

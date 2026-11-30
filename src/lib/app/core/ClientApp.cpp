@@ -23,7 +23,7 @@
 #include "net/SocketException.h"
 #include "net/SocketMultiplexer.h"
 #include "net/TCPSocketFactory.h"
-#include "synergy/core/AppSettings.h"
+#include "app/core/AppSettings.h"
 
 #if defined(Q_OS_WIN)
 #include "MSWindowsScreen.h"

@@ -6,7 +6,7 @@
 
 #include "FileTransferPathTests.h"
 
-#include "synergy/protocol/FileTransferPath.h"
+#include "app/protocol/FileTransferPath.h"
 
 #include <string>
 #include <string_view>

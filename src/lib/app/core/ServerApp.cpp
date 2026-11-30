@@ -29,7 +29,7 @@
 #include "server/Config.h"
 #include "server/PrimaryClient.h"
 #include "server/Server.h"
-#include "synergy/core/AppSettings.h"
+#include "app/core/AppSettings.h"
 
 // must be before screen header includes
 #include <QFileInfo>

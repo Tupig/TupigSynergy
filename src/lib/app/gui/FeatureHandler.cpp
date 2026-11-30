@@ -21,11 +21,11 @@
 #include "common/Constants.h"
 #include "common/I18N.h"
 #include "common/Settings.h"
-#include "synergy/gui/SettingsMigration.h"
-#include "synergy/gui/SettingsScope.h"
-#include "synergy/gui/TestSettings.h"
-#include "synergy/gui/constants.h"
-#include "synergy/gui/styles.h"
+#include "app/gui/SettingsMigration.h"
+#include "app/gui/SettingsScope.h"
+#include "app/gui/TestSettings.h"
+#include "app/gui/constants.h"
+#include "app/gui/styles.h"
 
 #include <QAction>
 #include <QApplication>

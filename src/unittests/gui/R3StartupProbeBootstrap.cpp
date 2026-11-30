@@ -13,8 +13,8 @@
 #include "gui/Diagnostic.h"
 #include "gui/MainWindow.h"
 #include "gui/widgets/PageHost.h"
-#include "synergy/gui/SettingsMigration.h"
-#include "synergy/gui/TestSettings.h"
+#include "app/gui/SettingsMigration.h"
+#include "app/gui/TestSettings.h"
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDir>

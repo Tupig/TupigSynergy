@@ -16,7 +16,7 @@
 #include "base/Stopwatch.h"
 #include "common/NetworkProtocol.h"
 #include "server/Config.h"
-#include "synergy/protocol/FileTransferSettings.h"
+#include "app/protocol/FileTransferSettings.h"
 
 #include <climits>
 #include <map>

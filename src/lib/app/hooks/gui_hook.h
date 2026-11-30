@@ -19,13 +19,13 @@
 #pragma once
 
 #include "common/Settings.h"
-#include "synergy/build_config.h"
-#include "synergy/gui/FeatureHandler.h"
-#include "synergy/gui/SettingsMigration.h"
-#include "synergy/gui/SettingsScope.h"
-#include "synergy/gui/dev_mode.h"
+#include "app/build_config.h"
+#include "app/gui/FeatureHandler.h"
+#include "app/gui/SettingsMigration.h"
+#include "app/gui/SettingsScope.h"
+#include "app/gui/dev_mode.h"
 
-#include "synergy/gui/styles.h"
+#include "app/gui/styles.h"
 
 #include <QColor>
 #include <QDialog>

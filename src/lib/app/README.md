@@ -25,7 +25,7 @@ the lower-level libraries (`arch`, `base`, `client`, `common`, `io`, `mt`, `net`
 ### Why `gui/` exists here **and** in `src/lib/gui/`
 
 `src/lib/gui/` is the **upstream GUI framework** (main window, dialogs, widgets,
-update flow — 142 files). `src/lib/synergy/gui/` is the **TuPig overlay**
+update flow — 142 files). `src/lib/app/gui/` is the **TuPig overlay**
 (settings migration, feature handlers, branded helpers — 14 files). The overlay is
 built as the `synergy-gui` static sub-library and linked into the `gui` target
 through `src/lib/CMakeLists.txt`. Splitting them keeps upstream diffs importable:
@@ -53,6 +53,6 @@ TuPig-only code stays in the overlay instead of editing upstream files in place.
 ### 为什么 `gui/` 在 `src/lib/gui/` 和这里都有
 
 `src/lib/gui/` 是**上游 GUI 框架**（主窗口、对话框、控件、更新流程——142 个文件）；
-`src/lib/synergy/gui/` 是 **TuPig 叠加层**（设置迁移、功能处理、品牌辅助——14 个文件）。
+`src/lib/app/gui/` 是 **TuPig 叠加层**（设置迁移、功能处理、品牌辅助——14 个文件）。
 叠加层编译成 `synergy-gui` 静态子库，经 `src/lib/CMakeLists.txt` 链进 `gui` target。
 分开是为了让上游 diff 能合入：TuPig 专有代码放在叠加层，不去原地改上游文件。

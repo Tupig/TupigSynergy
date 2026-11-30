@@ -10,7 +10,7 @@
 #include "LogLevel.h"
 #include "NetworkProtocol.h"
 #include "net/TlsPolicy.h"
-#include "synergy/protocol/ProtocolTypes.h"
+#include "app/protocol/ProtocolTypes.h"
 
 #include <QCoreApplication>
 #include <QDebug>

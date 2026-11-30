@@ -38,7 +38,7 @@ file(GLOB_RECURSE ui_files CONFIGURE_DEPENDS *.ui)
 
 add_library(${target} STATIC ${sources} ${ui_files} ${qrc_file})
 
-# Overlay sources include headers as "synergy/gui/..." and "common/...",
+# Overlay sources include headers as "app/gui/..." and "common/...",
 # resolved from src/lib.
 target_include_directories(${target} PRIVATE ${CMAKE_SOURCE_DIR}/src/lib)
 

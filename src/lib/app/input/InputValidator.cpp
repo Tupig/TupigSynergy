@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
-#include "synergy/input/InputValidator.h"
+#include "app/input/InputValidator.h"
 
 #include "base/Log.h"
 

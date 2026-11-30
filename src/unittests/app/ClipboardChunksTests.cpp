@@ -13,7 +13,7 @@
 #include "StreamChunker.h"
 #include "TestStreams.h"
 #include "io/IStream.h"
-#include "synergy/core/SynergyException.h"
+#include "app/core/SynergyException.h"
 
 #include <algorithm>
 #include <cstring>

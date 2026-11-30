@@ -19,7 +19,7 @@
 #include "SettingsMigrationTests.h"
 
 #include "common/Settings.h"
-#include "synergy/gui/SettingsMigrationMap.h"
+#include "app/gui/SettingsMigrationMap.h"
 
 #include <QSettings>
 #include <QTemporaryDir>

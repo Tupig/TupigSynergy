@@ -6,9 +6,9 @@
 
 #include "FileTransferSourceTests.h"
 
-#include "synergy/protocol/FileChunk.h"
-#include "synergy/protocol/FileTransferPath.h"
-#include "synergy/protocol/FileTransferSource.h"
+#include "app/protocol/FileChunk.h"
+#include "app/protocol/FileTransferPath.h"
+#include "app/protocol/FileTransferSource.h"
 
 #include <QDir>
 #include <QFile>

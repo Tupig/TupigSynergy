@@ -13,8 +13,8 @@
 #include "KeyTypes.h"
 #include "KeyboardLayoutManager.h"
 #include "client/ClientConfig.h"
-#include "synergy/input/InputValidator.h"
-#include "synergy/protocol/FileTransferReceiver.h"
+#include "app/input/InputValidator.h"
+#include "app/protocol/FileTransferReceiver.h"
 
 #include <memory>
 
