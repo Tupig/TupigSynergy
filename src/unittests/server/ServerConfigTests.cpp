@@ -161,4 +161,92 @@ void ServerConfigTests::equalityCheck_diff_neighbours3()
   QVERIFY(a != b);
 }
 
+void ServerConfigTests::canonicalRenameUpdatesAliasesAndLinks()
+{
+  Config config(nullptr);
+  QVERIFY(config.addScreen("Primary"));
+  QVERIFY(config.addScreen("Secondary"));
+  QVERIFY(config.addAlias("Primary", "primary-alias"));
+  QVERIFY(config.connect("Secondary", Direction::Right, 0.0f, 1.0f, "primary-alias", 0.0f, 1.0f));
+  QVERIFY(config.renameScreen("PRIMARY", "Renamed"));
+  QVERIFY(config.addAlias("Renamed", "renamed-alias"));
+  QVERIFY(config.renameScreen("renamed", "RENAMED"));
+
+  QCOMPARE(config.getCanonicalName("primary-alias"), std::string("RENAMED"));
+  QCOMPARE(config.getNeighbor("Secondary", Direction::Right, 0.5f, nullptr), std::string("RENAMED"));
+  QVERIFY(config.removeAlias("primary-alias"));
+  QVERIFY(!config.removeAlias("primary-alias"));
+  QVERIFY(config.renameScreen("RENAMED", "Final"));
+  QCOMPARE(config.getNeighbor("Secondary", Direction::Right, 0.5f, nullptr), std::string("Final"));
+}
+
+void ServerConfigTests::aliasesAndLinksCanBeRemovedByAlias()
+{
+  Config config(nullptr);
+  QVERIFY(config.addScreen("A"));
+  QVERIFY(config.addScreen("B"));
+  QVERIFY(config.addScreen("C"));
+  QVERIFY(config.addAlias("B", "b-one"));
+  QVERIFY(config.addAlias("B", "b-two"));
+  QVERIFY(!config.addAlias("A", "B"));
+  QVERIFY(!config.addAlias("missing", "unknown"));
+  QVERIFY(config.connect("A", Direction::Right, 0.0f, 0.5f, "b-one", 0.5f, 1.0f));
+  QVERIFY(config.connect("A", Direction::Bottom, 0.0f, 0.5f, "C", 0.5f, 1.0f));
+  config.removeScreen("b-two");
+  QVERIFY(config.getOptions("B") == nullptr);
+  QVERIFY(!config.removeAliases("B"));
+  QVERIFY(!config.removeAlias("b-one"));
+  config.removeScreen("b-one");
+  QVERIFY(!config.hasNeighbor("A", Direction::Right));
+  QCOMPARE(config.getNeighbor("A", Direction::Bottom, 0.25f, nullptr), std::string("C"));
+}
+
+void ServerConfigTests::optionsAndSegmentedDisconnectStayIsolated()
+{
+  Config config(nullptr);
+  QVERIFY(config.addScreen("A"));
+  QVERIFY(config.addScreen("B"));
+  QVERIFY(config.addScreen("C"));
+  QVERIFY(config.addOption("A", kOptionClipboardSharing, 1));
+  QVERIFY(config.addOption(std::string(), kOptionClipboardSharing, 0));
+  QVERIFY(config.addOption("B", kOptionClipboardSharing, 2));
+  QCOMPARE(config.getOptions("A")->at(kOptionClipboardSharing), OptionValue(1));
+  QCOMPARE(config.getOptions("B")->at(kOptionClipboardSharing), OptionValue(2));
+  QCOMPARE(config.getOptions("")->at(kOptionClipboardSharing), OptionValue(0));
+  QVERIFY(config.connect("A", Direction::Right, 0.0f, 0.5f, "B", 0.5f, 1.0f));
+  QVERIFY(config.connect("A", Direction::Right, 0.5f, 1.0f, "C", 0.0f, 0.5f));
+  QVERIFY(config.disconnect("A", Direction::Right, 0.25f));
+  QCOMPARE(config.getNeighbor("A", Direction::Right, 0.25f, nullptr), std::string());
+  QCOMPARE(config.getNeighbor("A", Direction::Right, 0.75f, nullptr), std::string("C"));
+  QVERIFY(config.removeOption("A", kOptionClipboardSharing));
+  QVERIFY(config.removeOptions("B"));
+  QVERIFY(config.getOptions("A")->empty());
+  QVERIFY(config.getOptions("B")->empty());
+  QVERIFY(config.getOptions("")->at(kOptionClipboardSharing) == 0);
+}
+
+void ServerConfigTests::aliasCanonicalCaseRemoval()
+{
+  Config config(nullptr);
+  QVERIFY(config.addScreen("Target"));
+  QVERIFY(config.addAlias("TARGET", "alias"));
+  config.removeScreen("Target");
+  QVERIFY(!config.isScreen("alias"));
+}
+
+void ServerConfigTests::removeAliasesAcceptsCanonicalCase()
+{
+  Config config(nullptr);
+  QVERIFY(config.addScreen("Target"));
+  QVERIFY(config.addScreen("Other"));
+  QVERIFY(config.addAlias("Target", "first"));
+  QVERIFY(config.addAlias("Target", "second"));
+  QVERIFY(config.addAlias("Other", "other-alias"));
+  QVERIFY(config.removeAliases("TARGET"));
+  QVERIFY(config.isScreen("Target"));
+  QVERIFY(!config.isScreen("first"));
+  QVERIFY(!config.isScreen("second"));
+  QVERIFY(config.isScreen("other-alias"));
+}
+
 QTEST_MAIN(ServerConfigTests)

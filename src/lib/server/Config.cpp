@@ -134,12 +134,13 @@ bool Config::addAlias(const std::string &canonical, const std::string &alias)
   }
 
   // canonical name must be known
-  if (!m_map.contains(canonical)) {
+  const auto screen = m_map.find(canonical);
+  if (screen == m_map.end()) {
     return false;
   }
 
   // insert alias
-  m_nameToCanonicalName.insert(std::make_pair(alias, canonical));
+  m_nameToCanonicalName.insert(std::make_pair(alias, screen->first));
 
   return true;
 }
@@ -166,13 +167,15 @@ bool Config::removeAlias(const std::string &alias)
 bool Config::removeAliases(const std::string &canonical)
 {
   // must be a canonical name
-  if (!m_map.contains(canonical)) {
+  const auto screen = m_map.find(canonical);
+  if (screen == m_map.end()) {
     return false;
   }
+  const auto &canonicalName = screen->first;
 
   // find and removing matching aliases
   for (auto index = m_nameToCanonicalName.begin(); index != m_nameToCanonicalName.end();) {
-    if (index->second == canonical && index->first != canonical) {
+    if (index->second == canonicalName && index->first != canonicalName) {
       m_nameToCanonicalName.erase(index++);
     } else {
       ++index;
