@@ -584,6 +584,15 @@ jobs:
         with:
           expected-arch: x64
 
+      - name: Preserve native MSI sequence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-msi-native-sequence
+          path: build/package-verification/*/native-tables/InstallExecuteSequence.idt
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Verify Windows MSI installation and removal
         if: ${{ !cancelled() && steps.windows_package_smoke.outcome == 'success' }}
         shell: cmd

@@ -103,6 +103,13 @@ if(WIX_APP)
   target_compile_definitions(SynergyInstallRoot PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE
     "SYNERGY_WINDOWS_UPGRADE_CODE=L\"{${SYNERGY_WINDOWS_UPGRADE_GUID}}\"")
   target_link_libraries(SynergyInstallRoot PRIVATE msi advapi32)
+
+  add_executable(SynergyMsiSequenceExport "${MY_DIR}/SynergyMsiSequenceExport.cpp")
+  set_target_properties(SynergyMsiSequenceExport PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<0:>"
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_compile_definitions(SynergyMsiSequenceExport PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+  target_link_libraries(SynergyMsiSequenceExport PRIVATE msi)
 endif()
 
 set(CPACK_PACKAGE_NAME "${CMAKE_PROJECT_PROPER_NAME}")

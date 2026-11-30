@@ -528,6 +528,29 @@ function(_msi64_extract input output expected)
     message(FATAL_ERROR "MSI audit requires exact WiX 5.0.2")
   endif()
   file(MAKE_DIRECTORY "${output}")
+  if(MSI_NATIVE_EXPORT)
+    if(NOT IS_ABSOLUTE "${MSI_NATIVE_AUDIT_TOOL}" OR NOT EXISTS "${MSI_NATIVE_AUDIT_TOOL}" OR
+        IS_DIRECTORY "${MSI_NATIVE_AUDIT_TOOL}" OR IS_SYMLINK "${MSI_NATIVE_AUDIT_TOOL}")
+      message(FATAL_ERROR "MSI_NATIVE_AUDIT_TOOL must be an existing absolute executable")
+    endif()
+    file(MAKE_DIRECTORY "${output}/native-tables")
+    execute_process(
+      COMMAND "${MSI_NATIVE_AUDIT_TOOL}" "${input}" "${output}/native-tables"
+      RESULT_VARIABLE native_rc
+      OUTPUT_VARIABLE native_stdout
+      ERROR_VARIABLE native_stderr
+      TIMEOUT 120)
+    if(NOT native_rc STREQUAL "0")
+      message(FATAL_ERROR "Native MSI sequence export failed (${native_rc}): ${native_stdout}\n${native_stderr}")
+    endif()
+    set(native_idt "${output}/native-tables/InstallExecuteSequence.idt")
+    if(NOT EXISTS "${native_idt}" OR IS_DIRECTORY "${native_idt}" OR IS_SYMLINK "${native_idt}")
+      message(FATAL_ERROR "Native MSI sequence export produced no usable table")
+    endif()
+    file(SHA256 "${MSI_NATIVE_AUDIT_TOOL}" native_tool_hash)
+    file(SHA256 "${native_idt}" native_idt_hash)
+    message(STATUS "MSI_AUDIT_NATIVE_EXPORT tool_sha256=${native_tool_hash} idt_sha256=${native_idt_hash}")
+  endif()
   _msi64_command("${MSI64_WIX}" msi decompile "${input}" -x "${output}/exports-source" -o "${output}/source.wxs")
   _msi64_command("${MSI64_WIX}" msi decompile "${input}" -data -x "${output}/exports-data" -o "${output}/tables.wixout")
   file(ARCHIVE_EXTRACT INPUT "${output}/tables.wixout" DESTINATION "${output}/table-container")
