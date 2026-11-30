@@ -25,13 +25,13 @@
 #include "base/IEventQueue.h"
 #include "base/Log.h"
 #include "base/TMethodJob.h"
-#include "client/Client.h"
-#include "common/ExitCodes.h"
-#include "common/Settings.h"
 #include "base/mt/CondVar.h"
 #include "base/mt/Lock.h"
 #include "base/mt/Mutex.h"
 #include "base/mt/Thread.h"
+#include "client/Client.h"
+#include "common/ExitCodes.h"
+#include "common/Settings.h"
 
 #include <AppKit/NSEvent.h>
 #include <AvailabilityMacros.h>
