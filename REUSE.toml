@@ -12,7 +12,6 @@ path = [
  , ".editorconfig"
  , ".gitattributes"
  , ".gitignore"
- ,    "cspell.json"
  , "CMakePresets.json"
  , "setup.bat"
  , "vcpkg.json"
