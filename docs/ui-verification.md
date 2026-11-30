@@ -2,7 +2,7 @@
 
 ## English
 
-Use the [documentation index](README.md) for navigation and the [current R4 report](archive/reports-20261118/20261118-ui-visual-r4.md) for the identified local source, tests, captures and native observations. This page describes how evidence is read; it does not repeat changing pass totals or turn historical observations into current acceptance.
+Use the [documentation index](README.md) for navigation. This page describes how evidence is read; it does not repeat changing pass totals or turn historical observations into current acceptance.
 
 ### Verification procedure
 
@@ -14,17 +14,13 @@ Use the [documentation index](README.md) for navigation and the [current R4 repo
 
 Reproduction entry points and host prerequisites remain in [the build guide](build.md). Repository layout and interactive/package constraints remain in [AGENTS.md](../AGENTS.md). Documentation consolidation itself does not build or launch an application.
 
-### Current limits and history
+### Current limits
 
-R4 establishes bounded local macOS verification. Native drag has no observed successful Drop and remains unverified. Windows/Linux runtime, installed GitHub package/default startup, complete package dependencies, actual core/input/clipboard sharing and OS permissions require separate evidence. Synthetic messages establish component geometry only. Probe observations do not identify the shipped binary.
-
-The [original verification document](archive/ui-20261117/ui-verification-before-20261118.md) is preserved byte-identically. Stage reports, including final tester closeout and image ledgers, are located through the [migration map](archive/ui-20261117/migration-map.json). The old `build/ui-visual-r4-evidence` raw directory was already unavailable before recorded cleanup; its historical hashes and reports do not recreate missing files.
-
-Final probe cleanup receipts are `build/ui-current-evidence-20261118/final-probe-cleanup-before.json` and `build/ui-current-evidence-20261118/final-probe-cleanup-after.json`; use these exact paths ahead of the older bare path in the frozen total report. Local ignored build receipts are not part of a public documentation upload.
+Native drag has no observed successful Drop and remains unverified. Windows/Linux runtime, installed GitHub package/default startup, complete package dependencies, actual core/input/clipboard sharing and OS permissions require separate evidence. Synthetic messages establish component geometry only. Probe observations do not identify the shipped binary.
 
 ## 中文
 
-从[文档索引](README.md)进入指南；当前本地源码、测试、截图及原生观察的精确身份见 [R4 总报告](archive/reports-20261118/20261118-ui-visual-r4.md)。本页说明证据如何读取，不复制持续变化的通过数量，也不把历史观察改称当前验收。
+从[文档索引](README.md)进入指南。本页说明证据如何读取，不复制持续变化的通过数量，也不把历史观察改称当前验收。
 
 ### 验证流程
 
@@ -36,10 +32,6 @@ Final probe cleanup receipts are `build/ui-current-evidence-20261118/final-probe
 
 复现入口和宿主前置条件继续见[构建指南](build.md)，目录及交互/打包约束见 [AGENTS.md](../AGENTS.md)。本次文档整理不构建或启动应用。
 
-### 当前限制与历史
+### 当前限制
 
-R4 证明的是本机 macOS 有界验证。原生拖拽尚无成功 Drop 观察，保持未验；Windows/Linux 运行、GitHub 安装包默认启动、包依赖完整性、真实 core/键鼠/剪贴板共享及系统权限仍需独立证据。合成消息只证明组件几何，探针观察不代表正式二进制身份。
-
-[原验证说明](archive/ui-20261117/ui-verification-before-20261118.md)已原字节保存。阶段报告，包括最终测试收尾和读图台账，通过[集中迁移映射](archive/ui-20261117/migration-map.json)定位。旧 `build/ui-visual-r4-evidence` 原始目录在记录的清理前已经不可用；历史摘要及报告不能重造缺失文件。
-
-最后探针清理回执的准确位置是 `build/ui-current-evidence-20261118/final-probe-cleanup-before.json` 与 `build/ui-current-evidence-20261118/final-probe-cleanup-after.json`，优先采用这两条，不沿用冻结总报告中的较早裸路径。本地被忽略的 build 回执不属于公开文档上传内容。
+原生拖拽尚无成功 Drop 观察，保持未验；Windows/Linux 运行、GitHub 安装包默认启动、包依赖完整性、真实 core/键鼠/剪贴板共享及系统权限仍需独立证据。合成消息只证明组件几何，探针观察不代表正式二进制身份。

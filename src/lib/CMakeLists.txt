@@ -7,6 +7,8 @@ add_subdirectory(arch)
 add_subdirectory(base)
 add_subdirectory(client)
 add_subdirectory(common)
+# synergy/ builds the application library (CMake target `app`), not a project-named
+# catch-all. It also carries the TuPig overlay under synergy/gui/. See synergy/README.md.
 add_subdirectory(synergy)
 add_subdirectory(io)
 add_subdirectory(mt)

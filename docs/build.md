@@ -145,6 +145,9 @@ the owning library under `src/unittests`.
 - `ServerInput.cpp`, `ServerSwitching.cpp` and `ServerClipboard.cpp` separate server input dispatch,
   screen transitions and clipboard/file transfer from client lifecycle management.
 - `gui/mainwindow/` owns connection and configuration actions; `gui/config/` types use `synergy::gui`.
+- `src/lib/synergy/` is the application library (CMake target `app`); its `gui/` sub-directory is the
+  TuPig overlay (settings hooks, branded widgets) built as `synergy-gui` and linked into the upstream
+  `gui` target. See `src/lib/synergy/README.md` for the split rationale.
 - Platform screen implementations are split into event, input and display/session responsibilities
   within their existing `platform/<os>/` directory. Key lookup tables remain separate from dispatch code.
 - `synergy/protocol/ProtocolTypes.h` remains the include entry point; control, input and data message

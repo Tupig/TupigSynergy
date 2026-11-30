@@ -211,9 +211,6 @@ TuPig Synergy (repo root / 仓库根目录)
 ├── cmake/                      # CMake modules, including version / CMake 模块，含版本号
 ├── deploy/                     # Packages: DEB/RPM, DMG, MSI/7Z, Flatpak / 安装包：DEB/RPM、DMG、MSI/7Z、Flatpak
 ├── docs/                       # One entry: docs/README.md / 统一文档入口
-│   ├── archive/reports-20261118/ # Current reports and cleanup receipts / 当前报告与整理回执
-│   ├── archive/ui-20261117/     # Original stage reports and migration map / 历史报告原件及迁移映射
-│   └── aegis/                  # Immutable execution packages / 不可变执行包
 ├── scripts/                    # Build and CI scripts / 构建与 CI 脚本（build.bat、build.sh、ci/）
 ├── src/                        # Source / 源码
 │   ├── apps/                   # core, daemon, gui, and res/ branding / 入口与 res/ 品牌资源
@@ -241,9 +238,9 @@ Keys are defined in `src/lib/common/Settings.h`. The reference and runnable comm
 
 ## 📚 Documentation / 文档
 
-[文档索引 / Documentation index](docs/README.md) 是统一维护入口，包含用户指南、当前验证与整理回执，以及历史报告的集中迁移映射。用户指南路径、源码目录和不可变 Aegis 包保持原位。
+[文档索引 / Documentation index](docs/README.md) 是统一维护入口，包含用户指南与验证流程。
 
-The [documentation index](docs/README.md) is the maintained entry point for user guides, current verification and cleanup receipts, and the historical report migration map. User guide paths, source directories and immutable Aegis packages stay in place.
+The [documentation index](docs/README.md) is the maintained entry point for user guides and verification procedures.
 
 ---
 
