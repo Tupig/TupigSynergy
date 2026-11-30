@@ -41,12 +41,27 @@
   </CPackWiXFragment>
 
   <CPackWiXFragment Id="#PRODUCT">
+    <Property Id="INSTALL_ROOT" Secure="yes" />
+    <Binary Id="SynergyInstallRoot" SourceFile="@SYNERGY_INSTALL_ROOT_HELPER@" />
+    <CustomAction Id="SynergyResolveInstallRoot" BinaryRef="SynergyInstallRoot"
+      DllEntry="SynergyResolveInstallRoot" Execute="immediate" Return="check" />
+    <CustomAction Id="SynergyGuardInstallRoot" BinaryRef="SynergyInstallRoot"
+      DllEntry="SynergyGuardInstallRoot" Execute="immediate" Return="check" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALL_ROOT]" After="CostFinalize" />
+    <InstallUISequence>
+      <Custom Action="SynergyResolveInstallRoot" Sequence="60" />
+    </InstallUISequence>
+    <InstallExecuteSequence>
+      <Custom Action="SynergyResolveInstallRoot" Sequence="60" />
+      <Custom Action="SynergyGuardInstallRoot" Sequence="1050" />
+    </InstallExecuteSequence>
     <util:RestartResource Id="SharingServiceRestartResource" ServiceName="@CMAKE_PROJECT_PROPER_NAME@" />
     <util:RestartResource Id="LegacyGuiRestartResource" Path="[INSTALL_ROOT]synergy.exe" />
     <util:RestartResource Id="LegacyCoreRestartResource" Path="[INSTALL_ROOT]@CMAKE_PROJECT_NAME@-core.exe" />
     <util:RestartResource Id="SharingGuiRestartResource" Path="[INSTALL_ROOT]bin\synergy.exe" />
     <util:RestartResource Id="SharingCoreRestartResource" Path="[INSTALL_ROOT]bin\@CMAKE_PROJECT_NAME@-core.exe" />
     <UI>
+       <Error Id="25001" Message="!(loc.SynergyRejectInstallRoot)" />
        <Error Id="1610" Message="!(loc.UpdateFilesRequireRestart)" />
        <Error Id="1611" Message="!(loc.UpdateCouldNotCloseApplications)" />
        <Publish Dialog="ExitDialog"

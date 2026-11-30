@@ -91,6 +91,18 @@ if(WIX_APP)
   set(CPACK_WIX_VERSION 4)
   set(CPACK_WIX_ARCHITECTURE ${BUILD_ARCHITECTURE})
   list(APPEND CPACK_GENERATOR "WIX")
+
+  # This action runs before the app-local runtime is installed. The packaging
+  # helper has no third-party dependencies and does not change the app CRT.
+  add_library(SynergyInstallRoot MODULE "${MY_DIR}/SynergyInstallRoot.cpp")
+  set_target_properties(SynergyInstallRoot PROPERTIES
+    PREFIX ""
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<0:>"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<0:>"
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_compile_definitions(SynergyInstallRoot PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE
+    "SYNERGY_WINDOWS_UPGRADE_CODE=L\"{${SYNERGY_WINDOWS_UPGRADE_GUID}}\"")
+  target_link_libraries(SynergyInstallRoot PRIVATE msi advapi32)
 endif()
 
 set(CPACK_PACKAGE_NAME "${CMAKE_PROJECT_PROPER_NAME}")
@@ -102,6 +114,11 @@ set(CPACK_PACKAGE_EXECUTABLES "synergy" "${CMAKE_PROJECT_PROPER_NAME}")
 
 # Default Install Path
 set(CPACK_PACKAGE_INSTALL_DIRECTORY "${CMAKE_PROJECT_PROPER_NAME}")
+
+# A nonempty ARP option disables CPack's implicit INSTALL_ROOT AppSearch.
+# The WiX patch publishes the final costed root in both installer sequences.
+set(CPACK_WIX_PROPERTY_ARPINSTALLLOCATION "PendingCosting")
+set(SYNERGY_INSTALL_ROOT_HELPER "${CMAKE_CURRENT_BINARY_DIR}/SynergyInstallRoot.dll")
 
 # Wix Specific Values
 set(CPACK_WIX_UPGRADE_GUID "${SYNERGY_WINDOWS_UPGRADE_GUID}")

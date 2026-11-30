@@ -588,7 +588,7 @@ jobs:
         if: ${{ !cancelled() && steps.windows_package_smoke.outcome == 'success' }}
         shell: cmd
         timeout-minutes: 5
-        run: scripts\ci\verify-msi-install-layout.bat --disposable build "%RUNNER_TEMP%\TuPig Synergy MSI Test" build\r3-test-evidence\windows-msi-lifecycle
+        run: scripts\ci\verify-msi-install-layout.bat --disposable build "%ProgramFiles%\TuPig Synergy MSI Test" build\r3-test-evidence\windows-msi-lifecycle
 
       - name: Fetch previous official Windows MSI
         id: windows_legacy_msi
@@ -603,13 +603,13 @@ jobs:
         if: ${{ !cancelled() && steps.windows_legacy_msi.outcome == 'success' }}
         shell: cmd
         timeout-minutes: 8
-        run: scripts\ci\verify-msi-install-layout.bat --upgrade-disposable build "%RUNNER_TEMP%\TuPig Synergy MSI Upgrade Test" "%RUNNER_TEMP%\synergy-msi-upgrade-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi"
+        run: scripts\ci\verify-msi-install-layout.bat --upgrade-disposable build "%ProgramFiles%\TuPig Synergy MSI Upgrade Test" "%RUNNER_TEMP%\synergy-msi-upgrade-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi"
 
       - name: Verify Windows MSI no-argument upgrade with the old service running
         if: ${{ !cancelled() && steps.windows_legacy_msi.outcome == 'success' }}
         shell: cmd
         timeout-minutes: 8
-        run: scripts\ci\verify-msi-install-layout.bat --upgrade-no-argument build "%RUNNER_TEMP%\TuPig Synergy MSI No Argument Upgrade Test" "%RUNNER_TEMP%\synergy-msi-no-argument-upgrade-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi"
+        run: scripts\ci\verify-msi-install-layout.bat --upgrade-no-argument build "%ProgramFiles%\TuPig Synergy MSI No Argument Upgrade Test" "%RUNNER_TEMP%\synergy-msi-no-argument-upgrade-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi"
 
       - name: Preserve Windows MSI upgrade results
         if: ${{ always() }}

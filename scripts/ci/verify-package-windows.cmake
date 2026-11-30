@@ -310,7 +310,7 @@ endfunction()
 include("${CMAKE_CURRENT_LIST_DIR}/msi64-audit.cmake")
 function(_msi64_audit_input input output)
   _msi64_extract("${input}" "${output}" "${_target_arch}")
-  if(MSI_VERIFY_INSTALL_ROOT)
+  if(MSI_VERIFY_INSTALL_ROOT OR NOT DEFINED MSI_INPUT)
     execute_process(
       COMMAND "${CMAKE_COMMAND}" "-DMSI_TABLE_XML=${output}/table-container/wix-wid.xml"
         -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/verify-msi-install-root.cmake"
@@ -324,6 +324,25 @@ function(_msi64_audit_input input output)
     list(GET parts 0 table)
     list(GET parts 1 stream)
     get_property(path GLOBAL PROPERTY "_msi64_object_${table}_${stream}")
+    if(object STREQUAL "Binary/SynergyInstallRoot")
+      find_program(_root_dumpbin NAMES dumpbin REQUIRED)
+      execute_process(
+        COMMAND "${_root_dumpbin}" /DEPENDENTS "${path}"
+        OUTPUT_VARIABLE _root_imports
+        COMMAND_ERROR_IS_FATAL ANY
+      )
+      string(TOLOWER "${_root_imports}" _root_imports)
+      string(REGEX MATCHALL "\n[ \t]+[a-z0-9_.-]+\\.dll" _root_dependencies "${_root_imports}")
+      if(NOT _root_dependencies)
+        message(FATAL_ERROR "No direct imports found in the MSI install root helper")
+      endif()
+      foreach(_root_dependency IN LISTS _root_dependencies)
+        string(STRIP "${_root_dependency}" _root_dependency)
+        if(NOT _root_dependency MATCHES "^(kernel32|advapi32|msi|ntdll)\\.dll$")
+          message(FATAL_ERROR "Unexpected MSI install root helper dependency: ${_root_dependency}")
+        endif()
+      endforeach()
+    endif()
     file(READ "${path}" hex HEX)
     set_property(GLOBAL PROPERTY _v64_error "")
     if(hex MATCHES "^(213c617263683e0a|213c7468696e3e0a)")
