@@ -5,8 +5,8 @@
 
 #pragma once
 
-#include "../synergy/MockEventQueue.h"
-#include "../synergy/TestStreams.h"
+#include "../app/MockEventQueue.h"
+#include "../app/TestStreams.h"
 #include "AppUtil.h"
 #include "IPlatformScreen.h"
 #include "base/EventQueueTimer.h"

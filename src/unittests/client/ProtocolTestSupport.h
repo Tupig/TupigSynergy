@@ -5,7 +5,7 @@
  */
 #pragma once
 
-#include "../synergy/MockEventQueue.h"
+#include "../app/MockEventQueue.h"
 #include "AppUtil.h"
 #include "Clipboard.h"
 #include "ClipboardChunk.h"

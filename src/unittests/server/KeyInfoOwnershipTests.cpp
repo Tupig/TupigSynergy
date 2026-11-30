@@ -4,7 +4,7 @@
  */
 #include "KeyInfoOwnershipTests.h"
 
-#include "../synergy/MockKeyState.h"
+#include "../app/MockKeyState.h"
 #include "ServerTestFixture.h"
 #include "base/EventQueue.h"
 #include "base/IEventQueueBuffer.h"
