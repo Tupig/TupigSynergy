@@ -128,6 +128,7 @@ protected:
   }
 
   void sendEvent(EventTypes);
+  void sendConnectionFailedEvent(const char *);
   void discardWrittenData(int bytesWrote);
 
   //! Input buffer high-water mark.  While the buffer is at or above this the
@@ -146,7 +147,6 @@ protected:
 private:
   void init();
 
-  void sendConnectionFailedEvent(const char *);
   void onConnected();
   void onInputShutdown();
   void onOutputShutdown();
