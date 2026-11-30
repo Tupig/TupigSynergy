@@ -402,4 +402,101 @@ void ConfigReadTests::parseIntervalBoundaries()
   }
 }
 
+void ConfigReadTests::rejectsReloadAndPreservesState_data()
+{
+  QTest::addColumn<std::string>("config");
+  QTest::addColumn<unsigned>("line");
+  QTest::addColumn<QString>("reason");
+  QTest::newRow("outside-section") << std::string("garbage\n") << 1u << QStringLiteral("found data outside section");
+  QTest::newRow("missing-section-name") << std::string("section:\n") << 1u << QStringLiteral("section name is missing");
+  QTest::newRow("unknown-section") << std::string("section: unknown\nend\n") << 1u
+                                   << QStringLiteral("unknown section name");
+  QTest::newRow("invalid-screen") << std::string("section: screens\n  :\nend\n") << 2u
+                                  << QStringLiteral("invalid screen name");
+  QTest::newRow("duplicate-screen") << std::string("section: screens\n  alpha:\n  alpha:\nend\n") << 3u
+                                    << QStringLiteral("duplicate screen name");
+  QTest::newRow("screen-missing-equals") << std::string("section: screens\n  alpha:\n    shift ctrl\nend\n") << 3u
+                                         << QStringLiteral("missing =");
+  QTest::newRow("screen-unknown-option") << std::string("section: screens\n  alpha:\n    notAnOption = true\nend\n")
+                                         << 3u << QStringLiteral("unknown argument");
+  QTest::newRow(
+      "link-unknown-side"
+  ) << std::string("section: screens\n  alpha:\n  beta:\nend\nsection: links\n  alpha:\n    diagonal = beta\nend\n")
+    << 7u << QStringLiteral("unknown side");
+  QTest::newRow(
+      "link-unknown-screen"
+  ) << std::string("section: screens\n  alpha:\nend\nsection: links\n  alpha:\n    right = beta\nend\n")
+    << 6u << QStringLiteral("unknown screen name");
+  QTest::newRow("link-overlap") << std::string(
+                                       "section: screens\n  alpha:\n  beta:\n  gamma:\nend\nsection: links\n  alpha:\n "
+                                       "   right(0,60) = beta(0,60)\n    right(50,100) = gamma(50,100)\nend\n"
+                                   )
+                                << 9u << QStringLiteral("overlapping range");
+  QTest::newRow("aliases-unexpected-end")
+      << std::string("section: screens\n  alpha:\nend\nsection: aliases\n  alpha:\n    alpha-old\n") << 7u
+      << QStringLiteral("unexpected end of aliases section");
+  QTest::newRow(
+      "alias-unknown-screen"
+  ) << std::string("section: screens\n  alpha:\nend\nsection: aliases\n  beta:\n    beta-old\nend\n")
+    << 5u << QStringLiteral("unknown screen name");
+  QTest::newRow("alias-duplicate") << std::string(
+                                          "section: screens\n  alpha:\n  beta:\nend\nsection: aliases\n  alpha:\n    "
+                                          "shared\n  beta:\n    shared\nend\n"
+                                      )
+                                   << 9u << QStringLiteral("already used");
+  QTest::newRow("option-invalid-bool") << std::string("section: options\n  clipboardSharing = maybe\nend\n") << 2u
+                                       << QStringLiteral("invalid boolean argument");
+  QTest::newRow("option-invalid-integer")
+      << std::string("section: options\n  heartbeat = nope\nend\n") << 2u << QStringLiteral("invalid integer argument");
+  QTest::newRow("option-invalid-corners") << std::string("section: options\n  switchCorners = none +middle\nend\n")
+                                          << 2u << QStringLiteral("invalid argument");
+  QTest::newRow("option-invalid-integer-secondary") << std::string("section: options\n  switchCornerSize = nope\nend\n")
+                                                    << 2u << QStringLiteral("invalid integer argument");
+}
+
+void ConfigReadTests::rejectsReloadAndPreservesState()
+{
+  QFETCH(std::string, config);
+  QFETCH(unsigned, line);
+  QFETCH(QString, reason);
+
+  Config original(nullptr);
+  std::istringstream valid(
+      "section: screens\n  alpha:\n  beta:\nend\n"
+      "section: links\n  alpha:\n    right = beta\nend\n"
+      "section: aliases\n  beta:\n    beta-old\nend\n"
+      "section: options\n  clipboardSharing = true\nend\n"
+  );
+  ConfigReadContext validContext(valid);
+  original.read(validContext);
+  const auto before = original;
+
+  std::istringstream invalid(config);
+  ConfigReadContext invalidContext(invalid);
+  try {
+    original.read(invalidContext);
+    QFAIL("Expected invalid replacement configuration to fail");
+  } catch (const ServerConfigReadException &error) {
+    const auto message = QString::fromStdString(error.what());
+    QCOMPARE(invalidContext.getLineNumber(), line);
+    QVERIFY2(message.contains(QStringLiteral("line %1").arg(line)), qPrintable(message));
+    QVERIFY2(message.contains(reason), qPrintable(message));
+  }
+  QCOMPARE(original, before);
+  QVERIFY(original.isScreen("alpha"));
+  QCOMPARE(original.getCanonicalName("beta-old"), std::string("beta"));
+  QVERIFY(original.hasNeighbor("alpha", Direction::Right));
+  QCOMPARE(original.getOptions("")->at(kOptionClipboardSharing), 1);
+
+  std::istringstream replacement("section: screens\n  replacement:\nend\n");
+  ConfigReadContext replacementContext(replacement);
+  original.read(replacementContext);
+  QVERIFY(original.isScreen("replacement"));
+  QVERIFY(!original.isScreen("alpha"));
+  QVERIFY(!original.isScreen("beta"));
+  QVERIFY(original.getCanonicalName("beta-old").empty());
+  QVERIFY(original.getOptions("")->empty());
+  QVERIFY(!original.hasNeighbor("replacement", Direction::Right));
+}
+
 QTEST_MAIN(ConfigReadTests)
