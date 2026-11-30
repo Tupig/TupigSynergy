@@ -7,7 +7,7 @@ REM
 REM  Usage:  scripts\build.bat [release]             (default: release)
 REM
 REM  Only Release is offered. Every vcpkg overlay triplet in this repository sets
-REM  VCPKG_BUILD_TYPE release (see triplets\overlay), so a Debug build configures
+REM  VCPKG_BUILD_TYPE release (see cmake\triplets\overlay), so a Debug build configures
 REM  and compiles but cannot link the dependencies - offering it here would only
 REM  produce a confusing link failure. CMakePresets.json carries a
 REM  windows-msvc-debug preset if you supply your own Debug dependencies.

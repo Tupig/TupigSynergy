@@ -208,16 +208,15 @@ check.
 
 ```
 TuPig Synergy (repo root / 仓库根目录)
-├── cmake/                      # CMake modules, including version / CMake 模块，含版本号
-├── deploy/                     # Packages: DEB/RPM, DMG, MSI/7Z, Flatpak / 安装包：DEB/RPM、DMG、MSI/7Z、Flatpak
+├── cmake/                      # CMake modules + vcpkg overlay triplets / CMake 模块 + vcpkg 叠加 triplet
+├── deploy/                     # Packages: DEB/RPM, DMG, MSI/7Z, Flatpak / 安装包（含 Windows 签名配置）
 ├── docs/                       # One entry: docs/README.md / 统一文档入口
 ├── scripts/                    # Build and CI scripts / 构建与 CI 脚本（build.bat、build.sh、ci/）
 ├── src/                        # Source / 源码
 │   ├── apps/                   # core, daemon, gui, and res/ branding / 入口与 res/ 品牌资源
-│   ├── lib/                    # 11 libraries plus the synergy overlay / 11 个库，另加 synergy 叠加层
+│   ├── lib/                    # 10 libraries / 10 个库（app 为应用库）
+│   ├── translations/           # Qt .ts files / Qt .ts 翻译
 │   └── unittests/              # Qt Test cases / Qt Test 用例
-├── translations/               # Qt .ts files / Qt .ts 翻译
-├── triplets/                   # vcpkg overlay triplets, static link / vcpkg 叠加 triplet，静态链接
 ├── vcpkg.json                  # vcpkg manifest / vcpkg 依赖清单
 ├── CMakeLists.txt              # Root build file / 根构建文件
 ├── CMakePresets.json           # Per-platform presets / 各平台预设

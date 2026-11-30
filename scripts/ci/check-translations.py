@@ -8,7 +8,7 @@ new sources as unfinished. Without this check a new dialog silently ships in
 English on a Chinese system. Scans every C++/Objective-C++ source under src/
 for tr(), QObject::tr(), QCoreApplication::translate(), QT_TR_NOOP() and
 QT_TRANSLATE_NOOP(), then requires each source text to exist in
-translations/synergy_zh_CN.ts with a non-empty translation.
+src/translations/synergy_zh_CN.ts with a non-empty translation.
 """
 
 import argparse
@@ -140,7 +140,7 @@ def translated_sources(ts_path: pathlib.Path):
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default=".", help="repository root")
-    parser.add_argument("--catalogue", default="translations/synergy_zh_CN.ts")
+    parser.add_argument("--catalogue", default="src/translations/synergy_zh_CN.ts")
     args = parser.parse_args()
 
     root = pathlib.Path(args.root).resolve()

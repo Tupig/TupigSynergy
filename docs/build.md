@@ -269,8 +269,8 @@ Apply at <https://signpath.org/> for the public repository
    Trusted Build System GitHub.com to the project.
 2. Create signing policy `release-signing` for the `main` branch and release tags.
 3. Add two artifact configurations, using these slugs and the XML in this repository:
-   `windows-executables` from `.signpath/windows-executables.xml`, and `windows-msi`
-   from `.signpath/windows-msi.xml`.
+   `windows-executables` from `deploy/windows/signpath/windows-executables.xml`, and `windows-msi`
+   from `deploy/windows/signpath/windows-msi.xml`.
 4. Store the API token as the secret above, and store the organization id and project
    slug as the two variables. Do not commit any of those values.
 
@@ -736,7 +736,7 @@ Release CI 通过 [SignPath Foundation](https://signpath.org/) 签名 `synergy_<
 
 1. 在本仓库安装 SignPath GitHub App，并把预置的 Trusted Build System GitHub.com 关联到该项目。
 2. 创建签名策略 `release-signing`，范围是 `main` 分支和 Release 标签。
-3. 按仓库里的 XML 添加两份构件配置，slug 必须一致：`windows-executables` 对应 `.signpath/windows-executables.xml`，`windows-msi` 对应 `.signpath/windows-msi.xml`。
+3. 按仓库里的 XML 添加两份构件配置，slug 必须一致：`windows-executables` 对应 `deploy/windows/signpath/windows-executables.xml`，`windows-msi` 对应 `deploy/windows/signpath/windows-msi.xml`。
 4. 把 API 令牌存成上面的 secret，把组织 id 和项目 slug 存成那两个变量。这三项都不要提交进仓库。
 
 缺任何一项必填值时，作业记下签名已跳过，并上传未签名包。三项都在、SignPath 返回文件之后 `signtool verify` 失败，则作业失败。
