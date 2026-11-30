@@ -99,6 +99,53 @@ private Q_SLOTS:
     QVERIFY(map.isHalfDuplex(kKeyCapsLock, static_cast<KeyButton>(kVK_CapsLock + 1)));
   }
 
+  void convertsNativeModifierMasks_data()
+  {
+    QTest::addColumn<uint32_t>("flags");
+    QTest::addColumn<int>("synergyMask");
+    QTest::addColumn<int>("carbonMask");
+    constexpr int carbonNumericPad = 1 << 16;
+    QTest::newRow("none") << 0u << 0 << 0;
+    QTest::newRow("shift") << uint32_t(kCGEventFlagMaskShift) << int(KeyModifierShift) << int(shiftKey);
+    QTest::newRow("control") << uint32_t(kCGEventFlagMaskControl) << int(KeyModifierControl) << int(controlKey);
+    QTest::newRow("option") << uint32_t(kCGEventFlagMaskAlternate) << int(KeyModifierAlt) << int(optionKey);
+    QTest::newRow("command") << uint32_t(kCGEventFlagMaskCommand) << int(KeyModifierSuper) << int(cmdKey);
+    QTest::newRow("caps-lock") << uint32_t(kCGEventFlagMaskAlphaShift) << int(KeyModifierCapsLock) << int(alphaLock);
+    QTest::newRow("number-pad") << uint32_t(kCGEventFlagMaskNumericPad) << int(KeyModifierNumLock) << carbonNumericPad;
+    QTest::newRow("multiple") << uint32_t(kCGEventFlagMaskShift | kCGEventFlagMaskCommand | kCGEventFlagMaskNumericPad)
+                              << int(KeyModifierShift | KeyModifierSuper | KeyModifierNumLock)
+                              << (shiftKey | cmdKey | carbonNumericPad);
+    QTest::newRow("unmapped-function-flag") << uint32_t(kCGEventFlagMaskSecondaryFn) << 0 << 0;
+  }
+
+  void convertsNativeModifierMasks()
+  {
+    QFETCH(uint32_t, flags);
+    QFETCH(int, synergyMask);
+    QFETCH(int, carbonMask);
+    MockEventQueue events;
+    const OSXKeyState state(&events, {}, false);
+    QCOMPARE(state.mapModifiersFromOSX(flags), KeyModifierMask(synergyMask));
+    QCOMPARE(state.mapModifiersToCarbon(flags), KeyModifierMask(carbonMask));
+  }
+
+  void mapsShortcutWithoutRegisteringIt()
+  {
+    MockEventQueue events;
+    OSXKeyState state(&events, {}, false);
+    state.updateKeyMap();
+    uint32_t virtualKey = 0;
+    uint32_t modifiers = 0;
+    const auto mask = KeyModifierShift | KeyModifierControl | KeyModifierCapsLock | KeyModifierNumLock;
+    QVERIFY(state.mapSynergyHotKeyToMac(kKeyF1, mask, virtualKey, modifiers));
+    QCOMPARE(virtualKey, uint32_t(kVK_F1));
+    QCOMPARE(modifiers, uint32_t(shiftKey | controlKey | alphaLock | (1u << 16)));
+
+    QVERIFY(!state.mapSynergyHotKeyToMac(KeyID(0x1fffff), 0, virtualKey, modifiers));
+    QCOMPARE(virtualKey, uint32_t(kVK_F1));
+    QCOMPARE(modifiers, uint32_t(shiftKey | controlKey | alphaLock | (1u << 16)));
+  }
+
   void mapsFunctionKeyEventWithoutPosting()
   {
     MockEventQueue events;
