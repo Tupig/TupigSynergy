@@ -18,6 +18,11 @@ private Q_SLOTS:
   void exitValueIsReturnedByGetResult();
   void cancelStopsAtCancellationPoint();
   void currentThreadHandleIsStable();
+#if defined(Q_OS_MACOS)
+  void unregisteredQThreadWaitsSafely();
+  void registeredWaiterCancellationStopsBeforeTarget();
+  void registeredSelfWaitReturnsFalse();
+#endif
 
 private:
   //! Installs the global logger; mt::Thread logs from the new thread and a
