@@ -4,6 +4,7 @@
 #include <msi.h>
 #include <msiquery.h>
 
+#include <cstdio>
 #include <cwchar>
 
 namespace {
@@ -34,11 +35,15 @@ int wmain(int argc, wchar_t **argv)
   MSIHANDLE database = 0;
   const UINT openStatus = MsiOpenDatabaseW(argv[1], MSIDBOPEN_READONLY, &database);
   if (openStatus != ERROR_SUCCESS) {
+    std::fprintf(stderr, "MsiOpenDatabaseW failed: %u\n", openStatus);
     return static_cast<int>(openStatus);
   }
 
   const UINT exportStatus =
       MsiDatabaseExportW(database, L"InstallExecuteSequence", argv[2], L"InstallExecuteSequence.idt");
   MsiCloseHandle(database);
+  if (exportStatus != ERROR_SUCCESS) {
+    std::fprintf(stderr, "MsiDatabaseExportW failed: %u\n", exportStatus);
+  }
   return static_cast<int>(exportStatus);
 }

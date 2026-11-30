@@ -533,9 +533,12 @@ function(_msi64_extract input output expected)
         IS_DIRECTORY "${MSI_NATIVE_AUDIT_TOOL}" OR IS_SYMLINK "${MSI_NATIVE_AUDIT_TOOL}")
       message(FATAL_ERROR "MSI_NATIVE_AUDIT_TOOL must be an existing absolute executable")
     endif()
-    file(MAKE_DIRECTORY "${output}/native-tables")
+    set(native_tables "${output}/native-tables")
+    file(MAKE_DIRECTORY "${native_tables}")
+    # MsiDatabaseExportW requires Windows separators for its destination.
+    cmake_path(NATIVE_PATH native_tables native_tables_arg)
     execute_process(
-      COMMAND "${MSI_NATIVE_AUDIT_TOOL}" "${input}" "${output}/native-tables"
+      COMMAND "${MSI_NATIVE_AUDIT_TOOL}" "${input}" "${native_tables_arg}"
       RESULT_VARIABLE native_rc
       OUTPUT_VARIABLE native_stdout
       ERROR_VARIABLE native_stderr
@@ -543,7 +546,7 @@ function(_msi64_extract input output expected)
     if(NOT native_rc STREQUAL "0")
       message(FATAL_ERROR "Native MSI sequence export failed (${native_rc}): ${native_stdout}\n${native_stderr}")
     endif()
-    set(native_idt "${output}/native-tables/InstallExecuteSequence.idt")
+    set(native_idt "${native_tables}/InstallExecuteSequence.idt")
     if(NOT EXISTS "${native_idt}" OR IS_DIRECTORY "${native_idt}" OR IS_SYMLINK "${native_idt}")
       message(FATAL_ERROR "Native MSI sequence export produced no usable table")
     endif()
