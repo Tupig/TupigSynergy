@@ -77,7 +77,7 @@ private:
   void createSSL();
   void freeSSL();
   int secureAccept(int s);
-  int secureConnect(int s);
+  int secureConnect(int s, const char *&failure);
   bool showCertificate() const;
   void checkResult(int n, int &retry);
   void disconnect();
@@ -98,6 +98,7 @@ private:
   std::unique_ptr<Ssl> m_ssl;
   bool m_secureReady = false;
   bool m_fatal = false;
+  bool m_connectFailureReported = false;
   SecurityLevel m_securityLevel = SecurityLevel::EncryptedTestOnly;
   TlsConfig m_tlsConfig;
 
