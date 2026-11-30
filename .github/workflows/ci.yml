@@ -54,7 +54,6 @@ jobs:
           name: windows-coverage-baseline
           path: |
             build-coverage/compile_commands.json
-            build-coverage/coverage/*.obj
             build-coverage/coverage/*.proftext
             build-coverage/coverage/*.profraw
             build-coverage/coverage/*.profdata
@@ -63,5 +62,6 @@ jobs:
             build-coverage/coverage/*.xml
             build-coverage/coverage/*.lcov
             build-coverage/coverage/objects.rsp
+            build-coverage/coverage/object-lcov/
             build-coverage/src/unittests/test-results/MainWindowFlowTests.txt
           if-no-files-found: warn

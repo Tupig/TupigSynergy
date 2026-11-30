@@ -88,6 +88,9 @@ if !ENTRY_COUNT! GTR 0 (
 "!COV_READER!" export --summary-only @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\merged.profdata > build-coverage\coverage\coverage.json 2>build-coverage\coverage\coverage.txt || exit /b 1
 "!COV_READER!" export --summary-only --dump @build-coverage\coverage\objects.rsp -instr-profile=build-coverage\coverage\merged.profdata >nul 2>build-coverage\coverage\coverage-mapping-diagnostics.txt || exit /b 1
 findstr /i /c:"Unicode.cpp" build-coverage\coverage\coverage.json >nul || exit /b 1
+rem Collect per-object evidence without changing the existing baseline result.
+cmake "-DCOVERAGE_BUILD=%CD%/build-coverage" "-DCOV_READER=!COV_READER!" "-DENTRY_COUNT=!ENTRY_COUNT!" "-DPROFILE_TOOL=!LLVM_BIN!llvm-profdata.exe" -P "%~dp0windows-coverage-objects.cmake" > build-coverage\coverage\object-lcov.txt 2>&1
+if errorlevel 1 echo WARNING: Per-object LCOV evidence is incomplete. See build-coverage\coverage\object-lcov.txt.
 if not "%TEST_STATUS%"=="0" exit /b %TEST_STATUS%
 if not "%ENTRY_STATUS%"=="0" exit /b %ENTRY_STATUS%
 if not "%PROFILE_STATUS%"=="0" exit /b %PROFILE_STATUS%
