@@ -18,8 +18,8 @@
 
 #include "SettingsMigrationTests.h"
 
-#include "common/Settings.h"
 #include "app/gui/SettingsMigrationMap.h"
+#include "common/Settings.h"
 
 #include <QSettings>
 #include <QTemporaryDir>

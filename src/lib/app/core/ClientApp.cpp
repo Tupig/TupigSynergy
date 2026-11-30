@@ -10,6 +10,7 @@
 
 #include "Screen.h"
 #include "ScreenException.h"
+#include "app/core/AppSettings.h"
 #include "base/Event.h"
 #include "base/IEventQueue.h"
 #include "base/Log.h"
@@ -23,7 +24,6 @@
 #include "net/SocketException.h"
 #include "net/SocketMultiplexer.h"
 #include "net/TCPSocketFactory.h"
-#include "app/core/AppSettings.h"
 
 #if defined(Q_OS_WIN)
 #include "MSWindowsScreen.h"

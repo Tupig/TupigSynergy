@@ -18,11 +18,11 @@
 
 #include "SettingsMigration.h"
 
+#include "app/gui/SettingsMigrationMap.h"
+#include "app/gui/SettingsScope.h"
 #include "common/Constants.h"
 #include "common/RuntimeContext.h"
 #include "common/Settings.h"
-#include "app/gui/SettingsMigrationMap.h"
-#include "app/gui/SettingsScope.h"
 
 #include <QDebug>
 #include <QFile>

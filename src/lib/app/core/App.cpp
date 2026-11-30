@@ -12,9 +12,9 @@
 #include "arch/Arch.h"
 #include "base/Log.h"
 #include "base/LogOutputters.h"
+#include "base/mt/ThreadException.h"
 #include "common/ExitCodes.h"
 #include "common/Settings.h"
-#include "base/mt/ThreadException.h"
 
 #if defined(Q_OS_WIN)
 #include "base/IEventQueue.h"

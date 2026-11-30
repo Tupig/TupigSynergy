@@ -9,11 +9,11 @@
 #include "ProtocolTypes.h"
 #include "ProtocolUtil.h"
 #include "TestStreams.h"
-#include "io/IStream.h"
 #include "app/protocol/FileTransferPath.h"
 #include "app/protocol/FileTransferReceiver.h"
 #include "app/protocol/FileTransferSender.h"
 #include "app/protocol/FileTransferSource.h"
+#include "io/IStream.h"
 
 #include <QDir>
 #include <QFile>

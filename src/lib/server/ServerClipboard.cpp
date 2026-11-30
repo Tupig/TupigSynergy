@@ -16,6 +16,8 @@
 #include "Screen.h"
 #include "StreamChunker.h"
 #include "SynergyException.h"
+#include "app/protocol/FileChunk.h"
+#include "app/protocol/FileTransferOutbound.h"
 #include "base/IEventQueue.h"
 #include "base/Log.h"
 #include "ipc/CoreIpc.h"
@@ -24,8 +26,6 @@
 #include "server/ClientProxy.h"
 #include "server/ClientProxyUnknown.h"
 #include "server/PrimaryClient.h"
-#include "app/protocol/FileChunk.h"
-#include "app/protocol/FileTransferOutbound.h"
 
 #include <QString>
 #include <QStringList>

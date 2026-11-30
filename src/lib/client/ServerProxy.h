@@ -12,9 +12,9 @@
 #include "ClipboardTypes.h"
 #include "KeyTypes.h"
 #include "KeyboardLayoutManager.h"
-#include "client/ClientConfig.h"
 #include "app/input/InputValidator.h"
 #include "app/protocol/FileTransferReceiver.h"
+#include "client/ClientConfig.h"
 
 #include <memory>
 

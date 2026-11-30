@@ -12,8 +12,8 @@
 #include "ProtocolUtil.h"
 #include "StreamChunker.h"
 #include "TestStreams.h"
-#include "io/IStream.h"
 #include "app/core/SynergyException.h"
+#include "io/IStream.h"
 
 #include <algorithm>
 #include <cstring>

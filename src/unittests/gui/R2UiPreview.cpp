@@ -2,6 +2,7 @@
  * SPDX-FileCopyrightText: (C) 2026 TuPig Synergy Contributors
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
+#include "app/gui/TestSettings.h"
 #include "common/Constants.h"
 #include "common/I18N.h"
 #include "common/RuntimeContext.h"
@@ -13,7 +14,6 @@
 #include "gui/MainWindow.h"
 #include "gui/TlsUtility.h"
 #include "gui/config/ServerConfig.h"
-#include "app/gui/TestSettings.h"
 #include <QAction>
 #include <QApplication>
 #include <QDir>

@@ -9,8 +9,8 @@
 
 #include "LogLevel.h"
 #include "NetworkProtocol.h"
-#include "net/TlsPolicy.h"
 #include "app/protocol/ProtocolTypes.h"
+#include "net/TlsPolicy.h"
 
 #include <QCoreApplication>
 #include <QDebug>

@@ -18,8 +18,8 @@
 
 #pragma once
 
-#include "common/VersionInfo.h"
 #include "app/build_config.h"
+#include "common/VersionInfo.h"
 
 #include <QString>
 #include <QStringList>

@@ -4,9 +4,9 @@
  */
 
 #include "ProtocolUtil.h"
+#include "app/core/SynergyException.h"
 #include "base/Log.h"
 #include "io/IStream.h"
-#include "app/core/SynergyException.h"
 
 #include <QCoreApplication>
 

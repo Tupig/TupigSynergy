@@ -6,11 +6,11 @@
 
 #pragma once
 
+#include "app/protocol/FileTransferSettings.h"
 #include "client/ClientConfig.h"
 #include "common/NetworkProtocol.h"
 #include "common/Settings.h"
 #include "net/TlsConfig.h"
-#include "app/protocol/FileTransferSettings.h"
 
 //! Translate the user settings into the plain structs the core layers take.
 /*!

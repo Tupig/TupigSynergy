@@ -18,14 +18,14 @@
 
 #include "FeatureHandler.h"
 
-#include "common/Constants.h"
-#include "common/I18N.h"
-#include "common/Settings.h"
 #include "app/gui/SettingsMigration.h"
 #include "app/gui/SettingsScope.h"
 #include "app/gui/TestSettings.h"
 #include "app/gui/constants.h"
 #include "app/gui/styles.h"
+#include "common/Constants.h"
+#include "common/I18N.h"
+#include "common/Settings.h"
 
 #include <QAction>
 #include <QApplication>

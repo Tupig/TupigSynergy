@@ -12,6 +12,7 @@
 #include "ProtocolTypes.h"
 #include "Screen.h"
 #include "ScreenException.h"
+#include "app/core/AppSettings.h"
 #include "arch/Arch.h"
 #include "base/IEventQueue.h"
 #include "base/Log.h"
@@ -29,7 +30,6 @@
 #include "server/Config.h"
 #include "server/PrimaryClient.h"
 #include "server/Server.h"
-#include "app/core/AppSettings.h"
 
 // must be before screen header includes
 #include <QFileInfo>

@@ -6,8 +6,8 @@
 
 #pragma once
 
-#include "base/Log.h"
 #include "app/protocol/FileTransferReceiver.h"
+#include "base/Log.h"
 
 #include <QTemporaryDir>
 #include <QTest>

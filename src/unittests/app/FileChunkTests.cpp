@@ -9,9 +9,9 @@
 #include "ProtocolTypes.h"
 #include "ProtocolUtil.h"
 #include "TestStreams.h"
-#include "io/IStream.h"
 #include "app/core/SynergyException.h"
 #include "app/protocol/FileChunk.h"
+#include "io/IStream.h"
 
 #include <algorithm>
 #include <cstring>

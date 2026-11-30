@@ -18,12 +18,12 @@
 
 #pragma once
 
-#include "common/Settings.h"
 #include "app/build_config.h"
 #include "app/gui/FeatureHandler.h"
 #include "app/gui/SettingsMigration.h"
 #include "app/gui/SettingsScope.h"
 #include "app/gui/dev_mode.h"
+#include "common/Settings.h"
 
 #include "app/gui/styles.h"
 
