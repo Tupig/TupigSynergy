@@ -310,6 +310,13 @@ endfunction()
 include("${CMAKE_CURRENT_LIST_DIR}/msi64-audit.cmake")
 function(_msi64_audit_input input output)
   _msi64_extract("${input}" "${output}" "${_target_arch}")
+  if(MSI_VERIFY_INSTALL_ROOT)
+    execute_process(
+      COMMAND "${CMAKE_COMMAND}" "-DMSI_TABLE_XML=${output}/table-container/wix-wid.xml"
+        -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/verify-msi-install-root.cmake"
+      COMMAND_ERROR_IS_FATAL ANY
+    )
+  endif()
   get_property(objects GLOBAL PROPERTY _msi64_objects)
   set(rejection "")
   foreach(object IN LISTS objects)
