@@ -9,7 +9,7 @@
 #pragma once
 
 #include "EiScreen.h"
-#include "mt/Thread.h"
+#include "base/mt/Thread.h"
 
 #include <QByteArray>
 

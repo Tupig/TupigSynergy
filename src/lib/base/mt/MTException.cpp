@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
-#include "MTException.h"
+#include "base/mt/MTException.h"
 
 //
 // MTThreadUnavailableException

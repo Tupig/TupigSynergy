@@ -14,7 +14,7 @@
 #include "base/LogOutputters.h"
 #include "common/ExitCodes.h"
 #include "common/Settings.h"
-#include "mt/ThreadException.h"
+#include "base/mt/ThreadException.h"
 
 #if defined(Q_OS_WIN)
 #include "base/IEventQueue.h"

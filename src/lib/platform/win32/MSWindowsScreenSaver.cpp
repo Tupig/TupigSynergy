@@ -11,7 +11,7 @@
 #include "arch/Arch.h"
 #include "base/Log.h"
 #include "base/TMethodJob.h"
-#include "mt/Thread.h"
+#include "base/mt/Thread.h"
 
 #include <malloc.h>
 

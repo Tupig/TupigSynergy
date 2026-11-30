@@ -13,7 +13,7 @@
 #include "base/IEventQueue.h"
 #include "base/Log.h"
 #include "ipc/CoreIpc.h"
-#include "mt/Lock.h"
+#include "base/mt/Lock.h"
 #include "net/FingerprintDatabase.h"
 #include "net/SocketException.h"
 #include "net/TCPSocket.h"

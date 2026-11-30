@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
-#include "mt/CondVar.h"
+#include "base/mt/CondVar.h"
 #include "arch/Arch.h"
 #include "base/Stopwatch.h"
 

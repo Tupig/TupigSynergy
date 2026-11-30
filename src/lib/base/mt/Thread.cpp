@@ -5,13 +5,13 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
-#include "mt/Thread.h"
+#include "base/mt/Thread.h"
 
 #include "arch/Arch.h"
 #include "base/IJob.h"
 #include "base/Log.h"
-#include "mt/MTException.h"
-#include "mt/ThreadException.h"
+#include "base/mt/MTException.h"
+#include "base/mt/ThreadException.h"
 #include <exception>
 
 //

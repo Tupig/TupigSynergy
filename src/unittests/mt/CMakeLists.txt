@@ -9,24 +9,24 @@ endif()
 
 create_test(
   NAME MutexTests
-  DEPENDS mt
+  DEPENDS base
   LIBS arch base ${extra_libs}
   SOURCE MutexTests.cpp
-  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/mt"
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/base"
 )
 
 create_test(
   NAME CondVarTests
-  DEPENDS mt
+  DEPENDS base
   LIBS arch base ${extra_libs}
   SOURCE CondVarTests.cpp
-  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/mt"
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/base"
 )
 
 create_test(
   NAME ThreadTests
-  DEPENDS mt
+  DEPENDS base
   LIBS arch base ${extra_libs}
   SOURCE ThreadTests.cpp
-  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/mt"
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/base"
 )

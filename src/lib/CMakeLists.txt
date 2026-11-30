@@ -10,8 +10,10 @@ add_subdirectory(common)
 # app/ builds the application library (CMake target `app`), not a project-named
 # catch-all. It also carries the TuPig overlay under app/gui/. See app/README.md.
 add_subdirectory(app)
+# mt/ is folded into base/ (mt/ -> base/mt/); io/ stays separate because it
+# depends on base/BaseException while base/arch already depend on common, so
+# merging io/ into common/ would create a dependency cycle.
 add_subdirectory(io)
-add_subdirectory(mt)
 add_subdirectory(net)
 add_subdirectory(platform)
 add_subdirectory(server)

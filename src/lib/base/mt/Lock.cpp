@@ -5,9 +5,9 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
-#include "mt/Lock.h"
-#include "mt/CondVar.h"
-#include "mt/Mutex.h"
+#include "base/mt/Lock.h"
+#include "base/mt/CondVar.h"
+#include "base/mt/Mutex.h"
 
 //
 // Lock

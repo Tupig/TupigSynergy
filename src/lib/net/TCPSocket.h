@@ -10,8 +10,8 @@
 #include "arch/IArchNetwork.h"
 #include "base/Event.h"
 #include "io/StreamBuffer.h"
-#include "mt/CondVar.h"
-#include "mt/Mutex.h"
+#include "base/mt/CondVar.h"
+#include "base/mt/Mutex.h"
 #include "net/IDataSocket.h"
 
 class Mutex;

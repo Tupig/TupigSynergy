@@ -21,7 +21,7 @@
 #include "base/Log.h"
 #include "base/LogOutputters.h"
 #include "common/Constants.h"
-#include "mt/Thread.h"
+#include "base/mt/Thread.h"
 
 #include <Windows.h>
 #include <conio.h>

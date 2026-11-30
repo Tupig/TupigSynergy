@@ -8,9 +8,9 @@
 
 #include "arch/Arch.h"
 #include "base/IJob.h"
-#include "mt/Lock.h"
-#include "mt/Mutex.h"
-#include "mt/Thread.h"
+#include "base/mt/Lock.h"
+#include "base/mt/Mutex.h"
+#include "base/mt/Thread.h"
 
 #include <atomic>
 

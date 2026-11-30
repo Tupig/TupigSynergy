@@ -18,8 +18,8 @@
 #include "base/Log.h"
 #include "base/TMethodJob.h"
 #include "common/Constants.h"
-#include "mt/Lock.h"
-#include "mt/Thread.h"
+#include "base/mt/Lock.h"
+#include "base/mt/Thread.h"
 #include "win32/AppUtilWindows.h"
 
 #include <malloc.h>
