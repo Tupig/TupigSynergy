@@ -29,6 +29,9 @@ private Q_SLOTS:
   void rejectsPortSuffixWithExtraCharacters();
   void resolvedAddressSurvivesSelfAssignment();
   void comparesResolvedAndUnresolvedAddresses();
+  void resolvesNativeAddress_data();
+  void resolvesNativeAddress();
+  void wildcardPortIsPreserved();
 
 private:
   Arch m_arch;

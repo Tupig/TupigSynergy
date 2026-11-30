@@ -161,4 +161,43 @@ void NetworkAddressTests::comparesResolvedAndUnresolvedAddresses()
   QVERIFY(!copy.isValid());
 }
 
+void NetworkAddressTests::resolvesNativeAddress_data()
+{
+  QTest::addColumn<QString>("hostname");
+  QTest::addColumn<int>("family");
+  using enum IArchNetwork::AddressFamily;
+  QTest::newRow("IPv4") << QStringLiteral("127.0.0.1") << static_cast<int>(INet);
+  QTest::newRow("IPv6") << QStringLiteral("::1") << static_cast<int>(INet6);
+}
+
+void NetworkAddressTests::resolvesNativeAddress()
+{
+  QFETCH(QString, hostname);
+  QFETCH(int, family);
+  NetworkAddress address(hostname.toStdString(), 65535);
+  const auto expectedFamily = static_cast<IArchNetwork::AddressFamily>(family);
+  QVERIFY(address.resolve() > 0);
+  QCOMPARE(m_arch.getAddrFamily(address.getAddress()), expectedFamily);
+  QCOMPARE(m_arch.getAddrPort(address.getAddress()), 65535);
+  QCOMPARE(m_arch.addrToString(address.getAddress()), hostname.toStdString());
+  QVERIFY(!m_arch.isAnyAddr(address.getAddress()));
+
+  NetworkAddress copy(address);
+  QVERIFY(copy.getAddress() != address.getAddress());
+  QVERIFY(address.resolve(100) > 0);
+  QVERIFY(copy == address);
+  QCOMPARE(m_arch.getAddrPort(address.getAddress()), 65535);
+}
+
+void NetworkAddressTests::wildcardPortIsPreserved()
+{
+  const NetworkAddress wildcard(24800);
+  QVERIFY(wildcard.isValid());
+  QVERIFY(m_arch.isAnyAddr(wildcard.getAddress()));
+  QCOMPARE(m_arch.getAddrPort(wildcard.getAddress()), 24800);
+
+  NetworkAddress resolved("", 24800);
+  QCOMPARE(resolved.resolve(), size_t{1});
+  QVERIFY(resolved == wildcard);
+}
 QTEST_MAIN(NetworkAddressTests)
