@@ -61,6 +61,7 @@ private:
   static int levelIndex(const QString &line);
   static Record parse(const QString &line);
   void rebuild(bool resetScroll = true);
+  void populateRow(int row, const QString &line);
   void updateVisibleHeight(bool refreshColumnWidth = false);
   void requestViewportUpdate();
   void wrapViewportRows();
@@ -70,6 +71,7 @@ private:
 
   QTableWidget *m_table = nullptr;
   std::deque<QString> m_history;
+  qsizetype m_historyTextSize = 0;
   std::array<int, 3> m_counts{0, 0, 0};
   QString m_filter;
   QString m_latestLine;
