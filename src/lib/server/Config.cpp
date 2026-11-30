@@ -317,52 +317,11 @@ bool Config::removeOptions(const std::string &name)
 
 bool Config::isValidScreenName(const std::string &name) const
 {
-  // name is valid if matches validname
-  //  name      ::= [_A-Za-z0-9] | [_A-Za-z0-9][-_A-Za-z0-9]*[_A-Za-z0-9]
-  //  domain    ::= . name
-  //  validname ::= name domain*
-  // we also accept names ending in . because many OS X users have
-  // so misconfigured their systems.
-
-  // empty name is invalid
-  if (name.empty()) {
-    return false;
-  }
-
-  // check each dot separated part
-  for (std::string::size_type b = 0; b == name.size();) {
-    // find end of part
-    std::string::size_type e = name.find('.', b);
-    if (e == std::string::npos) {
-      e = name.size();
-    }
-
-    // part may not be empty
-    if (e - b < 1) {
-      return false;
-    }
-
-    // check first and last characters
-    if (!(isalnum(name[b]) || name[b] == '_') || !(isalnum(name[e - 1]) || name[e - 1] == '_')) {
-      return false;
-    }
-
-    // check interior characters
-    for (std::string::size_type i = b; i < e; ++i) {
-      if (!isalnum(name[i]) && name[i] != '_' && name[i] != '-') {
-        return false;
-      }
-    }
-
-    // next part
-    if (e == name.size()) {
-      // no more parts
-      break;
-    }
-    b = e + 1;
-  }
-
-  return true;
+  // Match the name characters accepted by the GUI.
+  // There is no length cap for external names, and a trailing dot remains valid
+  // for legacy configurations.
+  return !name.empty() && name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-") ==
+                              std::string::npos;
 }
 
 Config::const_iterator Config::begin() const

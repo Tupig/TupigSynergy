@@ -32,4 +32,6 @@ private Q_SLOTS:
   void parseIntervalBoundaries();
   void rejectsReloadAndPreservesState_data();
   void rejectsReloadAndPreservesState();
+  void acceptsGuiScreenNames_data();
+  void acceptsGuiScreenNames();
 };

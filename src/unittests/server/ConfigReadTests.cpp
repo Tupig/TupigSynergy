@@ -452,6 +452,18 @@ void ConfigReadTests::rejectsReloadAndPreservesState_data()
                                           << 2u << QStringLiteral("invalid argument");
   QTest::newRow("option-invalid-integer-secondary") << std::string("section: options\n  switchCornerSize = nope\nend\n")
                                                     << 2u << QStringLiteral("invalid integer argument");
+  QTest::newRow("screen-slash") << std::string("section: screens\n  bad/name:\nend\n") << 2u
+                                << QStringLiteral("invalid screen name");
+  QTest::newRow("screen-space") << std::string("section: screens\n  bad name:\nend\n") << 2u
+                                << QStringLiteral("invalid screen name");
+  QTest::newRow("alias-slash") << std::string(
+                                      "section: screens\n  alpha:\nend\nsection: aliases\n  alpha:\n    bad/name\nend\n"
+                                  )
+                               << 6u << QStringLiteral("invalid screen alias");
+  QTest::newRow("alias-space") << std::string(
+                                      "section: screens\n  alpha:\nend\nsection: aliases\n  alpha:\n    bad name\nend\n"
+                                  )
+                               << 6u << QStringLiteral("invalid screen alias");
 }
 
 void ConfigReadTests::rejectsReloadAndPreservesState()
@@ -497,6 +509,36 @@ void ConfigReadTests::rejectsReloadAndPreservesState()
   QVERIFY(original.getCanonicalName("beta-old").empty());
   QVERIFY(original.getOptions("")->empty());
   QVERIFY(!original.hasNeighbor("replacement", Direction::Right));
+}
+
+void ConfigReadTests::acceptsGuiScreenNames_data()
+{
+  QTest::addColumn<std::string>("name");
+  QTest::addColumn<std::string>("alias");
+  QTest::newRow("ascii-letters-digits") << std::string("Desk01") << std::string("Desk01-old");
+  QTest::newRow("underscore-and-dash") << std::string("_desk-2") << std::string("desk_2-old");
+  QTest::newRow("domain") << std::string("desk-2.local_3") << std::string("desk-2-alias");
+  QTest::newRow("legacy-trailing-dot") << std::string("legacy.") << std::string("legacy-old");
+  QTest::newRow("gui-punctuation") << std::string("-lab..host_") << std::string(".lab-old-");
+  QTest::newRow("long-external-name") << std::string(256, 'x') << std::string("long-external-old");
+}
+
+void ConfigReadTests::acceptsGuiScreenNames()
+{
+  QFETCH(std::string, name);
+  QFETCH(std::string, alias);
+  std::istringstream input(
+      "section: screens\n  " + name + ":\nend\nsection: aliases\n  " + name + ":\n    " + alias + "\nend\n"
+  );
+  Config config(nullptr);
+  ConfigReadContext context(input);
+  try {
+    config.read(context);
+  } catch (const ServerConfigReadException &error) {
+    QFAIL(error.what());
+  }
+  QVERIFY(config.isScreen(name));
+  QCOMPARE(config.getCanonicalName(alias), name);
 }
 
 QTEST_MAIN(ConfigReadTests)
