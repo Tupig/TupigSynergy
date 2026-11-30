@@ -16,4 +16,8 @@ private Q_SLOTS:
   void parsesGlobalOptions();
   void rejectsUnknownSectionWithLineNumber();
   void rejectsDataOutsideSection();
+  void rejectsInvalidNamesAndPreservesLayout_data();
+  void rejectsInvalidNamesAndPreservesLayout();
+  void acceptsGuiScreenNames_data();
+  void acceptsGuiScreenNames();
 };
