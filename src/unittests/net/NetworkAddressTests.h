@@ -32,6 +32,9 @@ private Q_SLOTS:
   void resolvesNativeAddress_data();
   void resolvesNativeAddress();
   void wildcardPortIsPreserved();
+  void nativeWildcardAddress_data();
+  void nativeWildcardAddress();
+  void resolvesLoopbackAddressRepeatedly();
 
 private:
   Arch m_arch;

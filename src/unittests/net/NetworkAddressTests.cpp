@@ -26,6 +26,33 @@ std::optional<SocketAddressException::SocketError> capturedError(const std::func
   return std::nullopt;
 }
 
+//! Releases a native address even when a Qt assertion returns from the test.
+class ScopedNativeAddress
+{
+public:
+  ScopedNativeAddress(Arch &arch, ArchNetAddress address) : m_arch(arch), m_address(address)
+  {
+  }
+  ~ScopedNativeAddress()
+  {
+    if (m_address != nullptr) {
+      m_arch.closeAddr(m_address);
+    }
+  }
+
+  ScopedNativeAddress(const ScopedNativeAddress &) = delete;
+  ScopedNativeAddress &operator=(const ScopedNativeAddress &) = delete;
+
+  ArchNetAddress get() const
+  {
+    return m_address;
+  }
+
+private:
+  Arch &m_arch;
+  ArchNetAddress m_address;
+};
+
 } // namespace
 
 void NetworkAddressTests::initTestCase()
@@ -199,5 +226,56 @@ void NetworkAddressTests::wildcardPortIsPreserved()
   NetworkAddress resolved("", 24800);
   QCOMPARE(resolved.resolve(), size_t{1});
   QVERIFY(resolved == wildcard);
+}
+
+void NetworkAddressTests::nativeWildcardAddress_data()
+{
+  QTest::addColumn<int>("family");
+  QTest::addColumn<QString>("loopback");
+  using enum IArchNetwork::AddressFamily;
+  QTest::newRow("IPv4") << static_cast<int>(INet) << QStringLiteral("127.0.0.1");
+  QTest::newRow("IPv6") << static_cast<int>(INet6) << QStringLiteral("::1");
+}
+
+void NetworkAddressTests::nativeWildcardAddress()
+{
+  QFETCH(int, family);
+  QFETCH(QString, loopback);
+  const auto expectedFamily = static_cast<IArchNetwork::AddressFamily>(family);
+  constexpr int port = 24800;
+
+  ScopedNativeAddress wildcard(m_arch, m_arch.newAnyAddr(expectedFamily));
+  m_arch.setAddrPort(wildcard.get(), port);
+  QCOMPARE(m_arch.getAddrFamily(wildcard.get()), expectedFamily);
+  QCOMPARE(m_arch.getAddrPort(wildcard.get()), port);
+  QVERIFY(m_arch.isAnyAddr(wildcard.get()));
+
+  ScopedNativeAddress copy(m_arch, m_arch.copyAddr(wildcard.get()));
+  QVERIFY(m_arch.isAnyAddr(copy.get()));
+  QVERIFY(m_arch.isEqualAddr(copy.get(), wildcard.get()));
+
+  NetworkAddress resolved(loopback.toStdString(), port);
+  QVERIFY(resolved.resolve() > 0);
+  QCOMPARE(m_arch.getAddrFamily(resolved.getAddress()), expectedFamily);
+  QCOMPARE(m_arch.getAddrPort(resolved.getAddress()), port);
+  QVERIFY(!m_arch.isAnyAddr(resolved.getAddress()));
+}
+
+void NetworkAddressTests::resolvesLoopbackAddressRepeatedly()
+{
+  constexpr int port = 24800;
+
+  for (int attempt = 0; attempt != 20; ++attempt) {
+    NetworkAddress address("127.0.0.1", port);
+    QVERIFY(address.resolve() > 0);
+    QCOMPARE(m_arch.getAddrPort(address.getAddress()), port);
+
+    NetworkAddress copy(address);
+    QVERIFY(copy.isValid());
+    QVERIFY(copy == address);
+    ScopedNativeAddress nativeCopy(m_arch, m_arch.copyAddr(address.getAddress()));
+    QVERIFY(nativeCopy.get() != nullptr);
+    QVERIFY(m_arch.isEqualAddr(nativeCopy.get(), address.getAddress()));
+  }
 }
 QTEST_MAIN(NetworkAddressTests)

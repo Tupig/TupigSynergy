@@ -356,12 +356,22 @@ private Q_SLOTS:
     reportPolls("C2 original pending accept", before, first, second, after);
 
     // Drain only after both observations; never introduce another connection.
-    ArchSocket accepted = ARCH->acceptSocket(socket.listener, nullptr);
+    ArchNetAddress peerAddress = nullptr;
+    ArchSocket accepted = ARCH->acceptSocket(socket.listener, &peerAddress);
     const auto close = synergy::finally([&] {
       if (accepted)
         ARCH->closeSocket(accepted);
+      if (peerAddress)
+        ARCH->closeAddr(peerAddress);
     });
     QVERIFY(accepted != nullptr);
+    QVERIFY(peerAddress != nullptr);
+    QCOMPARE(ARCH->getAddrFamily(peerAddress), IArchNetwork::AddressFamily::INet);
+    QCOMPARE(ARCH->addrToString(peerAddress), std::string("127.0.0.1"));
+    QVERIFY(ARCH->getAddrPort(peerAddress) > 0);
+    const auto copy = ARCH->copyAddr(peerAddress);
+    const auto closeCopy = synergy::finally([&] { ARCH->closeAddr(copy); });
+    QVERIFY(ARCH->isEqualAddr(peerAddress, copy));
     const auto drained = readPoll(socket.listener);
     qInfo("C2 accept drained poll=%d/%u", drained.status, unsigned(drained.events));
     QCOMPARE(nativeReady(socket.listener, true, 0), 0);

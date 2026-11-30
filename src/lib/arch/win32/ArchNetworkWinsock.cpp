@@ -13,7 +13,7 @@
 #include "arch/win32/XArchWindows.h"
 #include "base/Log.h"
 
-#include <malloc.h>
+#include <memory>
 
 static const int s_family[] = {
     PF_UNSPEC,
@@ -73,9 +73,8 @@ static FARPROC netGetProcAddress(HMODULE module, LPCSTR name)
 
 ArchNetAddressImpl *ArchNetAddressImpl::alloc(size_t size)
 {
-  size_t totalSize = size + ADDR_HDR_SIZE;
-  ArchNetAddressImpl *addr = (ArchNetAddressImpl *)malloc(totalSize);
-  addr->m_len = (int)size;
+  auto *addr = new ArchNetAddressImpl{};
+  addr->m_len = static_cast<int>(size);
   return addr;
 }
 
@@ -307,15 +306,13 @@ ArchSocket ArchNetworkWinsock::acceptSocket(ArchSocket s, ArchNetAddress *const 
   assert(s != nullptr);
 
   // create new socket and temporary address
-  ArchSocketImpl *socket = new ArchSocketImpl;
-  ArchNetAddress tmp = ArchNetAddressImpl::alloc(sizeof(struct sockaddr_in6));
+  std::unique_ptr<ArchNetAddressImpl> tmp(ArchNetAddressImpl::alloc(sizeof(struct sockaddr_in6)));
+  auto socket = std::make_unique<ArchSocketImpl>();
 
   // accept on socket
   SOCKET fd = accept_winsock(s->m_socket, TYPED_ADDR(struct sockaddr, tmp), &tmp->m_len);
   if (fd == INVALID_SOCKET) {
     int err = getsockerror_winsock();
-    delete socket;
-    free(tmp);
     if (addr) {
       *addr = nullptr;
     }
@@ -329,8 +326,6 @@ ArchSocket ArchNetworkWinsock::acceptSocket(ArchSocket s, ArchNetAddress *const 
     setBlockingOnSocket(fd, false);
   } catch (...) {
     close_winsock(fd);
-    delete socket;
-    free(tmp);
     if (addr) {
       *addr = nullptr;
     }
@@ -343,13 +338,12 @@ ArchSocket ArchNetworkWinsock::acceptSocket(ArchSocket s, ArchNetAddress *const 
   socket->m_event = WSACreateEvent_winsock();
   socket->m_pollWrite = true;
 
-  // copy address if requested
+  // transfer the accepted peer address if requested
   if (addr != nullptr) {
-    *addr = ARCH->copyAddr(tmp);
+    *addr = tmp.release();
   }
 
-  free(tmp);
-  return socket;
+  return socket.release();
 }
 
 bool ArchNetworkWinsock::connectSocket(ArchSocket s, ArchNetAddress addr)
@@ -682,32 +676,36 @@ ArchNetAddress ArchNetworkWinsock::copyAddr(ArchNetAddress addr)
 
 std::vector<ArchNetAddress> ArchNetworkWinsock::nameToAddr(const std::string &name)
 {
-  // allocate address
-  std::vector<ArchNetAddressImpl *> addresses;
-
-  struct addrinfo hints;
-  struct addrinfo *pResult;
-  memset(&hints, 0, sizeof(hints));
+  struct addrinfo hints{};
+  struct addrinfo *pResult = nullptr;
   hints.ai_family = AF_UNSPEC;
-  int ret = -1;
 
   std::scoped_lock lock{m_mutex};
-  if ((ret = getaddrinfo(name.c_str(), nullptr, &hints, &pResult)) != 0) {
+  if (const int ret = getaddrinfo(name.c_str(), nullptr, &hints, &pResult); ret != 0) {
     throwNameError(ret);
   }
+  const std::unique_ptr<addrinfo, decltype(&freeaddrinfo)> result(pResult, freeaddrinfo);
 
-  for (auto address = pResult; address != nullptr; address = address->ai_next) {
-    addresses.push_back(new ArchNetAddressImpl);
+  std::vector<std::unique_ptr<ArchNetAddressImpl>> resolved;
+  for (const auto *address = result.get(); address != nullptr; address = address->ai_next) {
+    size_t size = 0;
     if (address->ai_family == AF_INET) {
-      addresses.back()->m_len = (socklen_t)sizeof(struct sockaddr_in);
-    } else {
-      addresses.back()->m_len = (socklen_t)sizeof(struct sockaddr_in6);
+      size = sizeof(struct sockaddr_in);
+    } else if (address->ai_family == AF_INET6) {
+      size = sizeof(struct sockaddr_in6);
     }
+    if (size == 0 || address->ai_addr == nullptr || address->ai_addrlen != size)
+      continue;
 
-    memcpy(&addresses.back()->m_addr, address->ai_addr, addresses.back()->m_len);
+    std::unique_ptr<ArchNetAddressImpl> copy(ArchNetAddressImpl::alloc(size));
+    memcpy(&copy->m_addr, address->ai_addr, size);
+    resolved.push_back(std::move(copy));
   }
 
-  freeaddrinfo(pResult);
+  std::vector<ArchNetAddress> addresses;
+  addresses.reserve(resolved.size());
+  for (auto &address : resolved)
+    addresses.push_back(address.release());
   return addresses;
 }
 
@@ -715,7 +713,7 @@ void ArchNetworkWinsock::closeAddr(ArchNetAddress addr)
 {
   assert(addr != nullptr);
 
-  free(addr);
+  delete addr;
 }
 
 std::string ArchNetworkWinsock::addrToName(ArchNetAddress addr)
@@ -829,7 +827,7 @@ bool ArchNetworkWinsock::isAnyAddr(ArchNetAddress addr)
   case AddressFamily::INet6: {
     struct sockaddr_in6 *ipAddr = TYPED_ADDR(struct sockaddr_in6, addr);
     return (
-        addr->m_len == sizeof(struct sockaddr_in) && memcmp(&ipAddr->sin6_addr, &in6addr_any, sizeof(in6addr_any)) == 0
+        addr->m_len == sizeof(struct sockaddr_in6) && memcmp(&ipAddr->sin6_addr, &in6addr_any, sizeof(in6addr_any)) == 0
     );
   }
 
