@@ -627,6 +627,7 @@ jobs:
             ${{ runner.temp }}/synergy-msi-upgrade-evidence/*-service*.txt
             ${{ runner.temp }}/synergy-msi-upgrade-evidence/*-target-*.sddl
             ${{ runner.temp }}/synergy-msi-upgrade-evidence/rejected-sentinel.txt
+            ${{ runner.temp }}/synergy-msi-upgrade-evidence/registered-root-*
           if-no-files-found: ignore
           retention-days: 14
 

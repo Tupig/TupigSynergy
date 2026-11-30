@@ -76,6 +76,10 @@ if defined legacy_msi if not defined candidate_no_argument (
     set "stage=rejected_upgrade"
     set "candidate_started=1"
     call :verify_rejected_upgrade || goto :failed
+    set "stage=registered_root_direct_write"
+    call :verify_registered_root_acl direct "(WD,AD)" || goto :failed
+    set "stage=registered_root_inherited_write"
+    call :verify_registered_root_acl inherited "(OI)(CI)(IO)(WD,AD)" || goto :failed
 )
 
 :install_candidate
@@ -249,6 +253,47 @@ echo ERROR: wrong-location upgrade was not rejected safely.
 if exist "%rejected%\legacy-sentinel.txt" del "%rejected%\legacy-sentinel.txt" >nul 2>&1
 if exist "%rejected%" rd "%rejected%" >nul 2>&1
 exit /b 1
+
+:verify_registered_root_acl
+rem These fixtures alter only the isolated legacy install on a disposable host.
+set "acl_case=%evidence%\registered-root-%~1"
+set "acl_case_kind=%~1"
+for %%D in ("%install_root%") do set "install_parent=%%~dpD"
+"%system_bin%\icacls.exe" "%install_root%" /save "%acl_case%-original.sddl" /T > "%acl_case%-original.txt" || exit /b 1
+"%system_bin%\icacls.exe" "%install_root%" /grant "*S-1-5-32-545:%~2" > "%acl_case%-grant.txt"
+set "acl_case_result=%ERRORLEVEL%"
+if "%acl_case_result%"=="0" (
+    call :probe_registered_root_acl || set "acl_case_result=1"
+)
+rem Restore the original descriptor even if the candidate fails unexpectedly.
+"%system_bin%\icacls.exe" "%install_parent%" /restore "%acl_case%-original.sddl" > "%acl_case%-restore.txt" || exit /b 1
+"%system_bin%\icacls.exe" "%install_root%" /save "%acl_case%-restored.sddl" /T > "%acl_case%-restored.txt" || exit /b 1
+"%system_bin%\fc.exe" /b "%acl_case%-original.sddl" "%acl_case%-restored.sddl" >nul || exit /b 1
+exit /b %acl_case_result%
+
+:probe_registered_root_acl
+"%system_bin%\icacls.exe" "%install_root%" /save "%acl_case%-before.sddl" /T > "%acl_case%-before.txt" || exit /b 1
+cmake "-DACL_PATH=%acl_case%-before.sddl" "-DACL_CASE=%acl_case_kind%" -P "%~dp0verify-msi-root-acl-fixture.cmake" > "%acl_case%-acl-check.txt" 2>&1 || exit /b 1
+for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe) do "%system_bin%\certutil.exe" -hashfile "%install_root%\%%F" SHA256 >> "%acl_case%-before-hashes.txt" || exit /b 1
+cmake "-DROOT=%install_root%" "-DOUTPUT=%acl_case%-before-payload-manifest.txt" -P "%~dp0write-payload-manifest.cmake" || exit /b 1
+start "" /wait "%system_bin%\msiexec.exe" /i "%package%" INSTALL_ROOT="%install_root%" /qn /norestart /L*v "%acl_case%.log"
+set "acl_install_result=%ERRORLEVEL%"
+>"%acl_case%-msi-exit-code.txt" echo %acl_install_result%
+if not "%acl_install_result%"=="1603" exit /b 1
+"%system_bin%\findstr.exe" /l /c:"SynergyRejectInstallRoot" "%acl_case%.log" >nul || exit /b 1
+"%system_bin%\findstr.exe" /i /l /c:"Doing action: RemoveExistingProducts" /c:"Doing action: InstallInitialize" "%acl_case%.log" >nul && exit /b 1
+"%system_bin%\sc.exe" qc "%service_name%" > "%acl_case%-service.txt" || exit /b 1
+"%system_bin%\find.exe" /i "%install_root%\synergy-daemon.exe" "%acl_case%-service.txt" >nul || exit /b 1
+call :await_running_service "%acl_case%-service-state.txt" || exit /b 1
+if exist "%install_root%\bin" exit /b 1
+"%system_bin%\icacls.exe" "%install_root%" /save "%acl_case%-after.sddl" /T > "%acl_case%-after.txt" || exit /b 1
+"%system_bin%\fc.exe" /b "%acl_case%-before.sddl" "%acl_case%-after.sddl" >nul || exit /b 1
+for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe) do "%system_bin%\certutil.exe" -hashfile "%install_root%\%%F" SHA256 >> "%acl_case%-after-hashes.txt" || exit /b 1
+"%system_bin%\fc.exe" /b "%acl_case%-before-hashes.txt" "%acl_case%-after-hashes.txt" >nul || exit /b 1
+cmake "-DROOT=%install_root%" "-DOUTPUT=%acl_case%-after-payload-manifest.txt" -P "%~dp0write-payload-manifest.cmake" || exit /b 1
+"%system_bin%\fc.exe" /b "%acl_case%-before-payload-manifest.txt" "%acl_case%-after-payload-manifest.txt" >nul || exit /b 1
+echo PASS: candidate rejected insecure registered root before modifying the legacy install.
+exit /b 0
 
 :verify_program_acl
 "%system_bin%\icacls.exe" "%~1" > "%evidence%\%~2-acl.txt" || exit /b 1
