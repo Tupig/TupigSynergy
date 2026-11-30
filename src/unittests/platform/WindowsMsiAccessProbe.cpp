@@ -25,7 +25,7 @@ bool isInstalledLayout(const Path &root)
   return marker != INVALID_FILE_ATTRIBUTES && !(marker & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
 }
 
-bool expectTokenMembership(const char *label, WELL_KNOWN_SID_TYPE type, bool expected)
+bool expectTokenMembership(HANDLE token, const char *label, WELL_KNOWN_SID_TYPE type, bool expected)
 {
   alignas(DWORD) std::array<BYTE, SECURITY_MAX_SID_SIZE> sid{};
   DWORD size = static_cast<DWORD>(sid.size());
@@ -35,7 +35,7 @@ bool expectTokenMembership(const char *label, WELL_KNOWN_SID_TYPE type, bool exp
   }
 
   BOOL member = FALSE;
-  if (!CheckTokenMembership(nullptr, sid.data(), &member)) {
+  if (!CheckTokenMembership(token, sid.data(), &member)) {
     std::printf("FAIL %s: CheckTokenMembership (%lu)\n", label, GetLastError());
     return false;
   }
@@ -61,17 +61,23 @@ bool expectAccess(const char *label, const Path &path, DWORD access, bool allowe
   return matches;
 }
 
-bool probe(const Path &root, bool hasPlugins)
+bool isStandardInteractiveAccount(HANDLE token)
 {
-  const bool interactive = expectTokenMembership("interactive group", WinInteractiveSid, true);
-  const bool nonAdministrator =
-      expectTokenMembership("built-in administrators group", WinBuiltinAdministratorsSid, false);
-  if (!interactive || !nonAdministrator) {
-    std::puts("FAIL: expected an interactive non-administrator token");
+  // Query an explicit impersonation token opened before the thread changes identity.
+  HANDLE membershipToken = nullptr;
+  if (!DuplicateTokenEx(token, TOKEN_QUERY, nullptr, SecurityImpersonation, TokenImpersonation, &membershipToken)) {
+    std::printf("FAIL: duplicate disposable account token (%lu)\n", GetLastError());
     return false;
   }
-  std::puts("PASS: interactive non-administrator token");
+  const bool interactive = expectTokenMembership(membershipToken, "interactive group", WinInteractiveSid, true);
+  const bool nonAdministrator =
+      expectTokenMembership(membershipToken, "built-in administrators group", WinBuiltinAdministratorsSid, false);
+  CloseHandle(membershipToken);
+  return interactive && nonAdministrator;
+}
 
+bool probe(const Path &root, bool hasPlugins)
+{
   const auto bin = root / L"bin";
   const auto gui = bin / L"synergy.exe";
   const auto logs = root / L"logs";
@@ -144,9 +150,12 @@ int wmain(int argc, wchar_t **argv)
   bool passed = false;
   if (!loggedOn) {
     std::printf("FAIL: log on as disposable account (%lu)\n", logonError);
+  } else if (!isStandardInteractiveAccount(token)) {
+    std::puts("FAIL: expected an interactive non-administrator token");
   } else if (!ImpersonateLoggedOnUser(token)) {
     std::printf("FAIL: impersonate disposable account (%lu)\n", GetLastError());
   } else {
+    std::puts("PASS: interactive non-administrator token");
     try {
       passed = probe(root, hasPlugins);
     } catch (...) {
