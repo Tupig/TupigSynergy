@@ -160,7 +160,7 @@ jobs:
           fi
           # Builds and distribution are limited to Windows x64 and macOS arm64.
           windows_targets='[{"name":"windows-2022-x64","runs-on":"windows-2022","vcpkg-triplet":"x64-windows-release","arch":"amd64","qt-version":"6.10.3"}]'
-          macos_targets='[{"name":"macos-arm64","expected-arch":"arm64","runs-on":"macos-15","timeout":20,"qt-version":"6.11.1","config-args":"-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"}]'
+          macos_targets='[{"name":"macos-arm64","expected-arch":"arm64","runs-on":"macos-15","timeout":20,"qt-version":"6.11.3","config-args":"-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"}]'
           {
             echo "windows_targets=$windows_targets"
             echo "macos_targets=$macos_targets"
@@ -583,6 +583,37 @@ jobs:
         with:
           expected-arch: x64
 
+      - name: Verify Windows MSI installation and removal
+        shell: cmd
+        timeout-minutes: 5
+        run: scripts\ci\verify-msi-install-layout.bat --disposable build "%RUNNER_TEMP%\TuPig Synergy MSI Test" build\r3-test-evidence\windows-msi-lifecycle
+
+      - name: Fetch previous official Windows MSI
+        shell: cmd
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v2.1.23 --repo Tupig/TupigSynergy --pattern synergy_2.1.23_windows_x64.msi --dir "%RUNNER_TEMP%\synergy-legacy-msi"
+
+      - name: Verify Windows MSI upgrade with the old service running
+        shell: cmd
+        timeout-minutes: 8
+        run: scripts\ci\verify-msi-install-layout.bat --upgrade-disposable build "%RUNNER_TEMP%\TuPig Synergy MSI Upgrade Test" "%RUNNER_TEMP%\synergy-msi-upgrade-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi"
+
+      - name: Preserve Windows MSI upgrade results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-msi-upgrade-results
+          path: |
+            ${{ runner.temp }}/synergy-msi-upgrade-evidence/*-msi-exit-code.txt
+            ${{ runner.temp }}/synergy-msi-upgrade-evidence/scenario-result.txt
+            ${{ runner.temp }}/synergy-msi-upgrade-evidence/*-acl.sddl
+            ${{ runner.temp }}/synergy-msi-upgrade-evidence/*-acl-check.txt
+            ${{ runner.temp }}/synergy-msi-upgrade-evidence/standard-account-access.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Upload package
         # 每次构建都上传产物，便于直接下载 GitHub 构建版本做验收。
         if: ${{ success() }}
@@ -724,7 +755,7 @@ jobs:
         id: get-deps
         uses: ./.github/actions/install-dependencies
         with:
-          qt-version: 6.11.1
+          qt-version: 6.11.3
 
       - name: Configure
         shell: bash

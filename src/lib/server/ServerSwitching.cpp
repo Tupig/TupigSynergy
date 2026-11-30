@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -169,7 +170,7 @@ void Server::switchScreen(BaseClientProxy *dst, int32_t x, int32_t y, bool forSc
 
     // update the primary client's clipboards if we're leaving the
     // primary screen.
-    if (m_active == m_primaryClient && m_enableClipboard) {
+    if (m_active == m_primaryClient && clipboardSharingEnabled()) {
       for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
         const ClipboardInfo &clipboard = m_clipboards[id];
         if (clipboard.m_clipboardOwner == getName(m_primaryClient)) {
@@ -199,7 +200,7 @@ void Server::switchScreen(BaseClientProxy *dst, int32_t x, int32_t y, bool forSc
     // enter new screen
     m_active->enter(x, y, m_seqNum, m_primaryClient->getToggleMask(), forScreensaver);
 
-    if (m_enableClipboard) {
+    if (clipboardSharingEnabled()) {
       // send the clipboard data to new active screen
       for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
         // Hackity hackity hack
@@ -300,15 +301,20 @@ BaseClientProxy *Server::getNeighbor(const BaseClientProxy *src, Direction dir, 
   // convert position to fraction
   float t = mapToFraction(src, dir, x, y);
 
+  // The route can revisit a screen on a different part of the edge. Compare
+  // both coordinates and periodically advance the checkpoint (Brent's cycle
+  // detection). This uses constant storage and no extra neighbor lookups.
+  std::string checkpointName;
+  float checkpointPosition = 0.0f;
+  std::size_t checkpointInterval = 1;
+  std::size_t remaining = 1;
+
   // search for the closest neighbor that exists in direction dir
   float tTmp;
   for (;;) {
     std::string dstName(m_config->getNeighbor(srcName, dir, t, &tTmp));
 
-    // if nothing in that direction then return nullptr. if the
-    // destination is the source then we can make no more
-    // progress in this direction.  since we haven't found a
-    // connected neighbor we return nullptr.
+    // No further link in this direction.
     if (dstName.empty()) {
       LOG_VERBOSE("no neighbor on %s of \"%s\"", Config::dirName(dir), srcName.c_str());
       return nullptr;
@@ -322,9 +328,20 @@ BaseClientProxy *Server::getNeighbor(const BaseClientProxy *src, Direction dir, 
       return index->second;
     }
 
+    if (dstName == checkpointName && tTmp == checkpointPosition) {
+      LOG_VERBOSE(QT_TRANSLATE_NOOP("EngineLogMessages", "Screen layout route loops through offline screens."));
+      return nullptr;
+    }
+    if (--remaining == 0) {
+      checkpointName = dstName;
+      checkpointPosition = tTmp;
+      checkpointInterval *= 2;
+      remaining = checkpointInterval;
+    }
+
     // skip over unconnected screen
     LOG_VERBOSE("ignored \"%s\" on %s of \"%s\"", dstName.c_str(), Config::dirName(dir), srcName.c_str());
-    srcName = dstName;
+    srcName = std::move(dstName);
 
     // use position on skipped screen
     t = tTmp;
@@ -500,6 +517,17 @@ bool Server::isSwitchOkay(
     return false;
   }
 
+  if (isLockedToScreen()) {
+    LOG_VERBOSE("locked to screen");
+    stopSwitch();
+    return false;
+  }
+  if (!hasRequiredSwitchModifiers()) {
+    LOG_VERBOSE("need modifiers to switch");
+    stopSwitch();
+    return false;
+  }
+
   // should we switch or not?
   bool preventSwitch = false;
   bool allowSwitch = false;
@@ -558,24 +586,14 @@ bool Server::isSwitchOkay(
     }
   }
 
-  // ignore if mouse is locked to screen and don't try to switch later
-  if (!preventSwitch && isLockedToScreen()) {
-    LOG_VERBOSE("locked to screen");
-    preventSwitch = true;
-    stopSwitch();
-  }
-
-  // check for optional needed modifiers
-  if (KeyModifierMask mods = this->m_primaryClient->getToggleMask();
-      !preventSwitch && ((this->m_switchNeedsShift && ((mods & KeyModifierShift) != KeyModifierShift)) ||
-                         (this->m_switchNeedsControl && ((mods & KeyModifierControl) != KeyModifierControl)) ||
-                         (this->m_switchNeedsAlt && ((mods & KeyModifierAlt) != KeyModifierAlt)))) {
-    LOG_VERBOSE("need modifiers to switch");
-    preventSwitch = true;
-    stopSwitch();
-  }
-
   return !preventSwitch;
+}
+
+bool Server::hasRequiredSwitchModifiers() const
+{
+  const auto required = (m_switchNeedsShift ? KeyModifierShift : 0) | (m_switchNeedsControl ? KeyModifierControl : 0) |
+                        (m_switchNeedsAlt ? KeyModifierAlt : 0);
+  return required == 0 || (m_primaryClient->getToggleMask() & required) == required;
 }
 
 void Server::noSwitch(int32_t x, int32_t y)

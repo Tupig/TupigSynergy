@@ -11,6 +11,7 @@
 
 #include <gui/Logger.h>
 
+#include <QCoreApplication>
 #include <QEvent>
 #include <QFontDatabase>
 #include <QHeaderView>
@@ -29,8 +30,36 @@
 
 namespace {
 constexpr int kHistoryLimit = 10000;
-// 筛选后仍保留完整的有界历史，避免搜索或复制静默丢失早期记录。
-constexpr int kRenderLimit = kHistoryLimit;
+constexpr qsizetype kHistoryTextLimit = 4 * 1024 * 1024;
+constexpr qsizetype kRecordTextLimit = 512 * 1024;
+constexpr qsizetype kPreviewTextLimit = 8 * 1024;
+constexpr int kMaximumRowHeight = 65535;
+
+QString limitLogText(const QString &text, qsizetype limit)
+{
+  if (text.size() <= limit)
+    return text;
+
+  const auto marker = QCoreApplication::translate("GuiLogMessages", " [log line truncated]");
+  auto end = qMax<qsizetype>(0, limit - marker.size());
+  if (end > 0 && text.at(end - 1).isHighSurrogate() && text.at(end).isLowSurrogate())
+    --end;
+  return text.left(end) + marker;
+}
+
+class LogMessageItem final : public QTableWidgetItem
+{
+public:
+  using QTableWidgetItem::QTableWidgetItem;
+
+  int wrappedHeight(int width, const QFont &font, int lineHeight) const;
+
+private:
+  mutable int m_width = 0;
+  mutable QFont m_font;
+  mutable int m_lineHeight = 0;
+  mutable int m_height = 0;
+};
 
 QColor levelColor(const QString &level)
 {
@@ -131,34 +160,46 @@ LogWidget::Record LogWidget::parse(const QString &line)
 void LogWidget::appendLine(const QString &msg)
 {
   const QScopedValueRollback<bool> adjusting(m_adjustingContents, true);
-  if (static_cast<int>(m_history.size()) == kHistoryLimit) {
+  const auto retained = limitLogText(msg, kRecordTextLimit);
+  while (m_history.size() >= kHistoryLimit || m_historyTextSize + retained.size() > kHistoryTextLimit) {
     const auto &oldest = m_history.front();
     --m_counts[levelIndex(oldest)];
-    if (m_filter.isEmpty() || levelOf(oldest) == m_filter)
+    if (m_filter.isEmpty() || levelOf(oldest) == m_filter) {
       m_table->removeRow(0);
+      if (m_table->rowCount() == 0)
+        m_latestLine.clear();
+    }
+    m_historyTextSize -= oldest.size();
     m_history.pop_front();
   }
-  m_history.push_back(msg);
-  ++m_counts[levelIndex(msg)];
-  if (m_filter.isEmpty() || levelOf(msg) == m_filter) {
-    const auto record = parse(msg);
+  m_history.push_back(retained);
+  m_historyTextSize += retained.size();
+  ++m_counts[levelIndex(retained)];
+  if (m_filter.isEmpty() || levelOf(retained) == m_filter) {
     const int row = m_table->rowCount();
     m_table->insertRow(row);
-    m_table->setRowHeight(row, rowHeight());
-
-    auto *time = new QTableWidgetItem(record.time);
-    time->setForeground(QColor(QStringLiteral("#6f6f78")));
-    auto *level = new QTableWidgetItem(record.level);
-    level->setForeground(levelColor(levelOf(msg)));
-    auto *message = new QTableWidgetItem(record.message);
-    message->setForeground(QColor(synergy::gui::isDarkMode() ? QStringLiteral("#cfcfd6") : QStringLiteral("#3a3a40")));
-    m_table->setItem(row, 0, time);
-    m_table->setItem(row, 1, level);
-    m_table->setItem(row, 2, message);
-    m_latestLine = msg;
+    populateRow(row, retained);
+    m_latestLine = retained;
   }
   updateVisibleHeight();
   Q_EMIT historyChanged(m_latestLine);
+}
+
+void LogWidget::populateRow(int row, const QString &line)
+{
+  const auto record = parse(line);
+  m_table->setRowHeight(row, rowHeight());
+
+  auto *time = new QTableWidgetItem(record.time);
+  time->setForeground(QColor(QStringLiteral("#6f6f78")));
+  auto *level = new QTableWidgetItem(record.level);
+  level->setForeground(levelColor(levelOf(line)));
+  auto *message = new LogMessageItem(limitLogText(record.message, kPreviewTextLimit));
+  message->setData(Qt::UserRole, record.message);
+  message->setForeground(QColor(synergy::gui::isDarkMode() ? QStringLiteral("#cfcfd6") : QStringLiteral("#3a3a40")));
+  m_table->setItem(row, 0, time);
+  m_table->setItem(row, 1, level);
+  m_table->setItem(row, 2, message);
 }
 
 void LogWidget::setVisibleLines(int lines)
@@ -214,20 +255,28 @@ void LogWidget::updateVisibleHeight(bool refreshColumnWidth)
 
 int LogWidget::wrappedRowHeight(int row) const
 {
-  const auto *item = m_table->item(row, 2);
-  if (!item)
-    return rowHeight();
-  const int width = qMax(1, m_messageColumnWidth - 16);
+  // Both row population paths use immutable LogMessageItems in column 2.
+  const auto *item = static_cast<const LogMessageItem *>(m_table->item(row, 2));
+  return item
+             ? item->wrappedHeight(qMax(1, m_messageColumnWidth - 16), m_table->font(), m_table->fontMetrics().height())
+             : rowHeight();
+}
+
+int LogMessageItem::wrappedHeight(int width, const QFont &font, int lineHeight) const
+{
+  if (m_width == width && m_lineHeight == lineHeight && m_font == font)
+    return m_height;
+
   qreal textHeight = 0;
   // Qt's size hint can miss wrapping within long words.
-  const auto paragraphs = item->text().split(QLatin1Char('\n'));
+  const auto paragraphs = text().split(QLatin1Char('\n'));
   for (const auto &paragraph : paragraphs) {
-    QTextLayout layout(paragraph, m_table->font());
+    QTextLayout layout(paragraph, font);
     QTextOption option;
     option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
     layout.setTextOption(option);
     layout.beginLayout();
-    while (true) {
+    while (textHeight < kMaximumRowHeight) {
       auto line = layout.createLine();
       if (!line.isValid())
         break;
@@ -236,9 +285,15 @@ int LogWidget::wrappedRowHeight(int row) const
     }
     layout.endLayout();
     if (paragraph.isEmpty())
-      textHeight += m_table->fontMetrics().height();
+      textHeight += lineHeight;
+    if (textHeight >= kMaximumRowHeight)
+      break;
   }
-  return qMin(qMax(rowHeight(), qCeil(textHeight) + 8), 65535);
+  m_width = width;
+  m_font = font;
+  m_lineHeight = lineHeight;
+  m_height = qMin(qMax(qRound(lineHeight * 1.55), qCeil(textHeight) + 8), kMaximumRowHeight);
+  return m_height;
 }
 
 void LogWidget::wrapViewportRows()
@@ -316,22 +371,9 @@ void LogWidget::rebuild(bool resetScroll)
   }
   if (!visible.isEmpty())
     m_latestLine = visible.last();
-  const int start = qMax(0, visible.size() - kRenderLimit);
-  m_table->setRowCount(visible.size() - start);
-  for (int index = start; index < visible.size(); ++index) {
-    const auto record = parse(visible.at(index));
-    const int row = index - start;
-    m_table->setRowHeight(row, rowHeight());
-    auto *time = new QTableWidgetItem(record.time);
-    time->setForeground(QColor(QStringLiteral("#6f6f78")));
-    auto *level = new QTableWidgetItem(record.level);
-    level->setForeground(levelColor(levelOf(visible.at(index))));
-    auto *message = new QTableWidgetItem(record.message);
-    message->setForeground(QColor(synergy::gui::isDarkMode() ? QStringLiteral("#cfcfd6") : QStringLiteral("#3a3a40")));
-    m_table->setItem(row, 0, time);
-    m_table->setItem(row, 1, level);
-    m_table->setItem(row, 2, message);
-  }
+  m_table->setRowCount(visible.size());
+  for (int row = 0; row < visible.size(); ++row)
+    populateRow(row, visible.at(row));
   updateVisibleHeight(true);
   if (resetScroll || m_followTail) {
     scrollToBottom();
@@ -348,6 +390,7 @@ void LogWidget::clear()
   const QScopedValueRollback<bool> adjusting(m_adjustingContents, true);
   m_followTail = true;
   m_history.clear();
+  m_historyTextSize = 0;
   m_latestLine.clear();
   m_counts = {0, 0, 0};
   m_table->setRowCount(0);
@@ -370,8 +413,8 @@ QString LogWidget::latestDisplayText() const
 {
   const auto record = parse(m_latestLine);
   if (record.level.isEmpty())
-    return record.message;
-  return QStringLiteral("[%1] %2: %3").arg(record.time, record.level, record.message);
+    return limitLogText(record.message, kPreviewTextLimit);
+  return limitLogText(QStringLiteral("[%1] %2: %3").arg(record.time, record.level, record.message), kPreviewTextLimit);
 }
 
 std::array<int, 3> LogWidget::levelCounts() const
@@ -386,7 +429,8 @@ void LogWidget::findNext(const QString &text)
   const int current = m_table->currentRow();
   for (int offset = 1; offset <= m_table->rowCount(); ++offset) {
     const int row = (qMax(0, current) + offset) % m_table->rowCount();
-    if (m_table->item(row, 2) && m_table->item(row, 2)->text().contains(text)) {
+    const auto *message = m_table->item(row, 2);
+    if (message && message->data(Qt::UserRole).toString().contains(text)) {
       showMatch(row);
       return;
     }
@@ -400,7 +444,8 @@ void LogWidget::findPrevious(const QString &text)
   const int current = qMax(0, m_table->currentRow());
   for (int offset = 1; offset <= m_table->rowCount(); ++offset) {
     const int row = (current - offset + m_table->rowCount() * 2) % m_table->rowCount();
-    if (m_table->item(row, 2) && m_table->item(row, 2)->text().contains(text)) {
+    const auto *message = m_table->item(row, 2);
+    if (message && message->data(Qt::UserRole).toString().contains(text)) {
       showMatch(row);
       return;
     }
@@ -421,16 +466,19 @@ void LogWidget::requestViewportUpdate()
   m_viewportUpdatePending = true;
   // Wait for Qt's pending row/viewport layout, including appends while hidden.
   QTimer::singleShot(0, this, [this] {
+    // Scrolling or wrapping can trigger another layout pass. Let that pass
+    // schedule a fresh update instead of losing its range notification.
+    m_viewportUpdatePending = false;
     if (m_followTail)
       scrollToBottom();
     else
       wrapViewportRows();
-    m_viewportUpdatePending = false;
   });
 }
 
 void LogWidget::scrollToBottom() const
 {
+  const QScopedValueRollback<bool> adjusting(m_adjustingContents, true);
   m_followTail = true;
   auto *bar = m_table->verticalScrollBar();
   bar->setValue(bar->maximum());

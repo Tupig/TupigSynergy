@@ -186,7 +186,7 @@ void FeatureHandler::addBuildDate(QDialog *parent) const
   if (!date.isValid()) {
     return;
   }
-  version->setText(QStringLiteral("%1, built %2").arg(version->text(), date.toString(Qt::ISODate)));
+  version->setText(QObject::tr("%1, built %2").arg(version->text(), date.toString(Qt::ISODate)));
 }
 
 void FeatureHandler::addLicenseLinks(QDialog *parent) const

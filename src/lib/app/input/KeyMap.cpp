@@ -115,8 +115,7 @@ void KeyMap::addKeyAliasEntry(
 
 bool KeyMap::addKeyCombinationEntry(KeyID id, int32_t group, const KeyID *keys, uint32_t numKeys)
 {
-  // disallow kKeyNone
-  if (id == kKeyNone) {
+  if (id == kKeyNone || numKeys == 0) {
     return false;
   }
 
@@ -296,16 +295,20 @@ void KeyMap::setLanguageData(std::vector<std::string> layouts)
 
 int32_t KeyMap::getLanguageGroupID(int32_t group, const std::string &lang) const
 {
-  auto id = group;
-
-  if (auto it = std::find(m_keyboardLayouts.begin(), m_keyboardLayouts.end(), lang); it != m_keyboardLayouts.end()) {
-    id = static_cast<int>(std::distance(m_keyboardLayouts.begin(), it));
-    LOG_VERBOSE("language %s has group id %d", lang.c_str(), id);
-  } else {
-    LOG_VERBOSE("could not found requested language");
+  if (lang.empty()) {
+    return group;
   }
 
-  return id;
+  if (auto it = std::find(m_keyboardLayouts.begin(), m_keyboardLayouts.end(), lang); it != m_keyboardLayouts.end()) {
+    const auto id = std::distance(m_keyboardLayouts.begin(), it);
+    if (id < getNumGroups()) {
+      LOG_VERBOSE("language %s has group id %d", lang.c_str(), static_cast<int>(id));
+      return static_cast<int32_t>(id);
+    }
+  }
+
+  LOG_VERBOSE("could not find an active group for the requested language");
+  return group;
 }
 
 int32_t KeyMap::getNumGroups() const

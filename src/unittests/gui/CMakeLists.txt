@@ -170,6 +170,13 @@ create_test(
 )
 
 create_test(
+  NAME FileTailTests
+  DEPENDS gui
+  SOURCE FileTailTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+
+create_test(
   NAME KeySequenceTests
   DEPENDS gui
   SOURCE KeySequenceTests.cpp
@@ -236,8 +243,10 @@ if(UNIX AND NOT APPLE)
 endif()
 # Six language/width groups exercise every tab, with time for layout to settle.
 # The individual geometry and interaction deadlines stay in the test cases.
-if(WIN32 OR APPLE)
-  # Native release runners have exceeded 90 seconds on Windows and 75 on macOS.
+if(WIN32)
+  # On GitHub's Windows runner the final layout row was still running at 120s.
+  set_tests_properties(MainWindowFlowTests PROPERTIES TIMEOUT 150)
+elseif(APPLE)
   set_tests_properties(MainWindowFlowTests PROPERTIES TIMEOUT 120)
 else()
   set_tests_properties(MainWindowFlowTests PROPERTIES TIMEOUT 60)
@@ -303,7 +312,7 @@ if(BUILD_GUI)
   add_test(NAME R4VisualContractTests COMMAND $<TARGET_FILE:R4VisualProbe>)
   set_tests_properties(R4VisualContractTests PROPERTIES ENVIRONMENT "SYNERGY_R4_AUTOMATED=1" TIMEOUT 240
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui")
-  set_property(GLOBAL APPEND PROPERTY ${CMAKE_PROJECT_NAME}_tests R4VisualContractTests)
+  set_property(GLOBAL APPEND PROPERTY ${CMAKE_PROJECT_NAME}_tests R4VisualProbe)
 endif()
 
 # Bound hangs with per-target receipts rather than an unbounded native CI step.

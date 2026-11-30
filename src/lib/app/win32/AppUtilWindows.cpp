@@ -9,6 +9,7 @@
 #include "win32/AppUtilWindows.h"
 
 #include "App.h"
+#include "MSWindowsKeyState.h"
 #include "MSWindowsScreen.h"
 #include "Screen.h"
 #include "SynergyException.h"
@@ -26,7 +27,7 @@
 #include <Windows.h>
 #include <conio.h>
 
-AppUtilWindows::AppUtilWindows(IEventQueue *events) : m_events(events), m_exitMode(kExitModeNormal)
+AppUtilWindows::AppUtilWindows(IEventQueue *events) : m_exitMode(kExitModeNormal), m_events(events)
 {
   if (SetConsoleCtrlHandler((PHANDLER_ROUTINE)consoleHandler, TRUE) == FALSE) {
     throw std::runtime_error(windowsErrorToString(GetLastError()));
@@ -133,46 +134,34 @@ void AppUtilWindows::startNode()
 
 std::vector<std::string> AppUtilWindows::getKeyboardLayoutList()
 {
-  std::vector<std::string> layoutLangCodes;
-  {
-    auto uLayouts = GetKeyboardLayoutList(0, nullptr);
-    auto lpList = (HKL *)LocalAlloc(LPTR, (uLayouts * sizeof(HKL)));
-    uLayouts = GetKeyboardLayoutList(uLayouts, lpList);
-
-    for (int i = 0; i < uLayouts; ++i) {
-      std::string code("", 2);
-      GetLocaleInfoA(
-          MAKELCID(((ULONG_PTR)lpList[i] & 0xffffffff), SORT_DEFAULT), LOCALE_SISO639LANGNAME, &code[0],
-          static_cast<int>(code.size())
-      );
-      layoutLangCodes.push_back(code);
-    }
-
-    if (lpList) {
-      LocalFree(lpList);
-    }
+  const int capacity = GetKeyboardLayoutList(0, nullptr);
+  if (capacity == 0) {
+    return {};
   }
+
+  std::vector<HKL> layouts(static_cast<size_t>(capacity));
+  const int count = GetKeyboardLayoutList(capacity, layouts.data());
+  std::vector<std::string> layoutLangCodes;
+  layoutLangCodes.reserve(static_cast<size_t>(count));
+  for (int i = 0; i < count; ++i) {
+    // Keep one entry per layout so its position still matches the keyboard group.
+    layoutLangCodes.push_back(MSWindowsKeyState::languageForLayout(layouts[static_cast<size_t>(i)]));
+  }
+
   return layoutLangCodes;
 }
 
 std::string AppUtilWindows::getCurrentLanguageCode()
 {
-  std::string code("", 2);
-
-  auto hklLayout = getCurrentKeyboardLayout();
-  if (hklLayout) {
-    auto localLayoutID = MAKELCID(LOWORD(hklLayout), SORT_DEFAULT);
-    GetLocaleInfoA(localLayoutID, LOCALE_SISO639LANGNAME, &code[0], static_cast<int>(code.size()));
-  }
-
-  return code;
+  return MSWindowsKeyState::languageForLayout(getCurrentKeyboardLayout());
 }
 
 HKL AppUtilWindows::getCurrentKeyboardLayout() const
 {
   HKL layout = nullptr;
 
-  GUITHREADINFO gti = {sizeof(GUITHREADINFO)};
+  GUITHREADINFO gti{};
+  gti.cbSize = sizeof(gti);
   if (GetGUIThreadInfo(0, &gti) && gti.hwndActive) {
     layout = GetKeyboardLayout(GetWindowThreadProcessId(gti.hwndActive, nullptr));
   } else {

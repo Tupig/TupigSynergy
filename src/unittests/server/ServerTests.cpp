@@ -7,6 +7,7 @@
 
 #include "ServerTests.h"
 
+#include "OptionTypes.h"
 #include "ServerTestFixture.h"
 #include "base/EventQueue.h"
 #include "ipc/CoreIpcServer.h"
@@ -17,12 +18,21 @@
 #include "server/ClientProxy.h"
 #include "server/Server.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QElapsedTimer>
+#include <QEventLoop>
+#include <QHostAddress>
+#include <QScopeGuard>
 #include <QSslCertificate>
+#include <QTcpSocket>
 #include <QTimer>
 
+#include <algorithm>
 #include <functional>
+#include <limits>
+#include <memory>
+#include <vector>
 
 namespace {
 
@@ -69,6 +79,26 @@ bool pumpUntil(EventQueue &events, const QString &connectionFailure, const std::
   return connectionFailure.isEmpty() && done();
 }
 
+// protocol_test::EventQueue deliberately records protocol events for unit tests
+// and its loop() does not run Qt's dispatcher. This private pump keeps the real
+// loopback sockets below isolated while delivering both queues deterministically.
+bool pumpLoopbackUntil(protocol_test::EventQueue &events, const std::function<bool()> &done)
+{
+  QElapsedTimer elapsed;
+  elapsed.start();
+  while (elapsed.elapsed() < 10000) {
+    events.drain();
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    events.drain();
+    if (done()) {
+      return true;
+    }
+    QTest::qWait(1);
+  }
+  events.drain();
+  return done();
+}
+
 bool trustCertificate(const QString &certificatePath, const std::string &databasePath)
 {
   const auto certificates = QSslCertificate::fromPath(certificatePath);
@@ -81,6 +111,42 @@ bool trustCertificate(const QString &certificatePath, const std::string &databas
 }
 
 } // namespace
+
+void ServerTests::clipboardSharingPolicy_data()
+{
+  QTest::addColumn<bool>("enabled");
+  QTest::addColumn<int>("limitKb");
+  QTest::addColumn<bool>("shares");
+  QTest::newRow("enabled") << true << 1 << true;
+  QTest::newRow("disabled") << false << 1 << false;
+  QTest::newRow("zero-limit") << true << 0 << false;
+}
+
+void ServerTests::clipboardSharingPolicy()
+{
+  QFETCH(bool, enabled);
+  QFETCH(int, limitKb);
+  QFETCH(bool, shares);
+  protocol_test::ServerFixture fixture(true, Direction::Right, true);
+  QVERIFY(fixture.config.addOption("", kOptionClipboardSharing, enabled));
+  QVERIFY(fixture.config.addOption("", kOptionClipboardSharingSize, limitKb));
+  QVERIFY(fixture.server->setConfig(fixture.config));
+
+  fixture.switchTo("secondary");
+  fixture.events.drain();
+  QVERIFY(fixture.secondaryStream->written.find("CINN") != std::string::npos);
+  QCOMPARE(fixture.platform->clipboardReads, shares ? static_cast<int>(kClipboardEnd) : 0);
+
+  fixture.secondaryStream->written.clear();
+  fixture.platform->clipboardText = "clipboard-policy-test";
+  IScreen::ClipboardInfo info{0, 0};
+  fixture.events.dispatchEvent(
+      Event(EventTypes::ClipboardChanged, fixture.primary.getEventTarget(), &info, Event::EventFlags::DontFreeData)
+  );
+  fixture.events.drain();
+  QCOMPARE(fixture.secondaryStream->written.find(fixture.platform->clipboardText) != std::string::npos, shares);
+  QCOMPARE(fixture.platform->clipboardReads, shares ? static_cast<int>(kClipboardEnd) + 1 : 0);
+}
 
 void ServerTests::SwitchToScreenInfo_alloc_screen()
 {
@@ -99,6 +165,7 @@ void ServerTests::KeyboardBroadcastInfo_alloc_stateAndSceens()
 
 void ServerTests::initTestCase()
 {
+  qunsetenv("SYNERGY_MOUSE_ADJUSTMENT");
   m_log.setFilter(LogLevel::Level::Error);
 #ifdef Q_OS_WIN
   m_arch.init();
@@ -153,6 +220,85 @@ void ServerTests::crossingMissingNeighborDoesNotSwitch()
   QVERIFY(fixture.screen.isOnScreen());
 }
 
+void ServerTests::delayedEdgeSwitchHonorsModifiersAndTimer_data()
+{
+  QTest::addColumn<bool>("heldAtEdge");
+  QTest::addColumn<bool>("heldAtTimeout");
+  QTest::addColumn<bool>("currentTimer");
+  QTest::newRow("missing-at-edge") << false << false << true;
+  QTest::newRow("released-before-timeout") << true << false << true;
+  QTest::newRow("unrelated-timer") << true << true << false;
+  QTest::newRow("held-through-timeout") << true << true << true;
+}
+
+void ServerTests::delayedEdgeSwitchHonorsModifiersAndTimer()
+{
+  QFETCH(bool, heldAtEdge);
+  QFETCH(bool, heldAtTimeout);
+  QFETCH(bool, currentTimer);
+  protocol_test::ServerFixture fixture;
+  QVERIFY(fixture.config.addOption("", kOptionScreenSwitchDelay, 300));
+  QVERIFY(fixture.config.addOption("", kOptionScreenSwitchNeedsShift, 1));
+  QVERIFY(fixture.server->setConfig(fixture.config));
+  fixture.secondaryStream->written.clear();
+  fixture.platform->modifiers = heldAtEdge ? KeyModifierShift : 0;
+  fixture.movePrimary(799, 300);
+  auto *timer = fixture.events.timerForTarget(fixture.server.get());
+  QCOMPARE(timer != nullptr, heldAtEdge);
+  QVERIFY(fixture.screen.isOnScreen());
+  if (!heldAtEdge)
+    return;
+
+  fixture.platform->modifiers = heldAtTimeout ? KeyModifierShift : 0;
+  EventQueueTimer otherTimer;
+  IEventQueue::TimerEvent timeout{currentTimer ? timer : &otherTimer, 1};
+  QVERIFY(fixture.events.dispatchEvent(
+      Event(EventTypes::Timer, fixture.server.get(), &timeout, Event::EventFlags::DontFreeData)
+  ));
+  const bool switched = heldAtTimeout && currentTimer;
+  QCOMPARE(fixture.screen.isOnScreen(), !switched);
+  QCOMPARE(fixture.secondaryStream->written.starts_with("CINN"), switched);
+  QCOMPARE(fixture.events.timerForTarget(fixture.server.get()) != nullptr, !currentTimer);
+}
+
+void ServerTests::crossingOfflineCycleDoesNotSwitch()
+{
+  protocol_test::ServerFixture fixture;
+  auto &config = fixture.config;
+  QVERIFY(config.addScreen("offline-a"));
+  QVERIFY(config.addScreen("offline-b"));
+  QVERIFY(config.disconnect("primary", Direction::Right));
+  QVERIFY(config.connect("primary", Direction::Right, 0.0f, 1.0f, "offline-a", 0.0f, 1.0f));
+  QVERIFY(config.connect("offline-a", Direction::Right, 0.0f, 1.0f, "offline-b", 0.0f, 1.0f));
+  QVERIFY(config.connect("offline-b", Direction::Right, 0.0f, 1.0f, "offline-a", 0.0f, 1.0f));
+  QVERIFY(fixture.server->setConfig(config));
+  fixture.secondaryStream->written.clear();
+
+  fixture.movePrimary(799, 300);
+  QVERIFY(fixture.screen.isOnScreen());
+  QCOMPARE(fixture.platform->leaves, 0);
+  QVERIFY(fixture.secondaryStream->written.empty());
+}
+
+void ServerTests::crossingOfflineCycleCanExitAtDifferentPosition()
+{
+  protocol_test::ServerFixture fixture;
+  auto &config = fixture.config;
+  QVERIFY(config.addScreen("offline-a"));
+  QVERIFY(config.addScreen("offline-b"));
+  QVERIFY(config.disconnect("primary", Direction::Right));
+  QVERIFY(config.connect("primary", Direction::Right, 0.0f, 1.0f, "offline-a", 0.0f, 1.0f));
+  QVERIFY(config.connect("offline-a", Direction::Right, 0.0f, 0.5f, "offline-b", 0.0f, 1.0f));
+  QVERIFY(config.connect("offline-a", Direction::Right, 0.5f, 1.0f, "secondary", 0.0f, 1.0f));
+  QVERIFY(config.connect("offline-b", Direction::Right, 0.0f, 1.0f, "offline-a", 0.5f, 1.0f));
+  QVERIFY(fixture.server->setConfig(config));
+  fixture.secondaryStream->written.clear();
+
+  fixture.movePrimary(799, 100);
+  QVERIFY(!fixture.screen.isOnScreen());
+  QVERIFY(fixture.secondaryStream->written.starts_with("CINN" + protocol_test::integers16({0, 201})));
+}
+
 void ServerTests::deniedLeaveDoesNotEnterSecondary()
 {
   protocol_test::ServerFixture fixture;
@@ -191,6 +337,242 @@ void ServerTests::unknownTargetDoesNotSwitch()
   fixture.switchTo("missing");
   QCOMPARE(fixture.platform->leaves, 0);
   QVERIFY(fixture.secondaryStream->written.empty());
+}
+
+void ServerTests::switchesDirectionAndTogglesActiveScreen()
+{
+  protocol_test::ServerFixture fixture;
+  auto *filter = fixture.config.getInputFilter();
+  const auto switchInDirection = [&](Direction direction) {
+    Server::SwitchInDirectionInfo info(direction);
+    return fixture.events.dispatchEvent(
+        Event(EventTypes::ServerSwitchInDirection, filter, &info, Event::EventFlags::DontFreeData)
+    );
+  };
+  QVERIFY(switchInDirection(Direction::Left));
+  QVERIFY(fixture.screen.isOnScreen());
+  QVERIFY(fixture.secondaryStream->written.empty());
+  QVERIFY(switchInDirection(Direction::Right));
+  QVERIFY(!fixture.screen.isOnScreen());
+  QVERIFY(fixture.secondaryStream->written.starts_with("CINN"));
+
+  fixture.secondaryStream->written.clear();
+  QVERIFY(fixture.events.dispatchEvent(Event(EventTypes::ServerToggleScreen, filter)));
+  QVERIFY(fixture.screen.isOnScreen());
+  QVERIFY(fixture.secondaryStream->written.starts_with("COUT"));
+  fixture.secondaryStream->written.clear();
+  QVERIFY(fixture.events.dispatchEvent(Event(EventTypes::ServerToggleScreen, filter)));
+  QVERIFY(!fixture.screen.isOnScreen());
+  QVERIFY(fixture.secondaryStream->written.starts_with("CINN"));
+}
+
+void ServerTests::toggleWithNoSecondaryKeepsPrimary()
+{
+  protocol_test::ServerFixture fixture(false);
+  QVERIFY(fixture.events.dispatchEvent(Event(EventTypes::ServerToggleScreen, fixture.config.getInputFilter())));
+  QVERIFY(fixture.screen.isOnScreen());
+}
+
+void ServerTests::cursorLockPreventsCrossingUntilUnlocked()
+{
+  protocol_test::ServerFixture fixture;
+  using Lock = Server::LockCursorToScreenInfo;
+  const auto setLock = [&](Lock::State state) {
+    Lock info(state);
+    return fixture.events.dispatchEvent(Event(
+        EventTypes::ServerLockCursorToScreen, fixture.config.getInputFilter(), &info, Event::EventFlags::DontFreeData
+    ));
+  };
+  QVERIFY(setLock(Lock::kOn));
+  fixture.movePrimary(799, 300);
+  QVERIFY(fixture.screen.isOnScreen());
+  QVERIFY(fixture.secondaryStream->written.empty());
+
+  QVERIFY(setLock(Lock::kToggle));
+  fixture.movePrimary(400, 300);
+  QVERIFY(setLock(Lock::kOff));
+  fixture.movePrimary(799, 300);
+  QVERIFY(!fixture.screen.isOnScreen());
+  QVERIFY(fixture.secondaryStream->written.starts_with("CINN"));
+}
+
+void ServerTests::routesRepeatButtonsAndWheelToActiveScreen()
+{
+  protocol_test::ServerFixture fixture;
+  auto *filter = fixture.config.getInputFilter();
+  constexpr auto key = kKeyF4;
+  constexpr auto mask = KeyModifierShift;
+  IKeyState::KeyInfo repeat{key, mask, 14, 3, {}};
+  IPrimaryScreen::ButtonInfo button{2, 0};
+  IPrimaryScreen::WheelInfo wheel{120, -240};
+  const auto relay = [&] {
+    QVERIFY(fixture.events.dispatchEvent(
+        Event(EventTypes::KeyStateKeyRepeat, filter, &repeat, Event::EventFlags::DontFreeData)
+    ));
+    QVERIFY(fixture.events.dispatchEvent(
+        Event(EventTypes::PrimaryScreenButtonDown, filter, &button, Event::EventFlags::DontFreeData)
+    ));
+    QVERIFY(fixture.events.dispatchEvent(
+        Event(EventTypes::PrimaryScreenButtonUp, filter, &button, Event::EventFlags::DontFreeData)
+    ));
+    QVERIFY(fixture.events.dispatchEvent(
+        Event(EventTypes::PrimaryScreenWheel, fixture.primary.getEventTarget(), &wheel, Event::EventFlags::DontFreeData)
+    ));
+  };
+  relay();
+  QVERIFY(fixture.secondaryStream->written.empty());
+
+  fixture.switchTo("secondary");
+  QVERIFY(!fixture.screen.isOnScreen());
+  fixture.secondaryStream->written.clear();
+  fixture.movePrimary(799, 300);
+  QVERIFY(fixture.secondaryStream->written.empty());
+  relay();
+  const auto expected = "DKRP" + protocol_test::integers16({key, mask, 3}) + "DMDN\x02" + "DMUP\x02" + "DMWM" +
+                        protocol_test::integers16({-240});
+  QCOMPARE(fixture.secondaryStream->written, expected);
+}
+
+void ServerTests::secondaryMotionClampsAndReturnsToPrimary()
+{
+  protocol_test::ServerFixture fixture;
+  QVERIFY(fixture.moveSecondary(1, 1));
+  QVERIFY(fixture.secondaryStream->written.empty());
+  fixture.switchTo("secondary");
+  QVERIFY(!fixture.screen.isOnScreen());
+  fixture.secondaryStream->written.clear();
+
+  // The secondary has a left-hand neighbor. Its other three edges clamp.
+  QVERIFY(fixture.moveSecondary(20, 0));
+  QVERIFY(fixture.moveSecondary(std::numeric_limits<int>::max(), 0));
+  QVERIFY(fixture.moveSecondary(0, 700));
+  QVERIFY(fixture.moveSecondary(0, -700));
+  QVERIFY(fixture.secondaryStream->written.ends_with("DMMV" + protocol_test::integers16({799, 0})));
+  QVERIFY(fixture.secondaryStream->written.find("DMMV" + protocol_test::integers16({799, 599})) != std::string::npos);
+
+  fixture.secondaryStream->written.clear();
+  QVERIFY(fixture.moveSecondary(0, -1));
+  QVERIFY(fixture.secondaryStream->written.empty());
+  QVERIFY(fixture.moveSecondary(-900, 300));
+  QVERIFY(fixture.screen.isOnScreen());
+  QVERIFY(fixture.secondaryStream->written.starts_with("COUT"));
+}
+
+void ServerTests::lockedSecondaryMotionUsesRelativePackets()
+{
+  protocol_test::ServerFixture fixture(true, Direction::Right, true);
+  QVERIFY(fixture.config.addOption("", kOptionRelativeMouseMoves, 1));
+  QVERIFY(fixture.server->setConfig(fixture.config));
+  fixture.switchTo("secondary");
+  QVERIFY(!fixture.screen.isOnScreen());
+  Server::LockCursorToScreenInfo lock(Server::LockCursorToScreenInfo::kOn);
+  QVERIFY(fixture.events.dispatchEvent(Event(
+      EventTypes::ServerLockCursorToScreen, fixture.config.getInputFilter(), &lock, Event::EventFlags::DontFreeData
+  )));
+  fixture.secondaryStream->written.clear();
+
+  QVERIFY(fixture.moveSecondary(-12, 19));
+  QCOMPARE(fixture.secondaryStream->written, "DMRM" + protocol_test::integers16({-12, 19}));
+  QVERIFY(!fixture.screen.isOnScreen());
+
+  lock.m_state = Server::LockCursorToScreenInfo::kOff;
+  QVERIFY(fixture.events.dispatchEvent(Event(
+      EventTypes::ServerLockCursorToScreen, fixture.config.getInputFilter(), &lock, Event::EventFlags::DontFreeData
+  )));
+  fixture.secondaryStream->written.clear();
+  QVERIFY(fixture.moveSecondary(20, 20));
+  QVERIFY(fixture.secondaryStream->written.starts_with("DMMV"));
+}
+
+void ServerTests::secondaryMotionScaling_data()
+{
+  QTest::addColumn<QByteArray>("setting");
+  QTest::addColumn<int>("dx");
+  QTest::addColumn<int>("dy");
+  QTest::addColumn<int>("expectedX");
+  QTest::addColumn<int>("expectedY");
+  QTest::newRow("fraction") << QByteArray(" 1.5 ") << -3 << 3 << -5 << 5;
+  QTest::newRow("zero") << QByteArray("0") << -3 << 3 << 0 << 0;
+  QTest::newRow("inversion") << QByteArray("-2") << -3 << 3 << 6 << -6;
+  QTest::newRow("trailing-junk") << QByteArray("2x") << 7 << -11 << 7 << -11;
+  QTest::newRow("not-a-number") << QByteArray("NaN") << 7 << -11 << 7 << -11;
+  QTest::newRow("infinity") << QByteArray("inf") << 7 << -11 << 7 << -11;
+  QTest::newRow("out-of-range-setting") << QByteArray("1e309") << 7 << -11 << 7 << -11;
+  QTest::newRow("large-finite-setting") << QByteArray("1e300") << 7 << -11 << 32767 << -32768;
+  QTest::newRow("large-event") << QByteArray() << std::numeric_limits<int>::min() << std::numeric_limits<int>::max()
+                               << -32768 << 32767;
+}
+
+void ServerTests::secondaryMotionScaling()
+{
+  QFETCH(QByteArray, setting);
+  QFETCH(int, dx);
+  QFETCH(int, dy);
+  QFETCH(int, expectedX);
+  QFETCH(int, expectedY);
+  if (!setting.isNull())
+    QVERIFY(qputenv("SYNERGY_MOUSE_ADJUSTMENT", setting));
+  const auto restore = qScopeGuard([] { qunsetenv("SYNERGY_MOUSE_ADJUSTMENT"); });
+  protocol_test::ServerFixture fixture(true, Direction::Right, true);
+  QVERIFY(fixture.config.addOption("", kOptionRelativeMouseMoves, 1));
+  QVERIFY(fixture.server->setConfig(fixture.config));
+  fixture.switchTo("secondary");
+  Server::LockCursorToScreenInfo lock(Server::LockCursorToScreenInfo::kOn);
+  QVERIFY(fixture.events.dispatchEvent(Event(
+      EventTypes::ServerLockCursorToScreen, fixture.config.getInputFilter(), &lock, Event::EventFlags::DontFreeData
+  )));
+  fixture.secondaryStream->written.clear();
+  QVERIFY(fixture.moveSecondary(dx, dy));
+  QCOMPARE(fixture.secondaryStream->written, "DMRM" + protocol_test::integers16({expectedX, expectedY}));
+}
+
+void ServerTests::routesKeyEventsWithBroadcast_data()
+{
+  QTest::addColumn<bool>("broadcast");
+  QTest::addColumn<bool>("secondaryActive");
+  QTest::addColumn<QString>("broadcastTargets");
+  QTest::addColumn<QString>("keyTargets");
+  QTest::addColumn<bool>("receivesKey");
+  QTest::newRow("disabled-on-primary") << false << false << QString() << QString() << false;
+  QTest::newRow("disabled-on-secondary") << false << true << QString() << QString() << true;
+  QTest::newRow("broadcast-all") << true << false << QString() << QString() << true;
+  QTest::newRow("broadcast-selected") << true << false << QStringLiteral(":secondary:") << QString() << true;
+  QTest::newRow("broadcast-excluded") << true << true << QStringLiteral(":primary:") << QString() << false;
+  QTest::newRow("explicit-destination") << true << false << QStringLiteral(":primary:") << QStringLiteral(":secondary:")
+                                        << true;
+  QTest::newRow("explicit-exclusion") << true << true << QStringLiteral(":secondary:") << QStringLiteral(":primary:")
+                                      << false;
+}
+
+void ServerTests::routesKeyEventsWithBroadcast()
+{
+  QFETCH(bool, broadcast);
+  QFETCH(bool, secondaryActive);
+  QFETCH(QString, broadcastTargets);
+  QFETCH(QString, keyTargets);
+  QFETCH(bool, receivesKey);
+  protocol_test::ServerFixture fixture;
+  if (secondaryActive)
+    fixture.switchTo("secondary");
+  fixture.secondaryStream->written.clear();
+  auto *inputFilter = fixture.config.getInputFilter();
+  using Broadcast = Server::KeyboardBroadcastInfo;
+  Broadcast mode(broadcast ? Broadcast::kOn : Broadcast::kOff, broadcastTargets.toStdString());
+  QVERIFY(fixture.events.dispatchEvent(
+      Event(EventTypes::ServerKeyboardBroadcast, inputFilter, &mode, Event::EventFlags::DontFreeData)
+  ));
+
+  constexpr auto key = kKeyF4;
+  constexpr auto mask = KeyModifierShift;
+  IKeyState::KeyInfo input{key, mask, 14, 1, keyTargets.toStdString()};
+  QVERIFY(fixture.events.dispatchEvent(
+      Event(EventTypes::KeyStateKeyDown, inputFilter, &input, Event::EventFlags::DontFreeData)
+  ));
+  QVERIFY(fixture.events.dispatchEvent(
+      Event(EventTypes::KeyStateKeyUp, inputFilter, &input, Event::EventFlags::DontFreeData)
+  ));
+  const auto payload = protocol_test::integers16({key, mask});
+  QCOMPARE(fixture.secondaryStream->written, receivesKey ? "DKDN" + payload + "DKUP" + payload : std::string());
 }
 
 void ServerTests::configurationWithoutPrimaryIsRejected()
@@ -288,7 +670,10 @@ void ServerTests::loopbackClientSwitchesAndReconnects()
   events.addHandler(EventTypes::ClientConnectionFailed, client.getEventTarget(), recordFailure);
   events.addHandler(EventTypes::ClientConnectionRefused, client.getEventTarget(), recordFailure);
 
-  for (int cycle = 1; cycle <= 2; ++cycle) {
+  // This test previously exercised two reconnect cycles. Keep every existing
+  // protocol assertion, but run a meaningful bounded lifecycle soak per row.
+  constexpr int kReconnectCycles = 64;
+  for (int cycle = 1; cycle <= kReconnectCycles; ++cycle) {
     client.connect();
     const bool handshakeCompleted =
         pumpUntil(events, connectionFailure, [&] { return connected == cycle && server.getNumClients() == 2; });
@@ -296,6 +681,7 @@ void ServerTests::loopbackClientSwitchesAndReconnects()
         handshakeCompleted,
         connectionFailure.isEmpty() ? "Timed out waiting for the client handshake" : qPrintable(connectionFailure)
     );
+    QCOMPARE(listener.connectionCount(), 1u);
     QCOMPARE(secondaryPlatform->enables, cycle);
 
     IPrimaryScreen::MotionInfo edge{799, 300};
@@ -330,8 +716,142 @@ void ServerTests::loopbackClientSwitchesAndReconnects()
         connectionFailure.isEmpty() ? "Timed out waiting for both peers to disconnect" : qPrintable(connectionFailure)
     );
     QVERIFY(!client.isConnected());
+    QCOMPARE(listener.connectionCount(), 0u);
     QCOMPARE(secondaryPlatform->disables, cycle);
   }
+}
+
+void ServerTests::loopbackClientListenerCapsPendingConnections()
+{
+  constexpr std::size_t kConnectionCapacity = 32;
+  protocol_test::PrivateSettings settings;
+  protocol_test::EventQueue events;
+  auto *primaryPlatform = new protocol_test::PlatformScreen(&events, true);
+  auto *secondaryPlatform = new protocol_test::PlatformScreen(&events, false);
+  synergy::Screen primaryScreen(primaryPlatform, &events);
+  synergy::Screen secondaryScreen(secondaryPlatform, &events);
+  PrimaryClient primary("primary", &primaryScreen);
+  synergy::server::Config config(&events);
+  QVERIFY(config.addScreen("primary"));
+  QVERIFY(config.addScreen("secondary"));
+  QVERIFY(config.addOption("", kOptionClipboardSharing, 0));
+
+  NetworkAddress listenAddress("127.0.0.1", 0);
+  listenAddress.resolve();
+  auto serverFactory = std::make_unique<LoopbackQtSocketFactory>(&events, TlsConfig{});
+  auto *boundFactory = serverFactory.get();
+  ClientListener listener(listenAddress, std::move(serverFactory), &events, SecurityLevel::PlainText);
+  const auto port = boundFactory->serverPort();
+  QVERIFY(port != 0);
+  Server server(config, &primary, &primaryScreen, &events, NetworkProtocol::Synergy, FileTransferSettings{});
+  listener.setServer(&server);
+  server.setListener(&listener);
+  events.addHandler(EventTypes::ClientListenerAccepted, &listener, [&](const auto &) {
+    if (auto *proxy = listener.getNextClient()) {
+      server.adoptClient(proxy);
+    }
+  });
+
+  std::size_t observedPeak = 0;
+  const auto observeCapacity = [&] { observedPeak = std::max(observedPeak, listener.connectionCount()); };
+  std::vector<std::unique_ptr<QTcpSocket>> pendingSockets;
+  pendingSockets.reserve(kConnectionCapacity);
+  for (std::size_t i = 0; i < kConnectionCapacity; ++i) {
+    auto socket = std::make_unique<QTcpSocket>();
+    QObject::connect(socket.get(), &QTcpSocket::connected, observeCapacity);
+    socket->connectToHost(QHostAddress::LocalHost, port);
+    pendingSockets.push_back(std::move(socket));
+  }
+  QVERIFY2(
+      pumpLoopbackUntil(
+          events,
+          [&] {
+            observeCapacity();
+            return listener.connectionCount() == kConnectionCapacity;
+          }
+      ),
+      "Timed out filling the listener's pending connection capacity"
+  );
+  QCOMPARE(listener.connectionCount(), kConnectionCapacity);
+
+  QTcpSocket rejectedSocket;
+  bool rejectedSocketConnected = false;
+  bool rejectedSocketClosed = false;
+  QObject::connect(&rejectedSocket, &QTcpSocket::connected, [&] {
+    rejectedSocketConnected = true;
+    observeCapacity();
+  });
+  QObject::connect(&rejectedSocket, &QTcpSocket::disconnected, [&] {
+    rejectedSocketClosed = true;
+    observeCapacity();
+  });
+  rejectedSocket.connectToHost(QHostAddress::LocalHost, port);
+  QVERIFY2(
+      pumpLoopbackUntil(
+          events,
+          [&] {
+            observeCapacity();
+            return rejectedSocketConnected && rejectedSocketClosed;
+          }
+      ),
+      "The over-capacity loopback connection was not promptly closed"
+  );
+  QCOMPARE(listener.connectionCount(), kConnectionCapacity);
+  QVERIFY(observedPeak <= kConnectionCapacity);
+
+  pendingSockets.back()->disconnectFromHost();
+  QVERIFY2(
+      pumpLoopbackUntil(
+          events,
+          [&] {
+            observeCapacity();
+            return listener.connectionCount() == kConnectionCapacity - 1;
+          }
+      ),
+      "Closing a pending connection did not release listener capacity"
+  );
+
+  int clientConnected = 0;
+  ClientConfig clientConfig;
+  clientConfig.useSecureNetwork = false;
+  Client client(
+      &events, "secondary", NetworkAddress("127.0.0.1", port), std::make_unique<QtSocketFactory>(&events, TlsConfig{}),
+      &secondaryScreen, clientConfig
+  );
+  events.addHandler(EventTypes::ClientConnected, client.getEventTarget(), [&](const auto &) {
+    ++clientConnected;
+    observeCapacity();
+  });
+  client.connect();
+  QVERIFY2(
+      pumpLoopbackUntil(
+          events,
+          [&] {
+            observeCapacity();
+            return clientConnected == 1 && client.isConnected() && server.getNumClients() == 2;
+          }
+      ),
+      "A recognized client did not complete the sharing handshake in the freed slot"
+  );
+  QCOMPARE(listener.connectionCount(), kConnectionCapacity);
+  QVERIFY(observedPeak <= kConnectionCapacity);
+
+  client.disconnect(nullptr);
+  for (const auto &socket : pendingSockets) {
+    socket->disconnectFromHost();
+  }
+  QVERIFY2(
+      pumpLoopbackUntil(
+          events,
+          [&] {
+            observeCapacity();
+            return !client.isConnected() && server.getNumClients() == 1 && listener.connectionCount() == 0;
+          }
+      ),
+      "Loopback capacity sockets were not all released during cleanup"
+  );
+  QCOMPARE(listener.connectionCount(), 0u);
+  QVERIFY(observedPeak <= kConnectionCapacity);
 }
 
 QTEST_MAIN(ServerTests)

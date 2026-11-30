@@ -39,6 +39,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCryptographicHash>
+#include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QElapsedTimer>
@@ -369,8 +370,15 @@ void verifyDialogFooter(MainWindow &window, QDialog *editor, const QString &deta
 class MainWindowFlowTests : public QObject
 {
   Q_OBJECT
+public:
+  Q_INVOKABLE void recordOpenedReleaseUrl(const QUrl &url)
+  {
+    m_openedReleaseUrl = url;
+  }
+
 private:
   int m_width = 600;
+  QUrl m_openedReleaseUrl;
 private Q_SLOTS:
   void initTestCase_data()
   {
@@ -2418,6 +2426,34 @@ private Q_SLOTS:
     QCOMPARE(window.checks, 2);
     window.close();
   }
+  void rateLimitOffersOfficialReleases()
+  {
+    ControlledHttp server;
+    QVERIFY(server.isListening());
+    IsolatedWindow window(server, m_width);
+    QAction *updates = nullptr;
+    for (auto *action : window.findChildren<QAction *>())
+      if (action->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_U))
+        updates = action;
+    QVERIFY(updates);
+    updates->trigger();
+    QTRY_COMPARE(server.requests, 1);
+    server.write(
+        "HTTP/1.1 403 Forbidden\r\nX-RateLimit-Remaining: 0\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", true
+    );
+    QTRY_VERIFY(message(window, QCoreApplication::translate("MainWindow", "Update Check Failed")));
+    auto *failed = message(window, QCoreApplication::translate("MainWindow", "Update Check Failed"));
+    QVERIFY(!button(*failed, QCoreApplication::translate("MainWindow", "Retry")));
+    auto *releases = button(*failed, QCoreApplication::translate("MainWindow", "Open Official Releases"));
+    QVERIFY(releases && releases->isEnabled());
+    m_openedReleaseUrl.clear();
+    QDesktopServices::setUrlHandler(QStringLiteral("https"), this, "recordOpenedReleaseUrl");
+    QTest::mouseClick(releases, Qt::LeftButton);
+    QDesktopServices::unsetUrlHandler(QStringLiteral("https"));
+    QCOMPARE(m_openedReleaseUrl, QUrl(QStringLiteral("https://github.com/Tupig/TupigSynergy/releases")));
+    QCOMPARE(server.requests, 1);
+  }
+
   void detailPagesRevealAndReturnWithoutClipping()
   {
     ControlledHttp server;

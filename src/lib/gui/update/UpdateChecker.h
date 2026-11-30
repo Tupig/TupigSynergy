@@ -14,6 +14,8 @@ class QNetworkReply;
 
 namespace synergy::gui::update {
 
+QString updateNetworkError(const QNetworkReply &reply);
+
 /**
  * @brief A release asset selected for this platform.
  */
@@ -65,10 +67,11 @@ public:
 Q_SIGNALS:
   void updateAvailable(const UpdateInfo &info);
   void noUpdate(const QString &currentVersion);
-  void failed(const QString &reason);
+  void failed(const QString &reason, bool retryAvailable = true);
 
 private:
-  void handleResponse(QNetworkReply *reply);
+  void abortCurrentReply();
+  void handleResponse(QNetworkReply *reply, const QByteArray &payload);
   static QStringList defaultAssetSuffixes();
   static bool isAllowedReleaseUrl(const QUrl &url);
   static bool isAllowedAssetUrl(const QUrl &url);
@@ -78,6 +81,7 @@ private:
   QUrl m_apiUrl;
   QString m_currentVersion;
   QStringList m_assetSuffixes;
+  QByteArray m_response;
   QNetworkReply *m_reply = nullptr;
 };
 

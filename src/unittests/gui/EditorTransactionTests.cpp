@@ -40,9 +40,12 @@ private Q_SLOTS:
   void clientSaveWrites();
   void screenAliasesReplaceRatherThanAppend();
   void logsFilterCountAndBoundHistory();
+  void logHistoryBudgetKeepsRawCopyAndSearchablePreview();
+  void logHistoryTruncatesAnOverlongRecordAtCharacterBoundary();
   void localizingEngineLogPreservesRawHistory();
   void largeLogHistoryWrapsAfterResizeFontAndFilter();
   void olderLogRowsWrapWhenSearchedAndScrolled();
+  void logFollowsTailWhenLayoutChangesDuringScroll();
   void serverCancelRestoresProtocol();
   void protocolValuesSupportStoredAndDefaultTypes();
   void traySelectorCancelDoesNotWrite();
@@ -169,6 +172,101 @@ void EditorTransactionTests::logsFilterCountAndBoundHistory()
   QVERIFY(table->rowHeight(table->rowCount() - 1) > table->fontMetrics().height() * 2);
 }
 
+void EditorTransactionTests::logHistoryBudgetKeepsRawCopyAndSearchablePreview()
+{
+  constexpr int historyBudget = 4 * 1024 * 1024;
+  constexpr int recordBudget = 512 * 1024;
+  constexpr int previewBudget = 8 * 1024;
+
+  LogWidget log;
+  auto *table = log.findChild<QTableWidget *>();
+  QVERIFY(table != nullptr);
+
+  // Keep the large retained records out of the table on the unfixed baseline:
+  // the test exercises history accounting, not repeated full-row layout.
+  log.setLevelFilter(QStringLiteral("warn"));
+  const auto infoLine = [](int index, int size) {
+    const auto prefix = QStringLiteral("[time] INFO: retained-%1 ").arg(index);
+    const auto payloadSize = qMax<qsizetype>(0, static_cast<qsizetype>(size) - prefix.size());
+    return prefix + QString(payloadSize, QLatin1Char('x'));
+  };
+  for (int index = 0; index < historyBudget / recordBudget; ++index)
+    log.appendLine(infoLine(index, recordBudget + (index == 0 ? 1 : 0)));
+
+  // A 512 KiB per-record cap keeps all eight records within the 4 MiB history
+  // budget before the next record arrives.
+  QCOMPARE(log.levelCounts(), (std::array<int, 3>{8, 0, 0}));
+
+  const auto searchNeedle = QStringLiteral("preview-searchable-needle");
+  const auto hiddenTail = QStringLiteral("preview-hidden-tail");
+  const auto rawCopyLine =
+      QStringLiteral("[time] WARNING: %1%2%3").arg(searchNeedle, QString(12 * 1024, QLatin1Char('p')), hiddenTail);
+  log.appendLine(rawCopyLine);
+
+  // The aggregate budget evicts exactly the oldest retained record. Filtering
+  // still counts the whole retained history, while copying keeps the original
+  // warning record rather than the short presentation preview.
+  QCOMPARE(log.levelCounts(), (std::array<int, 3>{7, 1, 0}));
+  QCOMPARE(table->rowCount(), 1);
+  const auto preview = table->item(0, 2)->text();
+  QVERIFY(preview.startsWith(searchNeedle));
+  QVERIFY(preview.size() <= previewBudget);
+  QVERIFY(!preview.contains(hiddenTail));
+  log.setLevelFilter(QStringLiteral("info"));
+  QVERIFY(!log.allText().contains(QStringLiteral("retained-0 ")));
+  QVERIFY(log.allText().contains(QStringLiteral("retained-1 ")));
+  log.setLevelFilter(QStringLiteral("warn"));
+  QCOMPARE(log.allText(), rawCopyLine);
+  QCOMPARE(table->rowCount(), 1);
+  QCOMPARE(table->item(0, 2)->text(), preview);
+  QVERIFY(log.latestDisplayText().size() <= previewBudget);
+
+  // The needle is beyond the preview, so searching must use retained raw
+  // history and continue to locate the row after the rebuild path.
+  table->setCurrentCell(-1, -1);
+  QCOMPARE(table->currentRow(), -1);
+  log.findNext(hiddenTail);
+  QCOMPARE(table->currentRow(), 0);
+  table->setCurrentCell(-1, -1);
+  QCOMPARE(table->currentRow(), -1);
+  log.findPrevious(hiddenTail);
+  QCOMPARE(table->currentRow(), 0);
+  QEvent languageChange(QEvent::LanguageChange);
+  QCoreApplication::sendEvent(&log, &languageChange);
+  QCoreApplication::processEvents();
+  QCOMPARE(table->rowCount(), 1);
+  QCOMPARE(table->item(0, 2)->text(), preview);
+  QCOMPARE(log.allText(), rawCopyLine);
+  table->setCurrentCell(-1, -1);
+  QCOMPARE(table->currentRow(), -1);
+  log.findNext(hiddenTail);
+  QCOMPARE(table->currentRow(), 0);
+
+  log.clear();
+  QCOMPARE(log.levelCounts(), (std::array<int, 3>{0, 0, 0}));
+  QVERIFY(log.allText().isEmpty());
+}
+
+void EditorTransactionTests::logHistoryTruncatesAnOverlongRecordAtCharacterBoundary()
+{
+  constexpr int recordBudget = 512 * 1024;
+  const auto marker = QCoreApplication::translate("GuiLogMessages", " [log line truncated]");
+  const auto header = QStringLiteral("[time] INFO: ");
+  const auto prefix = header + QString(recordBudget - marker.size() - header.size() - 1, QLatin1Char('x'));
+  const auto overlong = prefix + QString::fromUtf8("😀") + QString(marker.size(), QLatin1Char('y'));
+  const auto latest = QStringLiteral("[time] INFO: last record");
+  LogWidget log;
+  log.setVisibleLines(1);
+  log.setLevelFilter(QStringLiteral("warn"));
+  log.appendLine(overlong);
+  log.appendLine(latest);
+  log.setLevelFilter(QStringLiteral("info"));
+
+  const auto copy = log.allText();
+  QVERIFY(copy.size() <= recordBudget + 1 + latest.size());
+  QVERIFY(copy == prefix + marker + QLatin1Char('\n') + latest);
+}
+
 void EditorTransactionTests::localizingEngineLogPreservesRawHistory()
 {
   class FixtureTranslator final : public QTranslator
@@ -258,19 +356,32 @@ void EditorTransactionTests::localizingEngineLogPreservesRawHistory()
     dynamicLog.appendLine(rawLines.last());
   }
   QCOMPARE(dynamicTable->rowCount(), examples.size());
-  for (int row = 0; row < examples.size(); ++row)
-    QCOMPARE(dynamicTable->item(row, 2)->text(), examples.at(row).first);
+  const auto compareRows = [&](bool translated) {
+    for (int row = 0; row < examples.size(); ++row) {
+      const auto &expected = translated ? examples.at(row).second : examples.at(row).first;
+      const auto *item = dynamicTable->item(row, 2);
+      QVERIFY(item != nullptr);
+      if (expected == overlong) {
+        const auto marker = QCoreApplication::translate("GuiLogMessages", " [log line truncated]");
+        const auto preview = item->text();
+        QVERIFY(preview.endsWith(marker));
+        QVERIFY(expected.startsWith(preview.left(preview.size() - marker.size())));
+        QCOMPARE(item->data(Qt::UserRole).toString(), expected);
+      } else {
+        QCOMPARE(item->text(), expected);
+      }
+    }
+  };
+  compareRows(false);
   QVERIFY(QCoreApplication::installTranslator(&translator));
   QTRY_COMPARE(dynamicTable->item(0, 2)->text(), examples.first().second);
-  for (int row = 0; row < examples.size(); ++row)
-    QCOMPARE(dynamicTable->item(row, 2)->text(), examples.at(row).second);
+  compareRows(true);
   // Copy uses allText(), so it must retain the exact original lines without touching the host clipboard.
   QCOMPARE(dynamicLog.allText(), rawLines.join(QLatin1Char('\n')));
   QVERIFY(dynamicLog.latestDisplayText().endsWith(examples.last().second));
   QVERIFY(QCoreApplication::removeTranslator(&translator));
   QTRY_COMPARE(dynamicTable->item(0, 2)->text(), examples.first().first);
-  for (int row = 0; row < examples.size(); ++row)
-    QCOMPARE(dynamicTable->item(row, 2)->text(), examples.at(row).first);
+  compareRows(false);
   QCOMPARE(dynamicLog.allText(), rawLines.join(QLatin1Char('\n')));
 }
 
@@ -428,6 +539,34 @@ void EditorTransactionTests::olderLogRowsWrapWhenSearchedAndScrolled()
   log.resize(500, tailHeight);
   QTRY_VERIFY(table->rowHeight(0) < narrowHeight);
   QCOMPARE(table->rowAt(0), 0);
+}
+
+void EditorTransactionTests::logFollowsTailWhenLayoutChangesDuringScroll()
+{
+  LogWidget log;
+  log.resize(500, 236);
+  log.show();
+  auto *table = log.findChild<QTableWidget *>();
+  QVERIFY(table);
+  auto *scroll = table->verticalScrollBar();
+  for (int i = 0; i < 8; ++i)
+    log.appendLine(QStringLiteral("[time] INFO: record %1").arg(i));
+  QTRY_VERIFY(scroll->maximum() > 0 && scroll->value() == scroll->maximum());
+
+  bool reflowed = false;
+  connect(scroll, &QScrollBar::valueChanged, &log, [&](int value) {
+    if (!reflowed && value == scroll->maximum()) {
+      reflowed = true;
+      // Model a deferred row reflow that increases the range while Qt is
+      // notifying observers of the automatic scroll to the previous tail.
+      scroll->setMaximum(value + 29);
+    }
+  });
+  // Use the table's real range change. A synthetic maximum set here can be
+  // overwritten by QTableWidget before its deferred scroll runs on Windows.
+  log.appendLine(QStringLiteral("[time] INFO: appended record"));
+  QTRY_VERIFY(reflowed);
+  QTRY_COMPARE_WITH_TIMEOUT(scroll->value(), scroll->maximum(), 1000);
 }
 
 void EditorTransactionTests::traySelectorCancelDoesNotWrite()

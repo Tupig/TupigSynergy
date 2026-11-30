@@ -21,7 +21,7 @@ FORMATETC hdropFormat()
   return fmt;
 }
 
-class DropFormatEnumerator : public IEnumFORMATETC
+class DropFormatEnumerator final : public IEnumFORMATETC
 {
 public:
   DropFormatEnumerator() = default;
@@ -202,7 +202,7 @@ ULONG __stdcall MSWindowsDropDataObject::Release()
 bool MSWindowsDropDataObject::matchesHdrop(const FORMATETC *format) const
 {
   return format != nullptr && format->cfFormat == CF_HDROP && (format->tymed & TYMED_HGLOBAL) != 0 &&
-         (format->dwAspect == DVASPECT_CONTENT || format->dwAspect == -1);
+         (format->dwAspect == DVASPECT_CONTENT || format->dwAspect == static_cast<DWORD>(-1));
 }
 
 HRESULT __stdcall MSWindowsDropDataObject::GetData(FORMATETC *format, STGMEDIUM *medium)

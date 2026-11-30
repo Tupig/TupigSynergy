@@ -129,7 +129,7 @@ void ServerConfig::setupScreens()
 
 void ServerConfig::commit()
 {
-  qDebug("committing server config");
+  qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "Saving server configuration");
 
   settings().beginGroup("internalConfig");
   settings().remove("");
@@ -177,7 +177,7 @@ void ServerConfig::commit()
 
 void ServerConfig::recall()
 {
-  qDebug("recalling server config");
+  qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "Loading server configuration");
 
   settings().beginGroup("internalConfig");
 

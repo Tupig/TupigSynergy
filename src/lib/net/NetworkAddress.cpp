@@ -12,13 +12,27 @@
 #include "net/SocketException.h"
 
 #include <algorithm>
-#include <cstdlib>
+#include <charconv>
+#include <string_view>
 
 //
 // NetworkAddress
 //
 
 // name re-resolution adapted from a patch by Brent Priddy.
+
+namespace {
+int parsePort(const std::string &endpoint, size_t offset, int fallback)
+{
+  const std::string_view suffix = std::string_view(endpoint).substr(offset);
+  int port = 0;
+  const auto *end = suffix.data() + suffix.size();
+  const auto parsed = std::from_chars(suffix.data(), end, port);
+  if (parsed.ec != std::errc{} || parsed.ptr != end || suffix.front() == '-')
+    throw SocketAddressException(SocketAddressException::SocketError::BadPort, endpoint, fallback);
+  return port;
+}
+} // namespace
 
 NetworkAddress::NetworkAddress(int port) : m_port(port)
 {
@@ -40,40 +54,22 @@ NetworkAddress::NetworkAddress(const std::string &hostname, int port) : m_hostna
   if (auto colonCount = std::count_if(m_hostname.begin(), m_hostname.end(), isColon); colonCount == 1) {
     // ipv4 with port part
     auto hostIt = m_hostname.find(':');
-    try {
-      m_port = std::stoi(m_hostname.substr(hostIt + 1));
-    } catch (...) {
-      throw SocketAddressException(SocketAddressException::SocketError::BadPort, m_hostname, m_port);
-    }
-
-    auto endHostnameIt = static_cast<int>(hostIt);
-    m_hostname = m_hostname.substr(0, endHostnameIt > 0 ? endHostnameIt : 0);
+    m_port = parsePort(m_hostname, hostIt + 1, m_port);
+    m_hostname.resize(hostIt);
   } else if (colonCount > 1) {
     // ipv6 part
     if (m_hostname[0] == '[') {
       // ipv6 with port part
-      std::string portDelimeter = "]:";
-      auto hostIt = m_hostname.find(portDelimeter);
+      constexpr std::string_view portDelimiter = "]:";
+      auto hostIt = m_hostname.find(portDelimiter);
 
       // bad syntax of ipv6 with port
       if (hostIt == std::string::npos) {
         throw SocketAddressException(SocketAddressException::SocketError::Unknown, m_hostname, m_port);
       }
 
-      auto portSuffix = m_hostname.substr(hostIt + portDelimeter.size());
-      // port is implied but omitted
-      if (portSuffix.empty()) {
-        throw SocketAddressException(SocketAddressException::SocketError::BadPort, m_hostname, m_port);
-      }
-      try {
-        m_port = std::stoi(portSuffix);
-      } catch (...) {
-        // port is not a number
-        throw SocketAddressException(SocketAddressException::SocketError::BadPort, m_hostname, m_port);
-      }
-
-      auto endHostnameIt = static_cast<int>(hostIt) - 1;
-      m_hostname = m_hostname.substr(1, endHostnameIt > 0 ? endHostnameIt : 0);
+      m_port = parsePort(m_hostname, hostIt + portDelimiter.size(), m_port);
+      m_hostname = m_hostname.substr(1, hostIt - 1);
     }
 
     // ensure that ipv6 link-local adress ended with scope id
@@ -96,6 +92,9 @@ NetworkAddress::~NetworkAddress()
 
 NetworkAddress &NetworkAddress::operator=(const NetworkAddress &addr)
 {
+  if (this == &addr)
+    return *this;
+
   if (m_address != nullptr) {
     ARCH->closeAddr(m_address);
     m_address = nullptr;
@@ -172,7 +171,8 @@ size_t NetworkAddress::resolve(size_t index)
 
 bool NetworkAddress::operator==(const NetworkAddress &addr) const
 {
-  return m_address == addr.m_address || ARCH->isEqualAddr(m_address, addr.m_address);
+  return m_address == addr.m_address ||
+         (m_address != nullptr && addr.m_address != nullptr && ARCH->isEqualAddr(m_address, addr.m_address));
 }
 
 bool NetworkAddress::isValid() const

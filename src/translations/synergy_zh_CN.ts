@@ -1340,6 +1340,10 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <translation>检查更新失败</translation>
     </message>
     <message>
+        <source>Open Official Releases</source>
+        <translation>打开官方发布页</translation>
+    </message>
+    <message>
         <source>OK</source>
         <translation>确定</translation>
     </message>
@@ -1399,6 +1403,10 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <source>Close</source>
         <translation>关闭</translation>
     </message>
+    <message>
+        <source>New version available: %1</source>
+        <translation>发现新版本：%1</translation>
+    </message>
 </context>
 <context>
     <name>ModeCard</name>
@@ -1436,6 +1444,10 @@ Additionally, check you are able to %1 the server config file: %2</source>
 </context>
 <context>
     <name>QObject</name>
+    <message>
+        <source>%1, built %2</source>
+        <translation>%1，构建日期：%2</translation>
+    </message>
     <message>
         <source>Update to %1 available</source>
         <translation>可更新至 %1</translation>
@@ -2707,8 +2719,48 @@ Now you can connect your client computers to this server. You should see a promp
 <context>
     <name>synergy::gui::update::UpdateChecker</name>
     <message>
+        <source>The update server returned an error (HTTP %1).</source>
+        <translation>更新服务器返回错误（HTTP %1）。</translation>
+    </message>
+    <message>
+        <source>The update server address could not be resolved.</source>
+        <translation>无法解析更新服务器的地址。</translation>
+    </message>
+    <message>
+        <source>The connection to the update server timed out.</source>
+        <translation>连接更新服务器超时。</translation>
+    </message>
+    <message>
+        <source>The update server refused the connection.</source>
+        <translation>更新服务器拒绝了连接。</translation>
+    </message>
+    <message>
+        <source>The connection to the update server was interrupted.</source>
+        <translation>与更新服务器的连接已中断。</translation>
+    </message>
+    <message>
+        <source>Could not establish a secure connection to the update server (TLS).</source>
+        <translation>无法与更新服务器建立安全连接（TLS）。</translation>
+    </message>
+    <message>
+        <source>The network proxy failed (error %1).</source>
+        <translation>网络代理连接失败（错误 %1）。</translation>
+    </message>
+    <message>
+        <source>A network error occurred (code %1).</source>
+        <translation>发生网络错误（代码 %1）。</translation>
+    </message>
+    <message>
         <source>Could not reach GitHub Releases: %1</source>
         <translation>无法连接 GitHub Releases：%1</translation>
+    </message>
+    <message>
+        <source>GitHub has temporarily limited update checks. Wait before retrying or open the official releases page.</source>
+        <translation>GitHub 暂时限制了更新检查。请稍后再试，或打开官方发布页。</translation>
+    </message>
+    <message>
+        <source>GitHub denied the update check (HTTP 403). Open the official releases page to check manually.</source>
+        <translation>GitHub 拒绝了更新检查（HTTP 403）。你可以打开官方发布页手动查看。</translation>
     </message>
     <message>
         <source>GitHub Releases response is unexpectedly large.</source>
@@ -2745,6 +2797,10 @@ Now you can connect your client computers to this server. You should see a promp
         <translation>
 
 [发行说明已截断]</translation>
+    </message>
+    <message>
+        <source>Checking for updates…</source>
+        <translation>正在检查更新…</translation>
     </message>
 </context>
 <context>
@@ -2897,6 +2953,10 @@ Package: %3</source>
         <source>%1 s remaining</source>
         <translation>剩余 %1 秒</translation>
     </message>
+    <message>
+        <source>The update was handed off to the system installer.</source>
+        <translation>更新已交给系统安装程序。</translation>
+    </message>
 </context>
 <context>
     <name>synergy::gui::update::UpdateDownloader</name>
@@ -2915,6 +2975,18 @@ Package: %3</source>
     <message>
         <source>Update package has an unsafe file name.</source>
         <translation>更新包文件名不安全。</translation>
+    </message>
+    <message>
+        <source>The download folder does not exist.</source>
+        <translation>下载文件夹不存在。</translation>
+    </message>
+    <message>
+        <source>Check that you have permission to write to the download folder.</source>
+        <translation>请检查是否有权限写入下载文件夹。</translation>
+    </message>
+    <message>
+        <source>A file system error occurred (code %1).</source>
+        <translation>发生文件系统错误（代码 %1）。</translation>
     </message>
     <message>
         <source>Could not create the update file: %1</source>
@@ -2973,6 +3045,82 @@ Package: %3</source>
 </context>
 <context>
     <name>GuiLogMessages</name>
+    <message>
+        <source>Loading server configuration</source>
+        <translation>正在读取服务端配置</translation>
+    </message>
+    <message>
+        <source>Watching log file: %1</source>
+        <translation>正在跟踪日志文件：%1</translation>
+    </message>
+    <message>
+        <source> [log line truncated]</source>
+        <translation>［日志行显示已截断］</translation>
+    </message>
+    <message>
+        <source>Hiding to the system tray</source>
+        <translation>正在隐藏到系统托盘</translation>
+    </message>
+    <message>
+        <source>Quitting application</source>
+        <translation>正在退出应用</translation>
+    </message>
+    <message>
+        <source>Stopping the sharing engine</source>
+        <translation>正在停止共享引擎</translation>
+    </message>
+    <message>
+        <source>Ignoring client: %1</source>
+        <translation>已忽略客户端：%1</translation>
+    </message>
+    <message>
+        <source>Fingerprint prompt already handled</source>
+        <translation>已处理指纹提示</translation>
+    </message>
+    <message>
+        <source>The fingerprint is already trusted</source>
+        <translation>已信任此指纹</translation>
+    </message>
+    <message>
+        <source>Remembering that sharing was started</source>
+        <translation>已记录共享启动状态</translation>
+    </message>
+    <message>
+        <source>Sharing connection state changed: %1</source>
+        <translation>共享连接状态已变更：%1</translation>
+    </message>
+    <message>
+        <source>Active settings directory: %1</source>
+        <translation>当前设置目录：%1</translation>
+    </message>
+    <message>
+        <source>Switching to mode: %1</source>
+        <translation>正在切换工作模式：%1</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>未选择</translation>
+    </message>
+    <message>
+        <source>Saving server configuration</source>
+        <translation>正在保存服务端配置</translation>
+    </message>
+    <message>
+        <source>Settings loaded</source>
+        <translation>已读取设置</translation>
+    </message>
+    <message>
+        <source>Test mode is off. No test settings file: %1</source>
+        <translation>未找到测试设置文件，测试模式已关闭：%1</translation>
+    </message>
+    <message>
+        <source>Test mode is disabled in %1</source>
+        <translation>测试设置文件已关闭测试模式：%1</translation>
+    </message>
+    <message>
+        <source>Test mode enabled, settings loaded from %1</source>
+        <translation>测试模式已启用，已读取设置：%1</translation>
+    </message>
     <message>
         <source>Not requesting notification permission in dev build</source>
         <translation>开发版不请求通知权限</translation>
@@ -4124,6 +4272,22 @@ Package: %3</source>
         <source>watchdog not initialized</source>
         <translation>看门狗未初始化</translation>
     </message>
+    <message>
+        <source>could not prepare the core log directory</source>
+        <translation>无法准备核心日志目录</translation>
+    </message>
+    <message>
+        <source>could not prepare the service log directory</source>
+        <translation>无法准备服务日志目录</translation>
+    </message>
+    <message>
+        <source>managed core logging is limited to DEBUG</source>
+        <translation>核心文件日志最多记录到一级调试</translation>
+    </message>
+    <message>
+        <source>failed to connect to server: Timed out waiting for the server greeting</source>
+        <translation>连接服务端失败：等待服务端回应超时</translation>
+    </message>
 </context>
 <context>
     <name>EngineLogFormats</name>
@@ -4826,6 +4990,18 @@ Package: %3</source>
         <translation>无效的 %s 值：%s</translation>
     </message>
     <message>
+        <source>Invalid mouse movement multiplier. Using the original speed.</source>
+        <translation>鼠标移动倍率无效，已按原始速度处理。</translation>
+    </message>
+    <message>
+        <source>Screen layout route loops through offline screens.</source>
+        <translation>切屏路径在离线屏幕之间形成了循环。</translation>
+    </message>
+    <message>
+        <source>Delayed screen switch conditions changed.</source>
+        <translation>延时切屏的条件已经改变，已取消切屏。</translation>
+    </message>
+    <message>
         <source>invalid message from server: %c%c%c%c</source>
         <translation>来自服务器的消息无效：%c%c%c%c</translation>
     </message>
@@ -5156,6 +5332,30 @@ Package: %3</source>
     <message>
         <source>writef: string format specifier with unexpected length: '%d'</source>
         <translation>writef：字符串格式说明符的长度异常：“%d”</translation>
+    </message>
+    <message>
+        <source>core file log ready: %s</source>
+        <translation>核心日志目录已就绪：%s</translation>
+    </message>
+    <message>
+        <source>connection %zu: starting</source>
+        <translation>连接 %zu：开始</translation>
+    </message>
+    <message>
+        <source>connection %zu: transport ready, waiting for the server greeting</source>
+        <translation>连接 %zu：传输已就绪，正在等待服务端回应</translation>
+    </message>
+    <message>
+        <source>connection %zu: sharing handshake complete</source>
+        <translation>连接 %zu：共享握手完成</translation>
+    </message>
+    <message>
+        <source>connection %zu: server greeting accepted</source>
+        <translation>连接 %zu：已收到服务端回应</translation>
+    </message>
+    <message>
+        <source>connection %zu: timed out</source>
+        <translation>连接 %zu：超时</translation>
     </message>
 </context>
 </TS>

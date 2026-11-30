@@ -24,7 +24,7 @@ and hands the locked block to the tested parser.
 our window also works. The old Escape + fake mouse-up capture hack is
 deliberately not restored here.
 */
-class MSWindowsDropTarget : public IDropTarget
+class MSWindowsDropTarget final : public IDropTarget
 {
 public:
   MSWindowsDropTarget();

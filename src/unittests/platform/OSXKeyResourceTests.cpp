@@ -1,0 +1,126 @@
+/*
+ * Synergy -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 TuPig Synergy Contributors
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
+ */
+
+#include "../app/MockEventQueue.h"
+#include "OSXAutoTypes.h"
+#include "OSXKeyState.h"
+#include "OSXUchrKeyResource.h"
+#include "base/Log.h"
+
+#include <QTest>
+#include <type_traits>
+
+class OSXKeyResourceTests : public QObject
+{
+  Q_OBJECT
+
+private Q_SLOTS:
+  void missingLayoutIsInvalid()
+  {
+    const OSXUchrKeyResource resource(nullptr, 0);
+    QVERIFY(!resource.isValid());
+  }
+
+  void readsAppleUsLayoutWithoutChangingInputSource()
+  {
+    const void *keys[]{kTISPropertyInputSourceID};
+    const void *values[]{CFSTR("com.apple.keylayout.US")};
+    const AutoCFDictionary filter(
+        CFDictionaryCreate(
+            kCFAllocatorDefault, keys, values, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks
+        ),
+        CFRelease
+    );
+    QVERIFY(filter);
+    const AutoCFArray layouts(TISCreateInputSourceList(filter.get(), true), CFRelease);
+    QVERIFY(layouts);
+    QVERIFY(CFArrayGetCount(layouts.get()) > 0);
+    const auto layout = static_cast<TISInputSourceRef>(const_cast<void *>(CFArrayGetValueAtIndex(layouts.get(), 0)));
+    const auto data = static_cast<CFDataRef>(TISGetInputSourceProperty(layout, kTISPropertyUnicodeKeyLayoutData));
+    QVERIFY(data);
+    QVERIFY(CFDataGetLength(data) > 0);
+
+    const OSXUchrKeyResource resource(CFDataGetBytePtr(data), LMGetKbdType());
+    QVERIFY(resource.isValid());
+    QVERIFY(resource.getNumButtons() > kVK_ANSI_E);
+    QVERIFY(resource.getNumButtons() > kVK_Space);
+    QCOMPARE(resource.getNumModifierCombinations(), 32u);
+    const auto base = resource.getTableForModifier(0);
+    const auto shift = resource.getTableForModifier(shiftKey >> 8);
+    const auto option = resource.getTableForModifier(optionKey >> 8);
+    QVERIFY(base < resource.getNumTables());
+    QVERIFY(shift < resource.getNumTables());
+    QVERIFY(option < resource.getNumTables());
+    QVERIFY(resource.getTableForModifier(256) < resource.getNumTables());
+    QCOMPARE(resource.getKey(base, kVK_ANSI_A), KeyID('a'));
+    QCOMPARE(resource.getKey(shift, kVK_ANSI_A), KeyID('A'));
+    QCOMPARE(resource.getKey(base, kVK_Space), KeyID(' '));
+    QCOMPARE(resource.getKey(base, kVK_Return), kKeyReturn);
+    QCOMPARE(resource.getKey(option, kVK_ANSI_E), kKeyDeadAcute);
+  }
+
+  void mapsNativeControlCharacters()
+  {
+    QCOMPARE(IOSXKeyResource::getKeyID(0), kKeyNone);
+    QCOMPARE(IOSXKeyResource::getKeyID('z'), KeyID('z'));
+    QCOMPARE(IOSXKeyResource::getKeyID(0x01), kKeyHome);
+    QCOMPARE(IOSXKeyResource::getKeyID(0x02), kKeyKP_Enter);
+    QCOMPARE(IOSXKeyResource::getKeyID(0x03), kKeyKP_Enter);
+    QCOMPARE(IOSXKeyResource::getKeyID(0x04), kKeyEnd);
+    QCOMPARE(IOSXKeyResource::getKeyID(0x05), kKeyHelp);
+    QCOMPARE(IOSXKeyResource::getKeyID(0x06), kKeyNone);
+    QCOMPARE(IOSXKeyResource::getKeyID(0x08), kKeyBackSpace);
+    QCOMPARE(IOSXKeyResource::getKeyID(0x09), kKeyTab);
+    QCOMPARE(IOSXKeyResource::getKeyID(0x0b), kKeyPageUp);
+    QCOMPARE(IOSXKeyResource::getKeyID(0x0c), kKeyPageDown);
+    QCOMPARE(IOSXKeyResource::getKeyID(0x0d), kKeyReturn);
+    QCOMPARE(IOSXKeyResource::getKeyID(0x10), kKeyNone);
+    QCOMPARE(IOSXKeyResource::getKeyID(0x1b), kKeyEscape);
+    QCOMPARE(IOSXKeyResource::getKeyID(0x1c), kKeyLeft);
+    QCOMPARE(IOSXKeyResource::getKeyID(0x1d), kKeyRight);
+    QCOMPARE(IOSXKeyResource::getKeyID(0x1e), kKeyUp);
+    QCOMPARE(IOSXKeyResource::getKeyID(0x1f), kKeyDown);
+    QCOMPARE(IOSXKeyResource::getKeyID(0x7f), kKeyDelete);
+  }
+
+  void buildsMapFromEnabledLayouts()
+  {
+    synergy::KeyMap map;
+    MockEventQueue events;
+    OSXKeyState state(&events, map, {}, false);
+    // Reads enabled layouts and builds the local map. No layout is selected.
+    state.updateKeyMap();
+    const auto *items = map.findCompatibleKey(kKeyF1, 0, 0, 0);
+    QVERIFY(items && !items->empty());
+    QCOMPARE(items->front().m_button, static_cast<KeyButton>(kVK_F1 + 1));
+    QVERIFY(map.isHalfDuplex(kKeyCapsLock, static_cast<KeyButton>(kVK_CapsLock + 1)));
+  }
+
+  void mapsFunctionKeyEventWithoutPosting()
+  {
+    MockEventQueue events;
+    OSXKeyState state(&events, {}, false);
+    using EventPtr = std::unique_ptr<std::remove_pointer_t<CGEventRef>, CFDeallocator>;
+    const EventPtr down(CGEventCreateKeyboardEvent(nullptr, kVK_F1, true), CFRelease);
+    const EventPtr up(CGEventCreateKeyboardEvent(nullptr, kVK_F1, false), CFRelease);
+    QVERIFY(down);
+    QVERIFY(up);
+
+    OSXKeyState::KeyIDs keys;
+    KeyModifierMask modifiers = KeyModifierAltGr;
+    QCOMPARE(state.mapKeyFromEvent(keys, &modifiers, down.get()), static_cast<KeyButton>(kVK_F1 + 1));
+    QCOMPARE(keys, OSXKeyState::KeyIDs{kKeyF1});
+    QCOMPARE(modifiers & KeyModifierAltGr, 0);
+    QCOMPARE(state.mapKeyFromEvent(keys, nullptr, up.get()), static_cast<KeyButton>(kVK_F1 + 1));
+    QCOMPARE(keys, OSXKeyState::KeyIDs{kKeyNone});
+  }
+
+private:
+  Log m_log;
+};
+
+QTEST_GUILESS_MAIN(OSXKeyResourceTests)
+#include "OSXKeyResourceTests.moc"
