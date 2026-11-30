@@ -2,7 +2,7 @@
 
 ## English
 
-This is the maintained documentation entry point. User guides keep their existing paths. The project layout stays `src/apps`, `src/lib`, `src/unittests`, `cmake`, `config`, `scripts`, `deploy`, `translations` and `triplets`; documentation consolidation does not relocate build inputs.
+This is the maintained documentation entry point. User guides keep their existing paths. The project layout stays `src/apps`, `src/lib`, `src/unittests`, `cmake`, `scripts`, `deploy`, `translations` and `triplets`; documentation consolidation does not relocate build inputs.
 
 | Guide | Purpose |
 |---|---|
@@ -17,9 +17,9 @@ This is the maintained documentation entry point. User guides keep their existin
 
 ### Current reports
 
-- [R4 local verification](reports/20261118-ui-visual-r4.md): current local implementation and bounded evidence, with native drag, distribution and hardware limits retained.
-- [Initial space receipt](reports/20261118-ui-space-cleanup.md) and [per-item JSON](reports/20261118-ui-space-cleanup.json).
-- [Repository consolidation receipt](reports/20261118-project-cleanup.md) and [machine-readable summary](reports/20261118-project-cleanup.json).
+- [R4 local verification](archive/reports-20261118/20261118-ui-visual-r4.md): current local implementation and bounded evidence, with native drag, distribution and hardware limits retained.
+- [Initial space receipt](archive/reports-20261118/20261118-ui-space-cleanup.md) and [per-item JSON](archive/reports-20261118/20261118-ui-space-cleanup.json).
+- [Repository consolidation receipt](archive/reports-20261118/20261118-project-cleanup.md) and [machine-readable summary](archive/reports-20261118/20261118-project-cleanup.json).
 
 The exact final probe cleanup receipts are `build/ui-current-evidence-20261118/final-probe-cleanup-before.json` and `build/ui-current-evidence-20261118/final-probe-cleanup-after.json`. These paths take precedence over the frozen R4 report's older bare path under `native-final`; that report remains byte-identical during this consolidation. Local build evidence is ignored by Git and is not promised as part of the public repository.
 
@@ -33,7 +33,7 @@ The application-output scope is `build/bin`: its remaining product bundle is `Tu
 
 ## 中文
 
-这里是持续维护的文档入口。用户指南保持原路径；项目继续使用 `src/apps`、`src/lib`、`src/unittests`、`cmake`、`config`、`scripts`、`deploy`、`translations` 与 `triplets`，本次整理不搬动构建输入。
+这里是持续维护的文档入口。用户指南保持原路径；项目继续使用 `src/apps`、`src/lib`、`src/unittests`、`cmake`、`scripts`、`deploy`、`translations` 与 `triplets`，本次整理不搬动构建输入。
 
 | 指南 | 用途 |
 |---|---|
@@ -48,9 +48,9 @@ The application-output scope is `build/bin`: its remaining product bundle is `Tu
 
 ### 当前报告
 
-- [R4 本地验证总报告](reports/20261118-ui-visual-r4.md)：当前本地实现及有界证据，保留原生拖拽、分发包与硬件限制。
-- [初次空间回执](reports/20261118-ui-space-cleanup.md)及[逐项 JSON](reports/20261118-ui-space-cleanup.json)。
-- [仓库整理回执](reports/20261118-project-cleanup.md)及[机器可读汇总](reports/20261118-project-cleanup.json)。
+- [R4 本地验证总报告](archive/reports-20261118/20261118-ui-visual-r4.md)：当前本地实现及有界证据，保留原生拖拽、分发包与硬件限制。
+- [初次空间回执](archive/reports-20261118/20261118-ui-space-cleanup.md)及[逐项 JSON](archive/reports-20261118/20261118-ui-space-cleanup.json)。
+- [仓库整理回执](archive/reports-20261118/20261118-project-cleanup.md)及[机器可读汇总](archive/reports-20261118/20261118-project-cleanup.json)。
 
 最后探针清理的准确回执位于 `build/ui-current-evidence-20261118/final-probe-cleanup-before.json` 和 `build/ui-current-evidence-20261118/final-probe-cleanup-after.json`。这两条优先于冻结 R4 总报告中较早的 `native-final` 裸路径表述；本次整理保持该报告原字节不变。本地 build 证据被 Git 忽略，不宣称公开仓库包含这些原件。
 

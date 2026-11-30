@@ -2,7 +2,7 @@
 
 ## English
 
-Use the [documentation index](README.md) for navigation and the [current R4 report](reports/20261118-ui-visual-r4.md) for the identified local source, tests, captures and native observations. This page describes how evidence is read; it does not repeat changing pass totals or turn historical observations into current acceptance.
+Use the [documentation index](README.md) for navigation and the [current R4 report](archive/reports-20261118/20261118-ui-visual-r4.md) for the identified local source, tests, captures and native observations. This page describes how evidence is read; it does not repeat changing pass totals or turn historical observations into current acceptance.
 
 ### Verification procedure
 
@@ -24,7 +24,7 @@ Final probe cleanup receipts are `build/ui-current-evidence-20261118/final-probe
 
 ## 中文
 
-从[文档索引](README.md)进入指南；当前本地源码、测试、截图及原生观察的精确身份见 [R4 总报告](reports/20261118-ui-visual-r4.md)。本页说明证据如何读取，不复制持续变化的通过数量，也不把历史观察改称当前验收。
+从[文档索引](README.md)进入指南；当前本地源码、测试、截图及原生观察的精确身份见 [R4 总报告](archive/reports-20261118/20261118-ui-visual-r4.md)。本页说明证据如何读取，不复制持续变化的通过数量，也不把历史观察改称当前验收。
 
 ### 验证流程
 

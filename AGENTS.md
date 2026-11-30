@@ -59,8 +59,8 @@ The current tree is normative for new files:
   TuPig overlay under `gui/`/`hooks/`).
 - `src/unittests/` — one directory per tested module plus `gui/`.
 - `cmake/` — CMake modules (`Synergy.cmake`, `Version.cmake`, …); `deploy/` — packaging;
-  `config/` — tool and test configuration; `scripts/` — user entry points, with
-  `scripts/ci/` for CI-only helpers.
+  `scripts/` — user entry points, with `scripts/ci/` for CI-only helpers and tooling such
+  as SonarQube and the test-settings sample.
 - `extra/` no longer exists — do not reintroduce it; put assets at the location above
   that owns them.
 
@@ -224,7 +224,7 @@ This section is the authoritative list. The following are deliberate, not defect
   `platform/`、`server/`，以及 `synergy/`（应用库本身 + TuPig overlay，见其 `gui/`/`hooks/`）。
 - `src/unittests/` —— 每个被测模块一个目录，另有 `gui/`。
 - `cmake/` —— CMake 模块（`Synergy.cmake`、`Version.cmake` 等）；`deploy/` —— 打包；
-  `config/` —— 工具与测试配置；`scripts/` —— 用户入口，CI 专用辅助脚本放 `scripts/ci/`。
+  `scripts/` —— 用户入口，CI 专用辅助脚本及 SonarQube、测试样例等工具配置放 `scripts/ci/`。
 - `extra/` 已不存在 —— 不要恢复；资源放到上述真正拥有它的位置。
 
 ### 构建与依赖策略

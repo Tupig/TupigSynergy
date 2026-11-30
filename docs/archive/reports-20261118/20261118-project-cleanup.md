@@ -17,7 +17,7 @@ Documentation moves and the bounded generated-file cleanup have been executed. A
 
 The five removed empty directories were `tmp/test`, `tmp`, `build/tmp/test`, `build/tmp` and `scripts/ci/__pycache__`. The root `.DS_Store` remains. The allocated-byte total is not a measured APFS free-space increase. No system service was stopped. Source, raw test evidence and dependency caches were retained.
 
-The [migration map](../archive/ui-20261117/migration-map.json) contains the 35 source/destination/hash/size identities, the verification snapshot and the two local generated inputs. The [JSON receipt](20261118-project-cleanup.json) provides sanitized per-item cleanup identities and local receipt paths/hashes. Public receipts use repository-relative paths; absolute machine paths and full local checker output are not copied here.
+The [migration map](../ui-20261117/migration-map.json) contains the 35 source/destination/hash/size identities, the verification snapshot and the two local generated inputs. The [JSON receipt](20261118-project-cleanup.json) provides sanitized per-item cleanup identities and local receipt paths/hashes. Public receipts use repository-relative paths; absolute machine paths and full local checker output are not copied here.
 
 ### Preservation and evidence interpretation
 
@@ -54,7 +54,7 @@ The authorized GitHub delivery chain follows consolidation review; no package, n
 
 移除的五个空目录为 `tmp/test`、`tmp`、`build/tmp/test`、`build/tmp` 和 `scripts/ci/__pycache__`。根 `.DS_Store` 保留；分配字节合计不等同实测 APFS 空闲空间增量。没有停止系统服务；源码、原始测试证据和依赖缓存保留。
 
-[集中迁移映射](../archive/ui-20261117/migration-map.json)包含 35 份报告的旧/新路径、摘要与大小，以及验证快照和两份本地生成输入。[JSON 回执](20261118-project-cleanup.json)列出清理逐项身份的公开安全版本及本地回执路径/摘要。公开回执只使用仓库相对路径，不复制本机绝对路径或完整本地 checker 输出。
+[集中迁移映射](../ui-20261117/migration-map.json)包含 35 份报告的旧/新路径、摘要与大小，以及验证快照和两份本地生成输入。[JSON 回执](20261118-project-cleanup.json)列出清理逐项身份的公开安全版本及本地回执路径/摘要。公开回执只使用仓库相对路径，不复制本机绝对路径或完整本地 checker 输出。
 
 ### 保留与证据解释
 
