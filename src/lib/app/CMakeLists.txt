@@ -147,7 +147,6 @@ if(UNIX)
     net
     base
     platform
-    mt
     server
   )
 

@@ -49,7 +49,7 @@ target_compile_definitions(ProtocolUtilBenchmark PRIVATE
 create_test(
   NAME PacketStreamFilterTests
   DEPENDS app
-  LIBS arch base io mt ${extra_libs}
+  LIBS arch base io ${extra_libs}
   SOURCE PacketStreamFilterTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/app"
 )
@@ -73,7 +73,7 @@ create_test(
 create_test(
   NAME KeyStateTests
   DEPENDS app
-  LIBS arch base mt ${extra_libs}
+  LIBS arch base ${extra_libs}
   SOURCE KeyStateTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/app"
 )
@@ -145,7 +145,7 @@ create_test(
 create_test(
   NAME IpcServerTests
   DEPENDS app
-  LIBS arch base io mt ${extra_libs}
+  LIBS arch base io ${extra_libs}
   SOURCE IpcServerTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/app"
 )

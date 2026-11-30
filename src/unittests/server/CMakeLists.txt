@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 if(WIN32)
-  set(extra_libs version app mt net)
+  set(extra_libs version app net)
 endif()
 
 create_test(
@@ -49,7 +49,7 @@ set_tests_properties(ClientProxyTests PROPERTIES TIMEOUT 30)
 create_test(
   NAME KeyInfoOwnershipTests
   DEPENDS server
-  LIBS base arch mt ${extra_libs}
+  LIBS base arch ${extra_libs}
   SOURCE KeyInfoOwnershipTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
 )
@@ -64,7 +64,7 @@ endforeach()
 create_test(
   NAME EventPayloadOwnershipTests
   DEPENDS server
-  LIBS base arch mt ${extra_libs}
+  LIBS base arch ${extra_libs}
   SOURCE EventPayloadOwnershipTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
 )

@@ -4,7 +4,7 @@
 create_test(
   NAME ServerProxyTests
   DEPENDS client
-  LIBS base arch io mt net
+  LIBS base arch io net
   SOURCE ServerProxyTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/client"
 )
@@ -12,7 +12,7 @@ create_test(
 create_test(
   NAME ClientTests
   DEPENDS client
-  LIBS base arch io mt net
+  LIBS base arch io net
   SOURCE ClientTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/client"
 )
