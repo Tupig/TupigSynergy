@@ -37,7 +37,7 @@ conflict instead of silently breaking the convention.
 
 ### Task progress (R11)
 
-The same procedure is injected every session from `.cursor/rules/todo-tracking.mdc`.
+The same procedure is injected every session from `.claude/rules/todo-tracking.md`.
 
 Before the first step, and again before the final answer:
 
@@ -203,7 +203,7 @@ This section is the authoritative list. The following are deliberate, not defect
 
 ### 任务进度 R11
 
-同一做法写在 `.cursor/rules/todo-tracking.mdc`，每次会话都会注入。
+同一做法写在 `.claude/rules/todo-tracking.md`，每次会话都会注入。
 
 第一步动手之前，以及给出最终答复之前：
 
