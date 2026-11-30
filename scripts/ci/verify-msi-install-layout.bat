@@ -42,6 +42,7 @@ if "%ERRORLEVEL%"=="0" goto :unsafe_host
 if errorlevel 1 goto :unsafe_host
 
 mkdir "%evidence%" || exit /b 1
+if not defined legacy_msi call :verify_unowned_destination || exit /b 1
 if not defined legacy_msi goto :install_candidate
 set "stage=legacy_hash"
 "%system_bin%\certutil.exe" -hashfile "%legacy_msi%" SHA256 > "%evidence%\legacy-sha256.txt" || goto :failed
@@ -157,6 +158,36 @@ if defined legacy_msi (
 ) else (
     echo PASS: custom MSI path, registered location, service startup and standalone uninstall completed.
 )
+exit /b 0
+
+rem This sibling directory is owned by the disposable test, never by the MSI.
+:verify_unowned_destination
+set "existing=%install_root%-unowned"
+if exist "%existing%" exit /b 1
+mkdir "%existing%" || exit /b 1
+>"%evidence%\unowned-sentinel.txt" echo unrelated-content
+copy /y "%evidence%\unowned-sentinel.txt" "%existing%\unrelated.txt" >nul || exit /b 1
+"%system_bin%\icacls.exe" "%existing%" /save "%evidence%\unowned-before.sddl" /T > "%evidence%\unowned-before.txt" || exit /b 1
+start "" /wait "%system_bin%\msiexec.exe" /i "%package%" INSTALL_ROOT="%existing%" /qn /norestart /L*v "%evidence%\unowned-install.log"
+set "unowned_result=%ERRORLEVEL%"
+>"%evidence%\unowned-msi-exit-code.txt" echo %unowned_result%
+if "%unowned_result%"=="0" (
+    start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%evidence%\unowned-recovery.log"
+    >"%evidence%\scenario-result.txt" echo failure unowned_destination_accepted
+    echo ERROR: MSI accepted an unrelated existing installation directory.
+    exit /b 1
+)
+if not "%unowned_result%"=="1603" exit /b 1
+"%system_bin%\findstr.exe" /l /c:"SynergyRejectInstallRoot" "%evidence%\unowned-install.log" >nul || exit /b 1
+"%system_bin%\fc.exe" /b "%evidence%\unowned-sentinel.txt" "%existing%\unrelated.txt" >nul || exit /b 1
+"%system_bin%\icacls.exe" "%existing%" /save "%evidence%\unowned-after.sddl" /T > "%evidence%\unowned-after.txt" || exit /b 1
+"%system_bin%\fc.exe" /b "%evidence%\unowned-before.sddl" "%evidence%\unowned-after.sddl" >nul || exit /b 1
+if exist "%existing%\bin" exit /b 1
+"%system_bin%\sc.exe" query "%service_name%" > "%evidence%\unowned-service.txt" 2>&1
+if not "%ERRORLEVEL%"=="1060" exit /b 1
+del "%existing%\unrelated.txt" || exit /b 1
+rd "%existing%" || exit /b 1
+echo PASS: unrelated installation directory rejected with contents and access rules preserved.
 exit /b 0
 
 :verify_program_acl
