@@ -176,7 +176,7 @@ void ConfigReadTests::parsesScreensAndLinks()
       "  alpha:\n"
       "    right = beta\n"
       "  beta:\n"
-      "    left = alpha\n"
+      "    left=alpha\n"
       "end\n"
   );
 
@@ -199,6 +199,7 @@ void ConfigReadTests::parsesGlobalOptions()
   std::istringstream input(
       "section: options\n"
       "  clipboardSharing = true\n"
+      "  switchDelay=500\n"
       "end\n"
   );
 
@@ -211,6 +212,7 @@ void ConfigReadTests::parsesGlobalOptions()
   const auto option = options->find(kOptionClipboardSharing);
   QVERIFY(option != options->end());
   QVERIFY(option->second != 0);
+  QCOMPARE(options->at(kOptionScreenSwitchDelay), 500);
 }
 
 void ConfigReadTests::skipsWhitespaceOnlyLines()
@@ -452,6 +454,12 @@ void ConfigReadTests::rejectsReloadAndPreservesState_data()
                                           << 2u << QStringLiteral("invalid argument");
   QTest::newRow("option-invalid-integer-secondary") << std::string("section: options\n  switchCornerSize = nope\nend\n")
                                                     << 2u << QStringLiteral("invalid integer argument");
+  QTest::newRow("option-missing-equals") << std::string("section: options\n  switchDelay 500\nend\n") << 2u
+                                         << QStringLiteral("expected =");
+  QTest::newRow(
+      "link-missing-equals"
+  ) << std::string("section: screens\n  alpha:\n  beta:\nend\nsection: links\n  alpha:\n    right xbeta\nend\n")
+    << 7u << QStringLiteral("expected =");
   QTest::newRow("screen-slash") << std::string("section: screens\n  bad/name:\nend\n") << 2u
                                 << QStringLiteral("invalid screen name");
   QTest::newRow("screen-space") << std::string("section: screens\n  bad name:\nend\n") << 2u
