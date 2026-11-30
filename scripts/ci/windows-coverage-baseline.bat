@@ -31,7 +31,7 @@ for /f "tokens=1,2,3" %%A in ("%SYNERGY_CI_VCPKG_CONFIG%") do (
   set "VCPKG_MANIFEST=%%C"
 )
 if not defined VCPKG_TOOLCHAIN exit /b 1
-cmake -S . -B build-coverage -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSKIP_BUILD_TESTS=ON -DSYNERGY_ENABLE_INTERACTIVE_TESTS=OFF -DSYNERGY_ENABLE_LTO=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DSYNERGY_CI_QT_NOTICES="%SYNERGY_CI_QT_NOTICES%" -DSYNERGY_CI_QT_NOTICES_SHA256="%SYNERGY_CI_QT_NOTICES_SHA256%" -DCMAKE_C_COMPILER="!CLANGCL!" -DCMAKE_CXX_COMPILER="!CLANGCL!" "-DCMAKE_MT:FILEPATH=!SDK_MT!" -DCMAKE_EXE_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_SHARED_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_C_FLAGS="/clang:-fprofile-instr-generate /clang:-fcoverage-mapping" -DCMAKE_CXX_FLAGS="/EHsc /clang:-fprofile-instr-generate /clang:-fcoverage-mapping /clang:-Wno-error=cast-function-type-mismatch /clang:-Wno-error=braced-scalar-init" !VCPKG_TOOLCHAIN! !VCPKG_TRIPLET! !VCPKG_MANIFEST! > build-coverage\coverage\configure.txt 2>&1 || exit /b 1
+cmake -S . -B build-coverage -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSKIP_BUILD_TESTS=ON -DSYNERGY_ENABLE_INTERACTIVE_TESTS=OFF -DSYNERGY_ENABLE_LTO=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DSYNERGY_CI_QT_NOTICES="%SYNERGY_CI_QT_NOTICES%" -DSYNERGY_CI_QT_NOTICES_SHA256="%SYNERGY_CI_QT_NOTICES_SHA256%" -DCMAKE_C_COMPILER="!CLANGCL!" -DCMAKE_CXX_COMPILER="!CLANGCL!" "-DCMAKE_MT:FILEPATH=!SDK_MT!" -DCMAKE_EXE_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_SHARED_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_MODULE_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_C_FLAGS="/clang:-fprofile-instr-generate /clang:-fcoverage-mapping" -DCMAKE_CXX_FLAGS="/EHsc /clang:-fprofile-instr-generate /clang:-fcoverage-mapping /clang:-Wno-error=cast-function-type-mismatch /clang:-Wno-error=braced-scalar-init" !VCPKG_TOOLCHAIN! !VCPKG_TRIPLET! !VCPKG_MANIFEST! > build-coverage\coverage\configure.txt 2>&1 || exit /b 1
 if /i "%~1"=="object-probe" goto :object_probe
 if /i "%~1"=="core-entry-probe" goto :core_entry_probe
 rem Use the runner's separate LLVM distribution for COFF section alignment.
@@ -73,6 +73,12 @@ if !ENTRY_COUNT! GTR 0 (
 rem Enumerate production compiler objects; archives may corrupt COFF coverage section boundaries.
 for /r build-coverage\src\apps %%B in (*.obj) do if exist "%%~fB" echo -object="%%~fB">>build-coverage\coverage\objects.rsp
 for /r build-coverage\src\lib %%B in (*.obj) do if exist "%%~fB" echo -object="%%~fB">>build-coverage\coverage\objects.rsp
+set "MSI_ACTION_OBJECT=%CD%\build-coverage\deploy\CMakeFiles\SynergyInstallRoot.dir\windows\SynergyInstallRoot.cpp.obj"
+if not exist "!MSI_ACTION_OBJECT!" (
+  echo ERROR: Missing product MSI custom action object: "!MSI_ACTION_OBJECT!".
+  exit /b 1
+)
+>>build-coverage\coverage\objects.rsp echo -object="!MSI_ACTION_OBJECT!"
 (
   echo only_zero_coverage_input
   echo 0
@@ -90,7 +96,10 @@ if !ENTRY_COUNT! GTR 0 (
 findstr /i /c:"Unicode.cpp" build-coverage\coverage\coverage.json >nul || exit /b 1
 rem Collect per-object evidence without changing the existing baseline result.
 cmake "-DCOVERAGE_BUILD=%CD%/build-coverage" "-DCOV_READER=!COV_READER!" "-DENTRY_COUNT=!ENTRY_COUNT!" "-DPROFILE_TOOL=!LLVM_BIN!llvm-profdata.exe" -P "%~dp0windows-coverage-objects.cmake" > build-coverage\coverage\object-lcov.txt 2>&1
-if errorlevel 1 echo WARNING: Per-object LCOV evidence is incomplete. See build-coverage\coverage\object-lcov.txt.
+if errorlevel 1 (
+  echo ERROR: Per-object LCOV evidence is incomplete. See build-coverage\coverage\object-lcov.txt.
+  exit /b 1
+)
 if not "%TEST_STATUS%"=="0" exit /b %TEST_STATUS%
 if not "%ENTRY_STATUS%"=="0" exit /b %ENTRY_STATUS%
 if not "%PROFILE_STATUS%"=="0" exit /b %PROFILE_STATUS%
