@@ -13,7 +13,7 @@ REM  Compatible with both `cmd /c` and PowerShell invocation. ASCII-only on
 REM  purpose so console code pages cannot corrupt output or parsing.
 REM ============================================================================
 
-setlocal enabledelayedexpansion
+setlocal disabledelayedexpansion
 
 set "SCRIPT_DIR=%~dp0"
 set "REPO_ROOT=%SCRIPT_DIR%.."
@@ -43,31 +43,39 @@ if not defined BASELINE (
 )
 echo Baseline (from vcpkg.json): %BASELINE%
 
-REM --- clone if absent --------------------------------------------------------
-REM 网络抖动很常见，clone 失败重试最多 3 次（每次先清理半成品目录）。
+REM --- initialize if absent --------------------------------------------------
+REM Keep existing directories intact: they may contain dependency downloads.
 if not exist "%VCPKG_DIR%\.git" (
-    set "CLONE_OK="
-    for /l %%i in (1,1,3) do (
-        if not defined CLONE_OK (
-            echo Cloning vcpkg ^(shallow^) into vendor\vcpkg ... ^(attempt %%i/3^)
-            if exist "%VCPKG_DIR%" rmdir /s /q "%VCPKG_DIR%"
-            git clone --depth 1 "%VCPKG_REPO%" "%VCPKG_DIR%"
-            if not errorlevel 1 set "CLONE_OK=1"
-        )
-    )
-    if not defined CLONE_OK (
-        echo [ERROR] git clone failed after 3 attempts. Check network / proxy.
+    if exist "%VCPKG_DIR%" (
+        echo [ERROR] vendor\vcpkg exists but has no .git entry. Its files were preserved.
         exit /b 1
     )
+    git -c init.defaultBranch=master init -q "%VCPKG_DIR%" || exit /b 1
 )
 
-REM --- make sure the pinned baseline commit is present ------------------------
-git -C "%VCPKG_DIR%" rev-parse --verify --quiet "%BASELINE%" >nul 2>&1
+REM Never fall back to the parent repository if the local Git metadata is invalid.
+git -C "%VCPKG_DIR%" --git-dir=.git rev-parse --git-dir >nul || exit /b 1
+git -C "%VCPKG_DIR%" --git-dir=.git remote get-url origin >nul 2>&1
 if errorlevel 1 (
-    echo Fetching pinned baseline commit ...
-    git -C "%VCPKG_DIR%" fetch --depth 1 origin "%BASELINE%"
-    if errorlevel 1 (
-        echo [ERROR] Failed to fetch baseline %BASELINE%
+    git -C "%VCPKG_DIR%" --git-dir=.git remote add origin "%VCPKG_REPO%" || exit /b 1
+)
+
+REM --- fetch only the pinned baseline; an interrupted fetch can be rerun -----
+git -C "%VCPKG_DIR%" cat-file -e "%BASELINE%^{tree}" 2>nul
+if errorlevel 1 (
+    set "FETCH_OK="
+    for /l %%i in (1,1,3) do (
+        if not defined FETCH_OK (
+            echo Fetching pinned baseline commit ... ^(attempt %%i/3^)
+            git -C "%VCPKG_DIR%" fetch --depth 1 origin "%BASELINE%"
+            if not errorlevel 1 (
+                git -C "%VCPKG_DIR%" cat-file -e "%BASELINE%^{tree}" 2>nul
+                if not errorlevel 1 set "FETCH_OK=1"
+            )
+        )
+    )
+    if not defined FETCH_OK (
+        echo [ERROR] Failed to fetch baseline %BASELINE% after 3 attempts.
         exit /b 1
     )
 )
@@ -78,17 +86,16 @@ if errorlevel 1 (
 )
 
 REM --- bootstrap the vcpkg tool ----------------------------------------------
-REM vcpkg 工具从 GitHub 下载 exe，失败重试最多 3 次。
+REM Try downloading the vcpkg tool from GitHub up to three times.
 if not exist "%VCPKG_DIR%\vcpkg.exe" (
     set "BOOTSTRAP_OK="
     for /l %%i in (1,1,3) do (
         if not defined BOOTSTRAP_OK (
             echo Bootstrapping vcpkg tool ... ^(attempt %%i/3^)
-            pushd "%VCPKG_DIR%"
-            call bootstrap-vcpkg.bat -disableMetrics
-            set "BOOTSTRAP_RC=!errorlevel!"
+            pushd "%VCPKG_DIR%" || exit /b 1
+            call ".\bootstrap-vcpkg.bat" -disableMetrics
+            if not errorlevel 1 set "BOOTSTRAP_OK=1"
             popd
-            if "!BOOTSTRAP_RC!"=="0" set "BOOTSTRAP_OK=1"
         )
     )
     if not defined BOOTSTRAP_OK (

@@ -1,60 +1,60 @@
 @echo off
 REM ============================================================================
-REM  一键构建.bat  --  One-click build for TuPig Synergy (Windows)
+REM  One-click build for TuPig Synergy (Windows).
 REM
-REM  这个脚本把"环境准备 + 构建"合成一步，用户双击即可：
-REM    1. 检查并自动安装缺失的工具链（CMake / MSVC / Git），需要管理员权限
-REM    2. 引导仓库内 vcpkg（首次约 63MB，之后复用）
-REM    3. 配置并编译（依赖走本地二进制缓存，第二次起秒级复用）
+REM  Double-click to prepare the toolchain and build:
+REM    1. Install missing CMake, MSVC and Git tools (requires elevation).
+REM    2. Bootstrap the repository-local vcpkg.
+REM    3. Configure and build, reusing the local dependency cache.
 REM
-REM  纯 cmd 批处理，兼容 cmd /c 与 PowerShell 调用；ASCII 之外只用于注释。
-REM  非管理员运行时会自动请求提权（UAC）。
+REM  ASCII-only batch script for cmd /c and PowerShell callers.
+REM  Requests elevation when not running as administrator.
 REM ============================================================================
 
-setlocal enabledelayedexpansion
+setlocal disabledelayedexpansion
 
 set "SCRIPT_DIR=%~dp0"
-set "REPO_ROOT=%SCRIPT_DIR%."
+set "SYNERGY_BUILD_ENTRY=%~f0"
 
 echo.
 echo ============================================================
-echo   TuPig Synergy - One-click Build / 一键构建
+echo   TuPig Synergy - One-click Build
 echo ============================================================
 echo.
 
-REM --- 1. 管理员权限：需要装工具链时提权 -------------------------------------
-net session >nul 2>&1
-if %errorlevel% neq 0 (
-    echo [INFO] 需要管理员权限来安装工具链，正在请求提权...
+REM --- 1. Request elevation for toolchain installation -----------------------
+fltmc >nul 2>&1
+if errorlevel 1 (
+    if /i "%~1"=="--elevated" (
+        echo [ERROR] Administrator check failed after elevation.
+        exit /b 1
+    )
     echo [INFO] Requesting administrator privileges...
-    powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
-    exit /b 0
+    goto :request_elevation
 )
-echo [OK] 管理员权限已就绪 / Administrator ready
+echo [OK] Administrator ready
 echo.
 
-REM --- 2. 环境准备（幂等：已装的会跳过）-------------------------------------
+REM --- 2. Prepare the build environment -------------------------------------
 echo ============================================================
-echo   Step 1/2: 准备构建环境 / Preparing build environment
+echo   Step 1/2: Preparing build environment
 echo ============================================================
 call "%SCRIPT_DIR%setup.bat"
 if errorlevel 1 (
     echo.
-    echo [ERROR] 环境准备失败，请查看上方输出。
     echo [ERROR] Environment setup failed; see output above.
     pause
     exit /b 1
 )
 echo.
 
-REM --- 3. 构建（依赖缓存：第二次起极快）-------------------------------------
+REM --- 3. Build with the local dependency cache ------------------------------
 echo ============================================================
-echo   Step 2/2: 构建 / Building
+echo   Step 2/2: Building
 echo ============================================================
 call "%SCRIPT_DIR%scripts\build.bat" release
 if errorlevel 1 (
     echo.
-    echo [ERROR] 构建失败，请查看上方输出。
     echo [ERROR] Build failed; see output above.
     pause
     exit /b 1
@@ -62,13 +62,16 @@ if errorlevel 1 (
 
 echo.
 echo ============================================================
-echo   构建完成 / Build complete
+echo   Build complete
 echo ============================================================
-echo   输出目录 / Output: build\bin\Release
+echo   Output: build\bin\Release
 echo.
-echo   以后再次构建只需运行：scripts\build.bat release
-echo   (依赖已缓存，第二次起很快 / dependencies cached, fast on re-run)
+echo   To build again: scripts\build.bat release
 echo.
 pause
 endlocal
 exit /b 0
+
+:request_elevation
+powershell -NoProfile -Command "try { $child = Start-Process -FilePath $env:SYNERGY_BUILD_ENTRY -ArgumentList '--elevated' -Verb RunAs -Wait -PassThru -ErrorAction Stop; exit $child.ExitCode } catch { Write-Error $_; exit 1 }"
+exit /b %errorlevel%

@@ -129,9 +129,9 @@ scripts\build.bat release
 ./scripts/build.sh release
 ```
 
-> **构建加速 / Build acceleration**：`vendor/vcpkg-cache/` 是 vcpkg 的本地二进制缓存。依赖编译一次后，重新构建（切换分支、清理 `build/`）会直接复用，不再重编。缓存目录已被 `.gitignore` 忽略，不会入库。
+> **构建加速 / Build acceleration**：构建使用 vcpkg 的默认本机缓存，不覆盖已有的 `VCPKG_BINARY_SOURCES` 设置。只要依赖和构建配置没变，切换分支或清理 `build/` 后也能复用缓存，不用重编。
 >
-> `vendor/vcpkg-cache/` is the local vcpkg binary cache. Dependencies are compiled once and reused on rebuilds (branch switches, `build/` cleanups). The cache is git-ignored and never committed.
+> Builds use vcpkg's default local binary cache and respect any existing `VCPKG_BINARY_SOURCES` setting. When the dependencies and build settings still match, switching branches or cleaning `build/` can reuse cached packages.
 
 | Platform / 平台 | GUI | Core | Daemon |
 |---|---|---|---|

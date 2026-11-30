@@ -21,10 +21,11 @@ REM  Compatible with both `cmd /c` and PowerShell invocation. ASCII-only on
 REM  purpose so console code pages cannot corrupt output or parsing.
 REM ============================================================================
 
-setlocal enabledelayedexpansion
+setlocal disabledelayedexpansion
 
 set "SCRIPT_DIR=%~dp0"
 set "REPO_ROOT=%SCRIPT_DIR%.."
+setlocal enabledelayedexpansion
 
 REM --- build type -------------------------------------------------------------
 set "BUILD_TYPE=%~1"
@@ -54,18 +55,30 @@ echo.
 
 REM --- required host tools ----------------------------------------------------
 where git >nul 2>&1
+if errorlevel 1 if exist "%ProgramFiles%\Git\cmd\git.exe" set "PATH=!PATH!;%ProgramFiles%\Git\cmd"
+where git >nul 2>&1
 if errorlevel 1 (
-    echo [ERROR] git not found in PATH.
+    echo [ERROR] git not found in PATH or the default install directory.
     echo         Install Git for Windows, then re-run.
     exit /b 1
 )
 
-where cmake >nul 2>&1
+setlocal disabledelayedexpansion
+pushd "%REPO_ROOT%" || exit /b 1
+cmake --list-presets >nul 2>&1
+if errorlevel 1 if exist "%ProgramFiles%\CMake\bin\cmake.exe" (
+    set "PATH=%ProgramFiles%\CMake\bin;%PATH%"
+    cmake --list-presets >nul 2>&1
+)
 if errorlevel 1 (
-    echo [ERROR] cmake not found in PATH.
-    echo         Run setup.bat once to install the toolchain, or install CMake 3.25+.
+    echo [ERROR] CMake could not read the project presets.
+    echo         Run setup.bat or check the CMake diagnostics below:
+    cmake --list-presets
+    popd
     exit /b 1
 )
+popd
+setlocal enabledelayedexpansion
 
 REM --- locate Visual Studio ---------------------------------------------------
 REM vswhere.exe ships with the VS Installer, which is always a 32-bit tool, so it
@@ -128,20 +141,21 @@ if errorlevel 1 (
 )
 
 REM --- bootstrap vcpkg (repository-local) -------------------------------------
+set "EXPECTED_GENERATOR=Visual Studio 17 2022"
+if "!VS_MAJOR!"=="18" set "EXPECTED_GENERATOR=Visual Studio 18 2026"
+setlocal disabledelayedexpansion
 call "%SCRIPT_DIR%bootstrap-vcpkg.bat"
 if errorlevel 1 (
     echo [ERROR] vcpkg bootstrap failed.
     exit /b 1
 )
 
-pushd "%REPO_ROOT%"
+pushd "%REPO_ROOT%" || exit /b 1
 
 REM A cache from the other Visual Studio generator cannot be reused. Keep
 REM vcpkg_installed so the dependencies are not downloaded again.
 if exist "%REPO_ROOT%\build\CMakeCache.txt" (
-    set "EXPECTED_GENERATOR=Visual Studio 17 2022"
-    if "!VS_MAJOR!"=="18" set "EXPECTED_GENERATOR=Visual Studio 18 2026"
-    findstr /C:"CMAKE_GENERATOR:INTERNAL=!EXPECTED_GENERATOR!" "%REPO_ROOT%\build\CMakeCache.txt" >nul
+    findstr /X /L /C:"CMAKE_GENERATOR:INTERNAL=%EXPECTED_GENERATOR%" "%REPO_ROOT%\build\CMakeCache.txt" >nul
     if errorlevel 1 (
         echo Removing CMake cache from a different Visual Studio generator.
         del /q "%REPO_ROOT%\build\CMakeCache.txt"
