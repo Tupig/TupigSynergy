@@ -120,7 +120,10 @@ create_test(
 )
 target_include_directories(NativeDesignTests PRIVATE ${CMAKE_SOURCE_DIR}/src/lib/gui)
 target_sources(NativeDesignTests PRIVATE ${CMAKE_SOURCE_DIR}/src/apps/res/branding/synergy.qrc)
-target_compile_definitions(NativeDesignTests PRIVATE UI_TEST_TRANSLATIONS_DIR="${CMAKE_BINARY_DIR}/translations")
+# lrelease outputs the .qm files into this directory's CMAKE_CURRENT_BINARY_DIR
+# (src/translations was moved under src/, so the old ${CMAKE_BINARY_DIR}/translations
+# no longer holds them).
+target_compile_definitions(NativeDesignTests PRIVATE UI_TEST_TRANSLATIONS_DIR="${CMAKE_BINARY_DIR}/src/translations")
 if(TARGET app_translations)
   add_dependencies(NativeDesignTests app_translations)
   add_custom_command(TARGET NativeDesignTests POST_BUILD
@@ -144,7 +147,7 @@ create_test(
 )
 target_include_directories(LayoutAcceptanceTests PRIVATE ${CMAKE_SOURCE_DIR}/src/lib/gui)
 target_sources(LayoutAcceptanceTests PRIVATE ${CMAKE_SOURCE_DIR}/src/apps/res/branding/synergy.qrc)
-target_compile_definitions(LayoutAcceptanceTests PRIVATE UI_TEST_TRANSLATIONS_DIR="${CMAKE_BINARY_DIR}/translations")
+target_compile_definitions(LayoutAcceptanceTests PRIVATE UI_TEST_TRANSLATIONS_DIR="${CMAKE_BINARY_DIR}/src/translations")
 if(TARGET app_translations)
   add_dependencies(LayoutAcceptanceTests app_translations)
   add_custom_command(TARGET LayoutAcceptanceTests POST_BUILD
