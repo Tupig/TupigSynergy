@@ -148,6 +148,58 @@ void ServerTests::clipboardSharingPolicy()
   QCOMPARE(fixture.platform->clipboardReads, shares ? static_cast<int>(kClipboardEnd) + 1 : 0);
 }
 
+void ServerTests::forwardsOnlyCurrentClipboardChangesWithinLimit()
+{
+  protocol_test::ServerFixture fixture(true, Direction::Right, true);
+  QVERIFY(fixture.config.addOption("", kOptionClipboardSharing, 1));
+  QVERIFY(fixture.config.addOption("", kOptionClipboardSharingSize, 1));
+  QVERIFY(fixture.server->setConfig(fixture.config));
+
+  fixture.switchTo("secondary");
+  fixture.events.drain();
+  auto &written = fixture.secondaryStream->written;
+  QVERIFY(written.find("CINN") != std::string::npos);
+  written.clear();
+
+  const auto dispatchClipboard = [&](EventTypes type, uint32_t sequence) {
+    IScreen::ClipboardInfo info{0, sequence};
+    const bool handled = fixture.events.dispatchEvent(
+        Event(type, fixture.primary.getEventTarget(), &info, Event::EventFlags::DontFreeData)
+    );
+    fixture.events.drain();
+    return handled;
+  };
+  constexpr uint32_t currentSequence = 4;
+  const std::string original = "first synthetic clipboard payload";
+  fixture.platform->clipboardText = original;
+  QVERIFY(dispatchClipboard(EventTypes::ClipboardGrabbed, currentSequence));
+  QVERIFY(written.find("CCLP") != std::string::npos);
+  QVERIFY(written.find(original) != std::string::npos);
+  written.clear();
+
+  const int reads = fixture.platform->clipboardReads;
+  fixture.platform->clipboardText = "stale synthetic clipboard payload";
+  QVERIFY(dispatchClipboard(EventTypes::ClipboardChanged, currentSequence - 1));
+  QCOMPARE(fixture.platform->clipboardReads, reads);
+  QVERIFY(written.empty());
+
+  fixture.platform->clipboardText = original;
+  QVERIFY(dispatchClipboard(EventTypes::ClipboardChanged, currentSequence));
+  QCOMPARE(fixture.platform->clipboardReads, reads + 1);
+  QVERIFY(written.empty());
+
+  fixture.platform->clipboardText.assign(2048, 'x');
+  QVERIFY(dispatchClipboard(EventTypes::ClipboardChanged, currentSequence));
+  QCOMPARE(fixture.platform->clipboardReads, reads + 2);
+  QVERIFY(written.empty());
+
+  const std::string replacement = "replacement synthetic clipboard payload";
+  fixture.platform->clipboardText = replacement;
+  QVERIFY(dispatchClipboard(EventTypes::ClipboardChanged, currentSequence));
+  QCOMPARE(fixture.platform->clipboardReads, reads + 3);
+  QVERIFY(written.find(replacement) != std::string::npos);
+}
+
 void ServerTests::SwitchToScreenInfo_alloc_screen()
 {
   auto actual = new Server::SwitchToScreenInfo("test");

@@ -38,6 +38,7 @@ private Q_SLOTS:
   void configurationWithoutPrimaryIsRejected();
   void clipboardSharingPolicy_data();
   void clipboardSharingPolicy();
+  void forwardsOnlyCurrentClipboardChangesWithinLimit();
   void loopbackClientSwitchesAndReconnects_data();
   void loopbackClientSwitchesAndReconnects();
   void loopbackClientListenerCapsPendingConnections();
