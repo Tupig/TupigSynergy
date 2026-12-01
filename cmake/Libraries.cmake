@@ -24,7 +24,9 @@ macro(configure_libs)
   elseif(MSVC)
     # /MP for parallel compilation; /MT for static CRT (vcpkg x64-windows-static triplet).
     # Do NOT add /MD here — it conflicts with vcpkg static triplets.
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /MP")
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+      set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /MP")
+    endif()
     set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /O2 /Ob2")
     list(APPEND libs Wtsapi32 Userenv Wininet comsuppw Shlwapi version)
     add_definitions(
