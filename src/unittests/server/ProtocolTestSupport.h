@@ -35,8 +35,8 @@ public:
   {
     for (auto &event : pending)
       release(event);
-    for (auto *timer : timers)
-      delete timer;
+    for (const auto &entry : timers)
+      delete entry.first;
   }
 
   void addHandler(EventTypes type, void *target, const EventHandler &handler) override
@@ -82,10 +82,10 @@ public:
       release(event);
     }
   }
-  EventQueueTimer *newOneShotTimer(double, void *) override
+  EventQueueTimer *newOneShotTimer(double, void *target) override
   {
     auto *timer = new EventQueueTimer;
-    timers.insert(timer);
+    timers.emplace(timer, target);
     return timer;
   }
   EventQueueTimer *newTimer(double duration, void *target) override
@@ -116,7 +116,15 @@ public:
   }
   EventQueueTimer *firstTimer() const
   {
-    return timers.empty() ? nullptr : *timers.begin();
+    return timers.empty() ? nullptr : timers.begin()->first;
+  }
+  EventQueueTimer *timerForTarget(void *target) const
+  {
+    for (const auto &[timer, timerTarget] : timers) {
+      if (target == timerTarget)
+        return timer;
+    }
+    return nullptr;
   }
 
 private:
@@ -130,7 +138,7 @@ private:
   std::map<std::pair<EventTypes, void *>, EventHandler> handlers;
   std::map<EventTypes, int> counts;
   std::deque<Event> pending;
-  std::set<EventQueueTimer *> timers;
+  std::map<EventQueueTimer *, void *> timers;
 };
 
 class Stream : public MemoryStream

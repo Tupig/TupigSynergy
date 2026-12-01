@@ -19,6 +19,8 @@ private Q_SLOTS:
   void crossingMissingNeighborDoesNotSwitch();
   void deniedLeaveDoesNotEnterSecondary();
   void pressedMousePreventsEdgeSwitch();
+  void delayedEdgeSwitchHonorsModifiersAndTimer_data();
+  void delayedEdgeSwitchHonorsModifiersAndTimer();
   void explicitSwitchReturnsToPrimary();
   void unknownTargetDoesNotSwitch();
   void configurationWithoutPrimaryIsRejected();
