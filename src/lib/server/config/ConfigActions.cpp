@@ -174,7 +174,7 @@ void Config::parseAction(
   }
 
   else if (name == "switchToNextScreen") {
-    if (!args.empty()) {
+    if (!args.empty() && (args.size() != 1 || !args.front().empty())) {
       throw ServerConfigReadException(s, "syntax for action: switchToNextScreen");
     }
 

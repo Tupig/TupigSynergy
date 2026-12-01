@@ -303,13 +303,12 @@ void ConfigReadContext::parseNameWithArgs(
     i = j;
 
     // trim whitespace
-    j = arg.find_first_not_of(" \t");
-    if (j != std::string::npos) {
-      arg.erase(0, j);
-    }
-    j = arg.find_last_not_of(" \t");
-    if (j != std::string::npos) {
-      arg.erase(j + 1);
+    const auto first = arg.find_first_not_of(" \t");
+    if (first == std::string::npos) {
+      arg.clear();
+    } else {
+      arg.erase(arg.find_last_not_of(" \t") + 1);
+      arg.erase(0, first);
     }
 
     // save arg

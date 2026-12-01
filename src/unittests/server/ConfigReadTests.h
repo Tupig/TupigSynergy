@@ -16,6 +16,10 @@ private Q_SLOTS:
   void roundTripsListenAddress_data();
   void roundTripsListenAddress();
   void roundTripsSharingLayout();
+  void roundTripsHotkeyActions_data();
+  void roundTripsHotkeyActions();
+  void rejectsMalformedActionLists_data();
+  void rejectsMalformedActionLists();
   void parsesGlobalCornerToggles();
   void rejectsExtraGlobalCornerValues();
   void parsesScreensAndLinks();
