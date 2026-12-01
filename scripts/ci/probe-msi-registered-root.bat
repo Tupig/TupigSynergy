@@ -26,7 +26,12 @@ if not exist "%compiler_resources%\lib\windows\clang_rt.profile-x86_64.lib" exit
 set "LIB=%compiler_resources%\lib\windows;%LIB%"
 set "cov_reader=%ProgramFiles%\LLVM\bin\llvm-cov.exe"
 if not exist "%cov_reader%" exit /b 1
-"%clangcl%" /nologo /EHsc /std:c++20 /MT /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /clang:-fprofile-instr-generate /clang:-fcoverage-mapping /Fo"%test_root%\root.obj" /Fe"%test_root%\root.exe" scripts\ci\probe-msi-registered-root.cpp msi.lib advapi32.lib clang_rt.profile-x86_64.lib > "%report%\build.log" 2>&1
+"%clangcl%" /nologo /EHsc /std:c++20 /MT /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /clang:-fprofile-instr-generate /clang:-fcoverage-mapping /c /Fo"%test_root%\root.obj" scripts\ci\probe-msi-registered-root.cpp > "%report%\build.log" 2>&1
+if errorlevel 1 (
+  type "%report%\build.log"
+  exit /b 1
+)
+"%clangcl%" /nologo /MT /Fe"%test_root%\root.exe" "%test_root%\root.obj" /link msi.lib advapi32.lib clang_rt.profile-x86_64.lib >> "%report%\build.log" 2>&1
 if errorlevel 1 (
   type "%report%\build.log"
   exit /b 1
