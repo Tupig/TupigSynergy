@@ -9,16 +9,22 @@ add_subdirectory(update)
 if(WIN32)
   set(extra_libs version)
 endif()
+if(TARGET app_translations)
+  # create_test puts these executables next to each other. Stage their
+  # catalogues once so parallel links cannot overwrite the same files.
+  set(gui_test_translation_dir "$<TARGET_FILE_DIR:R3OptionContractTests>/translations")
+  add_custom_target(gui_test_translations
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${gui_test_translation_dir}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SYNERGY_TRANSLATION_FILES}
+      "${gui_test_translation_dir}" COMMAND_EXPAND_LISTS VERBATIM)
+  add_dependencies(gui_test_translations app_translations)
+endif()
 foreach(r3_test R3OptionContractTests R3SerializationTests R3RuntimeContextTests R3VisualContractTests R3TrayQuitTests)
   create_test(NAME ${r3_test} DEPENDS gui LIBS ${extra_libs}
     SOURCE ${r3_test}.cpp WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui")
   target_include_directories(${r3_test} PRIVATE ${CMAKE_SOURCE_DIR}/src/lib/gui)
-  if(TARGET app_translations)
-    add_dependencies(${r3_test} app_translations)
-    add_custom_command(TARGET ${r3_test} POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${r3_test}>/translations"
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SYNERGY_TRANSLATION_FILES}
-        "$<TARGET_FILE_DIR:${r3_test}>/translations" COMMAND_EXPAND_LISTS VERBATIM)
+  if(TARGET gui_test_translations)
+    add_dependencies(${r3_test} gui_test_translations)
   endif()
   if(UNIX AND NOT APPLE)
     set_property(TEST ${r3_test} APPEND PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -121,15 +127,8 @@ create_test(
 target_include_directories(NativeDesignTests PRIVATE ${CMAKE_SOURCE_DIR}/src/lib/gui)
 target_sources(NativeDesignTests PRIVATE ${CMAKE_SOURCE_DIR}/src/apps/res/branding/synergy.qrc)
 target_compile_definitions(NativeDesignTests PRIVATE UI_TEST_TRANSLATIONS_DIR="${CMAKE_BINARY_DIR}/translations")
-if(TARGET app_translations)
-  add_dependencies(NativeDesignTests app_translations)
-  add_custom_command(TARGET NativeDesignTests POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:NativeDesignTests>/translations"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SYNERGY_TRANSLATION_FILES}
-      "$<TARGET_FILE_DIR:NativeDesignTests>/translations"
-    COMMAND_EXPAND_LISTS
-    VERBATIM
-  )
+if(TARGET gui_test_translations)
+  add_dependencies(NativeDesignTests gui_test_translations)
 endif()
 if(UNIX AND NOT APPLE)
   set_property(TEST NativeDesignTests APPEND PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -145,15 +144,8 @@ create_test(
 target_include_directories(LayoutAcceptanceTests PRIVATE ${CMAKE_SOURCE_DIR}/src/lib/gui)
 target_sources(LayoutAcceptanceTests PRIVATE ${CMAKE_SOURCE_DIR}/src/apps/res/branding/synergy.qrc)
 target_compile_definitions(LayoutAcceptanceTests PRIVATE UI_TEST_TRANSLATIONS_DIR="${CMAKE_BINARY_DIR}/translations")
-if(TARGET app_translations)
-  add_dependencies(LayoutAcceptanceTests app_translations)
-  add_custom_command(TARGET LayoutAcceptanceTests POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:LayoutAcceptanceTests>/translations"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SYNERGY_TRANSLATION_FILES}
-      "$<TARGET_FILE_DIR:LayoutAcceptanceTests>/translations"
-    COMMAND_EXPAND_LISTS
-    VERBATIM
-  )
+if(TARGET gui_test_translations)
+  add_dependencies(LayoutAcceptanceTests gui_test_translations)
 endif()
 if(UNIX AND NOT APPLE)
   set_property(TEST LayoutAcceptanceTests APPEND PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -221,12 +213,8 @@ add_custom_command(TARGET MainWindowFlowTests POST_BUILD
     "$<TARGET_FILE:${CMAKE_PROJECT_NAME}-core>"
     "$<TARGET_FILE_DIR:MainWindowFlowTests>/$<TARGET_FILE_NAME:${CMAKE_PROJECT_NAME}-core>"
   VERBATIM)
-if(TARGET app_translations)
-  add_dependencies(MainWindowFlowTests app_translations)
-  add_custom_command(TARGET MainWindowFlowTests POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MainWindowFlowTests>/translations"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SYNERGY_TRANSLATION_FILES}
-      "$<TARGET_FILE_DIR:MainWindowFlowTests>/translations" COMMAND_EXPAND_LISTS VERBATIM)
+if(TARGET gui_test_translations)
+  add_dependencies(MainWindowFlowTests gui_test_translations)
 endif()
 if(UNIX AND NOT APPLE)
   set_property(TEST MainWindowFlowTests APPEND PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
