@@ -1,11 +1,11 @@
-name: Windows Coverage Baseline
+name: Windows Native MSI Coverage
 permissions:
   contents: read
 on:
   workflow_dispatch:
     inputs:
       package-type:
-        description: "Compatibility input; coverage never packages."
+        description: "Use snapshot for the disposable MSI coverage run."
         required: false
         default: "snapshot"
         type: choice
@@ -46,12 +46,12 @@ jobs:
           SYNERGY_CI_VCPKG_CONFIG: ${{ steps.get-deps.outputs.vcpkg-cmake-config }}
           SYNERGY_CI_QT_NOTICES: ${{ steps.get-deps.outputs.qt-notice-root }}
           SYNERGY_CI_QT_NOTICES_SHA256: ${{ steps.get-deps.outputs.qt-notice-sha256 }}
-        run: scripts\ci\windows-coverage-baseline.bat
+        run: scripts\ci\windows-coverage-baseline.bat msi-session
       - name: Upload coverage evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: windows-coverage-baseline
+          name: windows-msi-session-coverage
           path: |
             build-coverage/compile_commands.json
             build-coverage/coverage/*.proftext
@@ -63,6 +63,7 @@ jobs:
             build-coverage/coverage/*.lcov
             build-coverage/coverage/objects.rsp
             build-coverage/coverage/object-lcov/
+            build-coverage/coverage/msi-session/
             build-coverage/src/unittests/test-results/MainWindowFlowTests.txt
             build-coverage/src/unittests/test-results/ConfigReadTests.txt
           if-no-files-found: warn

@@ -103,6 +103,10 @@ if(WIX_APP)
   target_compile_definitions(SynergyInstallRoot PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE
     "SYNERGY_WINDOWS_UPGRADE_CODE=L\"{${SYNERGY_WINDOWS_UPGRADE_GUID}}\"")
   target_link_libraries(SynergyInstallRoot PRIVATE msi advapi32)
+  if(SYNERGY_MSI_SESSION_COVERAGE)
+    target_compile_options(SynergyInstallRoot PRIVATE
+      "/clang:-fprofile-instr-generate=${CMAKE_BINARY_DIR}/coverage/entry-msi-%p-%m.profraw")
+  endif()
 
   add_executable(SynergyMsiSequenceExport "${MY_DIR}/SynergyMsiSequenceExport.cpp")
   set_target_properties(SynergyMsiSequenceExport PROPERTIES

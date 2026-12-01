@@ -2,6 +2,8 @@
 rem SPDX-License-Identifier: MIT
 setlocal EnableExtensions EnableDelayedExpansion
 if not defined SYNERGY_CI_VCPKG_CONFIG exit /b 1
+set "MSI_SESSION=OFF"
+if /i "%~1"=="msi-session" set "MSI_SESSION=ON"
 if not defined SYNERGY_CI_QT_NOTICES exit /b 1
 if not defined SYNERGY_CI_QT_NOTICES_SHA256 exit /b 1
 if not exist build-coverage mkdir build-coverage || exit /b 1
@@ -31,7 +33,7 @@ for /f "tokens=1,2,3" %%A in ("%SYNERGY_CI_VCPKG_CONFIG%") do (
   set "VCPKG_MANIFEST=%%C"
 )
 if not defined VCPKG_TOOLCHAIN exit /b 1
-cmake -S . -B build-coverage -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSKIP_BUILD_TESTS=ON -DSYNERGY_ENABLE_INTERACTIVE_TESTS=OFF -DSYNERGY_ENABLE_LTO=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DSYNERGY_CI_QT_NOTICES="%SYNERGY_CI_QT_NOTICES%" -DSYNERGY_CI_QT_NOTICES_SHA256="%SYNERGY_CI_QT_NOTICES_SHA256%" -DCMAKE_C_COMPILER="!CLANGCL!" -DCMAKE_CXX_COMPILER="!CLANGCL!" "-DCMAKE_MT:FILEPATH=!SDK_MT!" -DCMAKE_EXE_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_SHARED_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_MODULE_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_C_FLAGS="/clang:-fprofile-instr-generate /clang:-fcoverage-mapping" -DCMAKE_CXX_FLAGS="/EHsc /clang:-fprofile-instr-generate /clang:-fcoverage-mapping /clang:-Wno-error=cast-function-type-mismatch /clang:-Wno-error=braced-scalar-init" !VCPKG_TOOLCHAIN! !VCPKG_TRIPLET! !VCPKG_MANIFEST! > build-coverage\coverage\configure.txt 2>&1 || exit /b 1
+cmake -S . -B build-coverage -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSKIP_BUILD_TESTS=ON -DSYNERGY_ENABLE_INTERACTIVE_TESTS=OFF -DSYNERGY_ENABLE_LTO=OFF -DSYNERGY_MSI_SESSION_COVERAGE=!MSI_SESSION! -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DSYNERGY_CI_QT_NOTICES="%SYNERGY_CI_QT_NOTICES%" -DSYNERGY_CI_QT_NOTICES_SHA256="%SYNERGY_CI_QT_NOTICES_SHA256%" -DCMAKE_C_COMPILER="!CLANGCL!" -DCMAKE_CXX_COMPILER="!CLANGCL!" "-DCMAKE_MT:FILEPATH=!SDK_MT!" -DCMAKE_EXE_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_SHARED_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_MODULE_LINKER_FLAGS="clang_rt.profile-x86_64.lib" -DCMAKE_C_FLAGS="/clang:-fprofile-instr-generate /clang:-fcoverage-mapping" -DCMAKE_CXX_FLAGS="/EHsc /clang:-fprofile-instr-generate /clang:-fcoverage-mapping /clang:-Wno-error=cast-function-type-mismatch /clang:-Wno-error=braced-scalar-init" !VCPKG_TOOLCHAIN! !VCPKG_TRIPLET! !VCPKG_MANIFEST! > build-coverage\coverage\configure.txt 2>&1 || exit /b 1
 if /i "%~1"=="object-probe" goto :object_probe
 if /i "%~1"=="core-entry-probe" goto :core_entry_probe
 rem Use the runner's separate LLVM distribution for COFF section alignment.
@@ -41,6 +43,7 @@ if not exist "!COV_READER!" exit /b 1
 "!COV_READER!" --version > build-coverage\coverage\reader-version.txt || exit /b 1
 findstr /r /c:"LLVM version 2[0-9]\." build-coverage\coverage\reader-version.txt >nul || exit /b 1
 cmake --build build-coverage --parallel 4 -- -k 0 > build-coverage\coverage\build.txt 2>&1 || exit /b 1
+if /i "!MSI_SESSION!"=="ON" goto :msi_session
 set "QT_QPA_FONTDIR=%SystemRoot%\Fonts"
 set "QT_QPA_PLATFORM=windows"
 set "QT_STYLE_OVERRIDE=fusion"
@@ -103,6 +106,20 @@ if errorlevel 1 (
 if not "%TEST_STATUS%"=="0" exit /b %TEST_STATUS%
 if not "%ENTRY_STATUS%"=="0" exit /b %ENTRY_STATUS%
 if not "%PROFILE_STATUS%"=="0" exit /b %PROFILE_STATUS%
+exit /b 0
+
+:msi_session
+rem Create a real but disposable diagnostic MSI with the instrumented DLL.
+cpack --config build-coverage\CPackConfig.cmake -G WIX -C RelWithDebInfo -B build-coverage\msi-session-package > build-coverage\coverage\msi-package.txt 2>&1 || exit /b 1
+call "%~dp0verify-msi-install-layout.bat" --disposable build-coverage\msi-session-package "%ProgramFiles%\TuPig Synergy MSI Coverage Test" build-coverage\coverage\msi-session > build-coverage\coverage\msi-session.txt 2>&1 || exit /b 1
+set "MSI_OBJECT=%CD%\build-coverage\deploy\CMakeFiles\SynergyInstallRoot.dir\windows\SynergyInstallRoot.cpp.obj"
+if not exist "!MSI_OBJECT!" exit /b 1
+>build-coverage\coverage\msi-profiles.txt type nul
+for %%P in (build-coverage\coverage\entry-msi-*.profraw) do if exist "%%~fP" echo "%%~fP">>build-coverage\coverage\msi-profiles.txt
+"!LLVM_BIN!llvm-profdata.exe" merge -sparse @build-coverage\coverage\msi-profiles.txt -o build-coverage\coverage\msi-session.profdata > build-coverage\coverage\msi-profdata.txt 2>&1 || exit /b 1
+"!COV_READER!" export --format=lcov "-object=!MSI_OBJECT!" -instr-profile=build-coverage\coverage\msi-session.profdata > build-coverage\coverage\msi-session.lcov 2>build-coverage\coverage\msi-lcov-diagnostics.txt || exit /b 1
+findstr /r /c:"^FNDA:[1-9][0-9]*,SynergyResolveInstallRoot$" build-coverage\coverage\msi-session.lcov || exit /b 1
+findstr /r /c:"^FNDA:[1-9][0-9]*,SynergyGuardInstallRoot$" build-coverage\coverage\msi-session.lcov || exit /b 1
 exit /b 0
 
 :core_entry_probe
