@@ -145,6 +145,90 @@ void ServerTests::crossingConnectedEdgeEntersSecondary()
   QCOMPARE(output.substr(4, 4), protocol_test::integers16({expectedX, expectedY}));
 }
 
+void ServerTests::requiresTwoEdgeTapsWithAnInwardRetreat_data()
+{
+  QTest::addColumn<int>("direction");
+  QTest::addColumn<QPoint>("edge");
+  QTest::addColumn<QPoint>("firstRetreat");
+  QTest::addColumn<QPoint>("secondRetreat");
+  QTest::newRow("right") << static_cast<int>(Direction::Right) << QPoint(799, 300) << QPoint(790, 300)
+                         << QPoint(770, 300);
+  QTest::newRow("left") << static_cast<int>(Direction::Left) << QPoint(0, 300) << QPoint(9, 300) << QPoint(29, 300);
+  QTest::newRow("top") << static_cast<int>(Direction::Top) << QPoint(400, 0) << QPoint(400, 9) << QPoint(400, 29);
+  QTest::newRow("bottom") << static_cast<int>(Direction::Bottom) << QPoint(400, 599) << QPoint(400, 590)
+                          << QPoint(400, 570);
+}
+
+void ServerTests::requiresTwoEdgeTapsWithAnInwardRetreat()
+{
+  QFETCH(int, direction);
+  QFETCH(QPoint, edge);
+  QFETCH(QPoint, firstRetreat);
+  QFETCH(QPoint, secondRetreat);
+  protocol_test::ServerFixture fixture(true, static_cast<Direction>(direction));
+  QVERIFY(fixture.config.addOption("", kOptionScreenSwitchTwoTap, 60000));
+  QVERIFY(fixture.server->setConfig(fixture.config));
+  auto &written = fixture.secondaryStream->written;
+  written.clear();
+
+  fixture.movePrimary(edge.x(), edge.y());
+  QVERIFY(fixture.screen.isOnScreen());
+  fixture.movePrimary(edge.x(), edge.y());
+  QVERIFY(fixture.screen.isOnScreen());
+  fixture.movePrimary(firstRetreat.x(), firstRetreat.y());
+  fixture.movePrimary(secondRetreat.x(), secondRetreat.y());
+  QVERIFY(fixture.screen.isOnScreen());
+  QVERIFY(written.find("CINN") == std::string::npos);
+
+  fixture.movePrimary(edge.x(), edge.y());
+  QCOMPARE(fixture.platform->leaves, 1);
+  QVERIFY(!fixture.screen.isOnScreen());
+  QVERIFY(written.find("CINN") != std::string::npos);
+}
+
+void ServerTests::lockedCornersAndScreenOverrides_data()
+{
+  QTest::addColumn<int>("direction");
+  QTest::addColumn<QPoint>("corner");
+  QTest::addColumn<QPoint>("clearEdge");
+  QTest::addColumn<int>("mask");
+  QTest::addColumn<bool>("overridden");
+  QTest::newRow("top-right") << static_cast<int>(Direction::Right) << QPoint(799, 20) << QPoint(799, 300)
+                             << static_cast<int>(s_topRightCornerMask) << false;
+  QTest::newRow("bottom-left") << static_cast<int>(Direction::Left) << QPoint(0, 580) << QPoint(0, 300)
+                               << static_cast<int>(s_bottomLeftCornerMask) << false;
+  QTest::newRow("top-left") << static_cast<int>(Direction::Top) << QPoint(20, 0) << QPoint(400, 0)
+                            << static_cast<int>(s_topLeftCornerMask) << false;
+  QTest::newRow("bottom-right") << static_cast<int>(Direction::Bottom) << QPoint(779, 599) << QPoint(400, 599)
+                                << static_cast<int>(s_bottomRightCornerMask) << false;
+  QTest::newRow("screen-override") << static_cast<int>(Direction::Right) << QPoint(799, 20) << QPoint(799, 300)
+                                   << static_cast<int>(s_topRightCornerMask) << true;
+}
+
+void ServerTests::lockedCornersAndScreenOverrides()
+{
+  QFETCH(int, direction);
+  QFETCH(QPoint, corner);
+  QFETCH(QPoint, clearEdge);
+  QFETCH(int, mask);
+  QFETCH(bool, overridden);
+  protocol_test::ServerFixture fixture(true, static_cast<Direction>(direction));
+  QVERIFY(fixture.config.addOption("", kOptionScreenSwitchCorners, mask));
+  QVERIFY(fixture.config.addOption("", kOptionScreenSwitchCornerSize, 50));
+  if (overridden) {
+    QVERIFY(fixture.config.addOption("primary", kOptionScreenSwitchCorners, 0));
+  }
+  QVERIFY(fixture.server->setConfig(fixture.config));
+  fixture.movePrimary(corner.x(), corner.y());
+  QCOMPARE(fixture.screen.isOnScreen(), !overridden);
+  if (!overridden) {
+    QCOMPARE(fixture.platform->leaves, 0);
+    fixture.movePrimary(clearEdge.x(), clearEdge.y());
+  }
+  QCOMPARE(fixture.platform->leaves, 1);
+  QVERIFY(!fixture.screen.isOnScreen());
+}
+
 void ServerTests::crossingMissingNeighborDoesNotSwitch()
 {
   protocol_test::ServerFixture fixture(false);
