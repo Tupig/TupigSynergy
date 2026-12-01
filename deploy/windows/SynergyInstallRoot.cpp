@@ -131,7 +131,7 @@ bool trustedPrincipal(PSID sid)
          EqualSid(sid, serviceSid.data());
 }
 
-bool protectedDirectory(HANDLE handle, DWORD prohibited, DWORD inheritedProhibited = 0)
+bool protectedDirectory(HANDLE handle, DWORD prohibited, DWORD inheritedProhibited = 0, bool forNewChild = false)
 {
   PSID owner = nullptr;
   PACL acl = nullptr;
@@ -160,6 +160,13 @@ bool protectedDirectory(HANDLE handle, DWORD prohibited, DWORD inheritedProhibit
       break;
     }
     auto *ace = static_cast<ACCESS_ALLOWED_ACE *>(entry);
+    // The CREATOR OWNER template has no effective grant on this directory.
+    // Effective child grants use the concrete owner SID.
+    constexpr BYTE creatorOwnerTemplate = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE | INHERIT_ONLY_ACE;
+    const bool stockTemplate = header->AceFlags == (creatorOwnerTemplate | INHERITED_ACE) ||
+                               (forNewChild && header->AceFlags == creatorOwnerTemplate);
+    if (stockTemplate && IsWellKnownSid(&ace->SidStart, WinCreatorOwnerSid))
+      continue;
     GENERIC_MAPPING mapping{FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
     DWORD rights = ace->Mask;
     MapGenericMask(&rights, &mapping);
@@ -233,7 +240,7 @@ bool safeDestination(const std::wstring &root, bool existingProduct)
     if (directory.handle == INVALID_HANDLE_VALUE) {
       const DWORD error = GetLastError();
       return !existingProduct && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) && !parents.empty() &&
-             protectedDirectory(parents.back().handle, writeTree, writeTree);
+             protectedDirectory(parents.back().handle, writeTree, writeTree, true);
     }
     BY_HANDLE_FILE_INFORMATION info{};
     std::array<wchar_t, kPathLimit> canonical;
