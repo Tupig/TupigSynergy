@@ -6,15 +6,22 @@
 
 #pragma once
 
+#include "arch/Arch.h"
+
 #include <QTest>
 
 class NetworkAddressTests : public QObject
 {
   Q_OBJECT
 private Q_SLOTS:
+  void initTestCase();
   void parsesHostPortFromSingleColon();
   void parsesBracketedIpv6WithPort();
   void parsesUnbracketedLinkLocalWithScopeId();
+  void rejectsPortSuffixWithExtraCharacters_data();
+  void rejectsPortSuffixWithExtraCharacters();
+  void resolvedAddressSurvivesSelfAssignment();
+  void comparesResolvedAndUnresolvedAddresses();
   void keepsHostnameWhenNoPortSuffix();
   void rejectsEmptyPortAfterColon();
   void rejectsNonNumericPort();
@@ -22,4 +29,7 @@ private Q_SLOTS:
   void rejectsMalformedBracketedIpv6();
   void rejectsLinkLocalWithoutScopeId();
   void unresolvedAddressIsInvalid();
+
+private:
+  Arch m_arch;
 };
