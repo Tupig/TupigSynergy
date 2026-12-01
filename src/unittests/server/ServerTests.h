@@ -23,6 +23,8 @@ private Q_SLOTS:
   void crossingOfflineCycleCanExitAtDifferentPosition();
   void deniedLeaveDoesNotEnterSecondary();
   void pressedMousePreventsEdgeSwitch();
+  void delayedEdgeSwitchHonorsModifiersAndTimer_data();
+  void delayedEdgeSwitchHonorsModifiersAndTimer();
   void explicitSwitchReturnsToPrimary();
   void unknownTargetDoesNotSwitch();
   void switchesDirectionAndTogglesActiveScreen();

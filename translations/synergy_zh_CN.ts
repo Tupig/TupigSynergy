@@ -3285,6 +3285,10 @@ Package: %3</source>
         <translation>无法解码媒体按键事件</translation>
     </message>
     <message>
+        <source>Delayed screen switch conditions changed.</source>
+        <translation>延时切屏的条件已经改变，已取消切屏。</translation>
+    </message>
+    <message>
         <source>INCR target mismatch</source>
         <translation>INCR 目标类型不匹配</translation>
     </message>
