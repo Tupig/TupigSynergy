@@ -119,8 +119,7 @@ if not exist "!MSI_OBJECT!" exit /b 1
 for %%P in (build-coverage\coverage\entry-msi-*.profraw) do if exist "%%~fP" echo "%%~fP">>build-coverage\coverage\msi-profiles.txt
 "!LLVM_BIN!llvm-profdata.exe" merge -sparse @build-coverage\coverage\msi-profiles.txt -o build-coverage\coverage\msi-session.profdata > build-coverage\coverage\msi-profdata.txt 2>&1 || exit /b 1
 "!COV_READER!" export --format=lcov "-object=!MSI_OBJECT!" -instr-profile=build-coverage\coverage\msi-session.profdata > build-coverage\coverage\msi-session.lcov 2>build-coverage\coverage\msi-lcov-diagnostics.txt || exit /b 1
-findstr /r /c:"^FNDA:[1-9][0-9]*,SynergyResolveInstallRoot$" build-coverage\coverage\msi-session.lcov || exit /b 1
-findstr /r /c:"^FNDA:[1-9][0-9]*,SynergyGuardInstallRoot$" build-coverage\coverage\msi-session.lcov || exit /b 1
+cmake "-DLCOV_FILE=%CD%/build-coverage/coverage/msi-session.lcov" -P "%~dp0verify-msi-coverage-entries.cmake" || exit /b 1
 exit /b !MSI_LIFECYCLE_STATUS!
 
 :core_entry_probe
