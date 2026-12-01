@@ -21,8 +21,8 @@ set(SYNERGY_VERSION_STAGE "")
 #
 # Outputs (PARENT_SCOPE):
 #   OUT_VERSION  the composed version string
-#   OUT_TWEAK    rev count (used by `windows.rc.in` as the 4th MSI digit so
-#                each snapshot/dev build is a distinguishable Windows installer)
+#   OUT_TWEAK    rev count (used by `windows.rc.in` as the fourth Windows
+#                executable file version component)
 #   OUT_BASE     plain base semver (X.Y.Z) for consumers that reject prerelease
 #                suffixes (Arch makepkg pkgver, anything treating the version as
 #                a strict identifier).
