@@ -12,6 +12,10 @@ class ConfigReadTests : public QObject
 {
   Q_OBJECT
 private Q_SLOTS:
+  void roundTripsHotkeyActions_data();
+  void roundTripsHotkeyActions();
+  void rejectsMalformedActionLists_data();
+  void rejectsMalformedActionLists();
   void parsesScreensAndLinks();
   void parsesGlobalOptions();
   void rejectsUnknownSectionWithLineNumber();
