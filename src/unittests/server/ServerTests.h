@@ -6,6 +6,7 @@
 
 #include "arch/Arch.h"
 #include "base/Log.h"
+#include <QPoint>
 #include <QTest>
 
 class ServerTests : public QObject
@@ -16,6 +17,10 @@ private Q_SLOTS:
   void motionInsideScreenDoesNotSwitch();
   void crossingConnectedEdgeEntersSecondary_data();
   void crossingConnectedEdgeEntersSecondary();
+  void requiresTwoEdgeTapsWithAnInwardRetreat_data();
+  void requiresTwoEdgeTapsWithAnInwardRetreat();
+  void lockedCornersAndScreenOverrides_data();
+  void lockedCornersAndScreenOverrides();
   void crossingMissingNeighborDoesNotSwitch();
   void delayedEdgeSwitchHonorsModifiersAndTimer_data();
   void delayedEdgeSwitchHonorsModifiersAndTimer();
@@ -38,6 +43,7 @@ private Q_SLOTS:
   void configurationWithoutPrimaryIsRejected();
   void clipboardSharingPolicy_data();
   void clipboardSharingPolicy();
+  void forwardsOnlyCurrentClipboardChangesWithinLimit();
   void loopbackClientSwitchesAndReconnects_data();
   void loopbackClientSwitchesAndReconnects();
   void loopbackClientListenerCapsPendingConnections();
