@@ -10,8 +10,8 @@
 #include "LogLevel.h"
 #include "NetworkProtocol.h"
 #include "RuntimeLogPaths.h"
+#include "app/protocol/ProtocolTypes.h"
 #include "net/TlsPolicy.h"
-#include "synergy/protocol/ProtocolTypes.h"
 
 #include <QCoreApplication>
 #include <QDebug>

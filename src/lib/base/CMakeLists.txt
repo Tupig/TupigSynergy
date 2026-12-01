@@ -35,6 +35,18 @@ add_library(base STATIC
   TMethodJob.h
   Unicode.cpp
   Unicode.h
+  # mt/ — thread, mutex, condvar primitives (formerly the standalone `mt` library)
+  mt/CondVar.cpp
+  mt/CondVar.h
+  mt/Lock.cpp
+  mt/Lock.h
+  mt/MTException.cpp
+  mt/MTException.h
+  mt/Mutex.cpp
+  mt/Mutex.h
+  mt/Thread.cpp
+  mt/Thread.h
+  mt/ThreadException.h
 )
 
 target_link_libraries(base PUBLIC arch Qt6::Core)

@@ -10,7 +10,7 @@
   "names": ["CMakeLists.txt"],
   "allowed": ["utf-8"],
   "exclude_dirs": [
-    "vendor", "build", ".git", "dist", "node_modules", "downloads",
+    "vendor", "build", ".git", "dist", "node_modules", "downloads", "logs",
     "vcpkg_installed", "generated", "autogen", "CMakeFiles"
   ],
   "on_violation": "fail"

@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include "synergy/protocol/FileTransferSettings.h"
+#include "app/protocol/FileTransferSettings.h"
 
 #include <cstddef>
 #include <string>

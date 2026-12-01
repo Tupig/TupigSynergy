@@ -210,7 +210,7 @@ if(MSVC)
   if(NOT _vcpkg_crt_linkage)
     # Last resort: vcpkg's naming convention. Its "-static" suffix means both
     # static libraries and a static CRT, which is what every triplet in
-    # triplets/overlay uses; anything else is dynamic.
+    # cmake/triplets/overlay uses; anything else is dynamic.
     if(VCPKG_TARGET_TRIPLET MATCHES "-static$")
       set(_vcpkg_crt_linkage "static")
     else()
@@ -434,7 +434,7 @@ endif()
 option(BUILD_GUI "Build GUI" ON)
 
 if(BUILD_GUI AND NOT QT_VERSION_MAJOR EQUAL 5)
-  add_subdirectory(translations)
+  add_subdirectory(src/translations)
 endif()
 
 add_subdirectory(src)

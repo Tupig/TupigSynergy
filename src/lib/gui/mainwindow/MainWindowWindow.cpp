@@ -43,7 +43,7 @@
 #include <QMessageBox>
 
 #ifdef SYNERGY_EXTRA_HEADER
-#include "synergy/hooks/gui_hook.h"
+#include "app/hooks/gui_hook.h"
 #endif
 
 #include <QApplication>

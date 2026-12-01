@@ -8,7 +8,7 @@
 
 #include "arch/Arch.h"
 #include "server/Config.h"
-#include "synergy/protocol/ProtocolTypes.h"
+#include "app/protocol/ProtocolTypes.h"
 
 #include <limits>
 #include <sstream>

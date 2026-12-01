@@ -67,7 +67,7 @@ add_library(net STATIC
 target_link_libraries(
   net
   PUBLIC OpenSSL::SSL OpenSSL::Crypto Qt6::Network common
-  PRIVATE mt io app)
+  PRIVATE io app)
 
 if(WIN32)
   target_link_libraries(

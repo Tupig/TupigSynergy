@@ -37,20 +37,20 @@ fi
 echo "Baseline (from vcpkg.json): ${BASELINE}"
 
 # --- fetch the pinned baseline commit ---------------------------------------
-if [ ! -d "${VCPKG_DIR}/.git" ]; then
-    echo "Fetching vcpkg at the pinned baseline into vendor/vcpkg ..."
-    # A shallow clone of the default branch failed deterministically on
-    # GitHub-hosted runners (git exited 0 while the pack's tree objects were
-    # missing, so the later checkout died with "unable to read tree").
-    # Fetching the baseline commit directly is deterministic, skips unrelated
-    # master history, and resumes naturally when a partial transfer left the
-    # repository behind (re-running goes straight to the repair below).
-    rm -rf "${VCPKG_DIR}"
-    mkdir -p "${VCPKG_DIR}"
-    git -c init.defaultBranch=master -C "${VCPKG_DIR}" init -q
-    git -C "${VCPKG_DIR}" remote add origin "${VCPKG_REPO}"
-    git -C "${VCPKG_DIR}" fetch --depth 1 origin "${BASELINE}"
-    git -C "${VCPKG_DIR}" checkout -q FETCH_HEAD
+if [ ! -e "${VCPKG_DIR}/.git" ]; then
+    # Keep existing directories intact: they may contain dependency downloads.
+    if [ -e "${VCPKG_DIR}" ] || [ -L "${VCPKG_DIR}" ]; then
+        echo "[ERROR] vendor/vcpkg exists but has no .git entry. Its files were preserved." >&2
+        exit 1
+    fi
+    mkdir -p "${REPO_ROOT}/vendor"
+    git -c init.defaultBranch=master init -q "${VCPKG_DIR}"
+fi
+
+# Do not fall back to the parent repository if the local Git metadata is damaged.
+git -C "${VCPKG_DIR}" --git-dir=.git rev-parse --git-dir >/dev/null
+if ! git -C "${VCPKG_DIR}" --git-dir=.git remote get-url origin >/dev/null 2>&1; then
+    git -C "${VCPKG_DIR}" --git-dir=.git remote add origin "${VCPKG_REPO}"
 fi
 
 # --- make sure the pinned baseline commit and its tree are present ----------

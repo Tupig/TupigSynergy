@@ -6,7 +6,7 @@
 
 #include "ClientProxyTests.h"
 
-#include "../synergy/MockEventQueue.h"
+#include "../app/MockEventQueue.h"
 #include "ServerTestFixture.h"
 #include "ipc/CoreIpcServer.h"
 #include "server/ClientProxy1_1.h"

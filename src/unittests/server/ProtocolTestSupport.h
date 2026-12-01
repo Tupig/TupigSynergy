@@ -5,14 +5,14 @@
 
 #pragma once
 
-#include "../synergy/MockEventQueue.h"
-#include "../synergy/TestStreams.h"
+#include "../app/MockEventQueue.h"
+#include "../app/TestStreams.h"
 #include "AppUtil.h"
 #include "IPlatformScreen.h"
 #include "base/EventQueueTimer.h"
 #include "client/Client.h"
 #include "common/Settings.h"
-#include "synergy/clipboard/IClipboard.h"
+#include "app/clipboard/IClipboard.h"
 
 #include <QCoreApplication>
 #include <QEvent>

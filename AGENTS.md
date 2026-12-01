@@ -37,7 +37,7 @@ conflict instead of silently breaking the convention.
 
 ### Task progress (R11)
 
-The same procedure is injected every session from `.cursor/rules/todo-tracking.mdc`.
+This checked-in section defines the procedure. Local Claude sessions may also load a copy from `.claude/rules/todo-tracking.md`; that file is not required in a clean checkout.
 
 Before the first step, and again before the final answer:
 
@@ -54,13 +54,14 @@ The current tree is normative for new files:
 
 - `src/apps/` — executables (`synergy-gui`/`synergy-core`/`synergy-daemon`) plus shared
   resources (`res/branding`, `res/icons`).
-- `src/lib/` — libraries: `arch/`, `base/`, `client/`, `common/`, `gui/`, `io/`, `mt/`,
-  `net/`, `platform/`, `server/`, and `synergy/` (the application library plus the
-  TuPig overlay under `gui/`/`hooks/`).
-- `src/unittests/` — one directory per tested module plus `gui/`.
+- `src/lib/` — libraries: `arch/`, `base/`, `client/`, `common/`, `gui/`, `io/`,
+  `net/`, `platform/`, `server/`, and `app/` (including the TuPig `gui/` and `hooks/`).
+  Threading code lives under `base/mt/`.
+- `src/unittests/` — tests by module, including `app/`, `gui/`, and `base/mt/`.
+- `src/translations/` — application translations.
 - `cmake/` — CMake modules (`Synergy.cmake`, `Version.cmake`, …); `deploy/` — packaging;
-  `config/` — tool and test configuration; `scripts/` — user entry points, with
-  `scripts/ci/` for CI-only helpers.
+  `scripts/` — user entry points, with `scripts/ci/` for CI-only helpers and tooling such
+  as SonarQube and the test-settings sample.
 - `extra/` no longer exists — do not reintroduce it; put assets at the location above
   that owns them.
 
@@ -203,7 +204,7 @@ This section is the authoritative list. The following are deliberate, not defect
 
 ### 任务进度 R11
 
-同一做法写在 `.cursor/rules/todo-tracking.mdc`，每次会话都会注入。
+以本节入库规则为准。本地 Claude 会话也可以加载 `.claude/rules/todo-tracking.md` 中的副本；干净检出不需要这个本地文件。
 
 第一步动手之前，以及给出最终答复之前：
 
@@ -220,11 +221,12 @@ This section is the authoritative list. The following are deliberate, not defect
 
 - `src/apps/` —— 可执行程序（`synergy-gui`/`synergy-core`/`synergy-daemon`）与共享资源
   （`res/branding`、`res/icons`）。
-- `src/lib/` —— 库：`arch/`、`base/`、`client/`、`common/`、`gui/`、`io/`、`mt/`、`net/`、
-  `platform/`、`server/`，以及 `synergy/`（应用库本身 + TuPig overlay，见其 `gui/`/`hooks/`）。
-- `src/unittests/` —— 每个被测模块一个目录，另有 `gui/`。
+- `src/lib/` —— 库：`arch/`、`base/`、`client/`、`common/`、`gui/`、`io/`、`net/`、
+  `platform/`、`server/`，以及 `app/`（包含 TuPig 的 `gui/` 和 `hooks/`）。线程相关代码放在 `base/mt/`。
+- `src/unittests/` —— 按模块组织测试，包括 `app/`、`gui/` 和 `base/mt/`。
+- `src/translations/` —— 应用翻译文件。
 - `cmake/` —— CMake 模块（`Synergy.cmake`、`Version.cmake` 等）；`deploy/` —— 打包；
-  `config/` —— 工具与测试配置；`scripts/` —— 用户入口，CI 专用辅助脚本放 `scripts/ci/`。
+  `scripts/` —— 用户入口，CI 专用辅助脚本及 SonarQube、测试样例等工具配置放 `scripts/ci/`。
 - `extra/` 已不存在 —— 不要恢复；资源放到上述真正拥有它的位置。
 
 ### 构建与依赖策略

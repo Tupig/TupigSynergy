@@ -19,7 +19,7 @@
 #include "net/SecureUtils.h"
 #include "net/SocketException.h"
 #include "net/TlsConfig.h"
-#include "synergy/ipc/CoreIpcServer.h"
+#include "app/ipc/CoreIpcServer.h"
 
 #if defined(Q_OS_WIN)
 #include "platform/win32/MSWindowsEventQueueBuffer.h"

@@ -12,9 +12,9 @@
 #include "base/EventQueueTimer.h"
 #include "base/Log.h"
 #include "base/SimpleEventQueueBuffer.h"
+#include "base/mt/Lock.h"
+#include "base/mt/Mutex.h"
 #include "common/ExitCodes.h"
-#include "mt/Lock.h"
-#include "mt/Mutex.h"
 
 #include <QCoreApplication>
 #include <QEventLoop>

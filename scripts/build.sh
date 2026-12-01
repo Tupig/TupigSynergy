@@ -7,7 +7,7 @@
 #  Usage:  ./scripts/build.sh [release]              (default: release)
 #
 #  Only Release is offered. Every vcpkg overlay triplet in this repository sets
-#  VCPKG_BUILD_TYPE release (see triplets/overlay), so a Debug build configures
+#  VCPKG_BUILD_TYPE release (see cmake/triplets/overlay), so a Debug build configures
 #  and compiles but cannot link the dependencies - offering it here would only
 #  produce a confusing link failure. For an instrumented or non-optimised build
 #  use the diagnostics presets (linux-asan-build / linux-tsan-build /

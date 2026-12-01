@@ -23,7 +23,7 @@
 #include "net/SecureUtils.h"
 #include "net/SocketMultiplexer.h"
 #include "net/TCPSocketFactory.h"
-#include "synergy/ipc/CoreIpcServer.h"
+#include "app/ipc/CoreIpcServer.h"
 
 #include <QElapsedTimer>
 #include <QFile>

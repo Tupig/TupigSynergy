@@ -7,8 +7,8 @@
 #include "ServerProxyTests.h"
 #include "ProtocolTestSupport.h"
 
-#include "../synergy/MockEventQueue.h"
-#include "../synergy/TestStreams.h"
+#include "../app/MockEventQueue.h"
+#include "../app/TestStreams.h"
 
 #include "ProtocolTypes.h"
 #include "client/IServerProxyClient.h"

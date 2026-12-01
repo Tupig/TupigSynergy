@@ -96,7 +96,19 @@ The diagram names CMake targets. On disk the Windows GUI file is `synergy_<X.Y.Z
 
 ## 🚀 Quick Start / 快速开始
 
-### One-command build / 一条命令构建
+### One-click build / 一键构建（Windows）
+
+**双击 `一键构建.bat` 即可**——它会自动装齐工具链（CMake / MSVC / Git）、引导仓库内 vcpkg 并完成编译。全程无需手动操作，首次约 20-40 分钟（主要是下载和编译依赖），之后因为依赖有本地二进制缓存，几秒到几分钟。
+
+**Just double-click `一键构建.bat`** — it installs the toolchain, bootstraps the repository-local vcpkg and builds. No manual steps; the first run takes 20–40 minutes (downloading and compiling dependencies), later runs are fast thanks to the local vcpkg binary cache.
+
+```bat
+git clone https://github.com/Tupig/Tupig_synergy.git
+cd Tupig_synergy
+一键构建.bat
+```
+
+### Manual build / 手动构建
 
 Qt 与 OpenSSL 由仓库内 vcpkg 清单安装，不要再装一份系统 Qt，也不要设置 `VCPKG_ROOT`。版本号只来自 `cmake/Version.cmake`。`scripts\build.bat release` 与 `./scripts/build.sh release` 会打开 `SYNERGY_VERSION_RELEASE`，版本字符串是 `X.Y.Z`，不含 `-dev`。
 
@@ -116,6 +128,10 @@ scripts\build.bat release
 # macOS also needs full selected Xcode and the host tools in docs/build.md. Linux needs the documented X11 / libei / libportal packages.
 ./scripts/build.sh release
 ```
+
+> **构建加速 / Build acceleration**：构建使用 vcpkg 的默认本机缓存，不覆盖已有的 `VCPKG_BINARY_SOURCES` 设置。只要依赖和构建配置没变，切换分支或清理 `build/` 后也能复用缓存，不用重编。
+>
+> Builds use vcpkg's default local binary cache and respect any existing `VCPKG_BINARY_SOURCES` setting. When the dependencies and build settings still match, switching branches or cleaning `build/` can reuse cached packages.
 
 | Platform / 平台 | GUI | Core | Daemon |
 |---|---|---|---|
@@ -208,20 +224,15 @@ check.
 
 ```
 TuPig Synergy (repo root / 仓库根目录)
-├── cmake/                      # CMake modules, including version / CMake 模块，含版本号
-├── config/                     # Tool config: SonarQube, sample settings / 工具配置：SonarQube、设置样例
-├── deploy/                     # Packages: DEB/RPM, DMG, MSI/7Z, Flatpak / 安装包：DEB/RPM、DMG、MSI/7Z、Flatpak
+├── cmake/                      # CMake modules + vcpkg overlay triplets / CMake 模块 + vcpkg 叠加 triplet
+├── deploy/                     # Packages: DEB/RPM, DMG, MSI/7Z, Flatpak / 安装包（含 Windows 签名配置）
 ├── docs/                       # One entry: docs/README.md / 统一文档入口
-│   ├── reports/                # Current summary and cleanup receipts / 当前总报告与整理回执
-│   ├── archive/ui-20261117/     # Original stage reports and migration map / 历史报告原件及迁移映射
-│   └── aegis/                  # Immutable execution packages / 不可变执行包
 ├── scripts/                    # Build and CI scripts / 构建与 CI 脚本（build.bat、build.sh、ci/）
 ├── src/                        # Source / 源码
 │   ├── apps/                   # core, daemon, gui, and res/ branding / 入口与 res/ 品牌资源
-│   ├── lib/                    # 11 libraries plus the synergy overlay / 11 个库，另加 synergy 叠加层
+│   ├── lib/                    # 10 libraries / 10 个库（app 为应用库）
+│   ├── translations/           # Qt .ts files / Qt .ts 翻译
 │   └── unittests/              # Qt Test cases / Qt Test 用例
-├── translations/               # Qt .ts files / Qt .ts 翻译
-├── triplets/                   # vcpkg overlay triplets, static link / vcpkg 叠加 triplet，静态链接
 ├── vcpkg.json                  # vcpkg manifest / vcpkg 依赖清单
 ├── CMakeLists.txt              # Root build file / 根构建文件
 ├── CMakePresets.json           # Per-platform presets / 各平台预设
@@ -242,9 +253,9 @@ Keys are defined in `src/lib/common/Settings.h`. The reference and runnable comm
 
 ## 📚 Documentation / 文档
 
-[文档索引 / Documentation index](docs/README.md) 是统一维护入口，包含用户指南、当前验证与整理回执，以及历史报告的集中迁移映射。用户指南路径、源码目录和不可变 Aegis 包保持原位。
+[文档索引 / Documentation index](docs/README.md) 是统一维护入口，包含用户指南与验证流程。
 
-The [documentation index](docs/README.md) is the maintained entry point for user guides, current verification and cleanup receipts, and the historical report migration map. User guide paths, source directories and immutable Aegis packages stay in place.
+The [documentation index](docs/README.md) is the maintained entry point for user guides and verification procedures.
 
 ---
 

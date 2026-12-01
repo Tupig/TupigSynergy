@@ -8,10 +8,10 @@
 #include <iterator>
 #include <sstream>
 
+#include <app/ipc/CoreIpc.h>
 #include <base/Log.h>
 #include <openssl/err.h>
 #include <openssl/ssl.h>
-#include <synergy/ipc/CoreIpc.h>
 
 namespace {
 

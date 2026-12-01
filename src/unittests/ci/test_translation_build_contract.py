@@ -19,6 +19,7 @@ import unittest
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[3]
+REPOSITORY_TRANSLATIONS = ROOT / "src/translations"
 LANGUAGES = ("en", "es", "it", "ja", "zh_CN", "ru", "ko")
 SINGULAR = "GH delivery fixture singular marker"
 PLURAL = "GH delivery fixture %n item(s)"
@@ -74,8 +75,8 @@ class TranslationBuildContract(unittest.TestCase):
 
     @contextmanager
     def fixture(self):
-        original = catalogues(ROOT / "translations")
-        module = ROOT / "translations/CMakeLists.txt"
+        original = catalogues(REPOSITORY_TRANSLATIONS)
+        module = REPOSITORY_TRANSLATIONS / "CMakeLists.txt"
         module_hash = digest(module)
         floor = re.search(r'set\(REQUIRED_QT_VERSION\s+"?([0-9.]+)',
                           (ROOT / "CMakeLists.txt").read_text())
@@ -88,7 +89,7 @@ class TranslationBuildContract(unittest.TestCase):
             (source / "translations").mkdir(parents=True)
             (source / "src/apps/res").mkdir(parents=True)
             for name in original:
-                shutil.copyfile(ROOT / "translations" / name, source / "translations" / name)
+                shutil.copyfile(REPOSITORY_TRANSLATIONS / name, source / "translations" / name)
             shutil.copyfile(module, source / "translations/CMakeLists.txt")
             shutil.copyfile(ROOT / "src/apps/res/synergy.plist.in", source / "src/apps/res/synergy.plist.in")
             (source / "src/fixture.cpp").write_text(SOURCE)
@@ -114,10 +115,10 @@ class TranslationBuildContract(unittest.TestCase):
                 yield source, build
             finally:
                 self.trace.append({"fixture_ts_sha256_after": catalogues(source / "translations"),
-                                   "repository_ts_sha256_after": catalogues(ROOT / "translations"),
+                                   "repository_ts_sha256_after": catalogues(REPOSITORY_TRANSLATIONS),
                                    "module_sha256_after": digest(module),
                                    "fixture_cleanup": "TemporaryDirectory context removes owned root"})
-                self.assertEqual(catalogues(ROOT / "translations"), original,
+                self.assertEqual(catalogues(REPOSITORY_TRANSLATIONS), original,
                                  "repository catalogue changed outside disposable fixture")
                 self.assertEqual(digest(module), module_hash)
         self.assertFalse(temp.exists(), "owned temporary fixture was not removed")
