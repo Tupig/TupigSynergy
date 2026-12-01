@@ -4826,6 +4826,10 @@ Package: %3</source>
         <translation>无效的 %s 值：%s</translation>
     </message>
     <message>
+        <source>Screen layout route loops through offline screens.</source>
+        <translation>切屏路径在离线屏幕之间形成了循环。</translation>
+    </message>
+    <message>
         <source>invalid message from server: %c%c%c%c</source>
         <translation>来自服务器的消息无效：%c%c%c%c</translation>
     </message>

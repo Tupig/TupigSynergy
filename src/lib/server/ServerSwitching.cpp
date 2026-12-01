@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -300,15 +301,20 @@ BaseClientProxy *Server::getNeighbor(const BaseClientProxy *src, Direction dir, 
   // convert position to fraction
   float t = mapToFraction(src, dir, x, y);
 
+  // The route can revisit a screen on a different part of the edge. Compare
+  // both coordinates and periodically advance the checkpoint (Brent's cycle
+  // detection). This uses constant storage and no extra neighbor lookups.
+  std::string checkpointName;
+  float checkpointPosition = 0.0f;
+  std::size_t checkpointInterval = 1;
+  std::size_t remaining = 1;
+
   // search for the closest neighbor that exists in direction dir
   float tTmp;
   for (;;) {
     std::string dstName(m_config->getNeighbor(srcName, dir, t, &tTmp));
 
-    // if nothing in that direction then return nullptr. if the
-    // destination is the source then we can make no more
-    // progress in this direction.  since we haven't found a
-    // connected neighbor we return nullptr.
+    // No further link in this direction.
     if (dstName.empty()) {
       LOG_VERBOSE("no neighbor on %s of \"%s\"", Config::dirName(dir), srcName.c_str());
       return nullptr;
@@ -322,9 +328,20 @@ BaseClientProxy *Server::getNeighbor(const BaseClientProxy *src, Direction dir, 
       return index->second;
     }
 
+    if (dstName == checkpointName && tTmp == checkpointPosition) {
+      LOG_VERBOSE(QT_TRANSLATE_NOOP("EngineLogMessages", "Screen layout route loops through offline screens."));
+      return nullptr;
+    }
+    if (--remaining == 0) {
+      checkpointName = dstName;
+      checkpointPosition = tTmp;
+      checkpointInterval *= 2;
+      remaining = checkpointInterval;
+    }
+
     // skip over unconnected screen
     LOG_VERBOSE("ignored \"%s\" on %s of \"%s\"", dstName.c_str(), Config::dirName(dir), srcName.c_str());
-    srcName = dstName;
+    srcName = std::move(dstName);
 
     // use position on skipped screen
     t = tTmp;
