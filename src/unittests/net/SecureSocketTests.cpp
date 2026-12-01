@@ -218,6 +218,63 @@ private Q_SLOTS:
     verifyRoundTrip(connection);
   }
 
+  void plaintextBackpressureRecoversAndSupportsHalfClose()
+  {
+    bool flushed = false;
+    bool serverInputClosed = false;
+    bool clientInputClosed = false;
+    bool replyFlushed = false;
+    Connection connection(SecurityLevel::PlainText, m_tls);
+    QVERIFY(connection.start());
+    QVERIFY(connection.pump([&] { return connection.connected && connection.accepted; }));
+
+    const auto serverTarget = connection.server->getEventTarget();
+    const auto clientTarget = connection.client->getEventTarget();
+    // Keep the receiver paused at the high-water mark before reading any data.
+    connection.events.removeHandler(EventTypes::StreamInputReady, serverTarget);
+    connection.events.addHandler(EventTypes::StreamOutputFlushed, clientTarget, [&](const auto &) { flushed = true; });
+    connection.events.addHandler(EventTypes::StreamOutputFlushed, serverTarget, [&](const auto &) {
+      replyFlushed = true;
+    });
+    connection.events.addHandler(EventTypes::StreamInputShutdown, serverTarget, [&](const auto &) {
+      serverInputClosed = true;
+    });
+    connection.events.addHandler(EventTypes::StreamInputShutdown, clientTarget, [&](const auto &) {
+      clientInputClosed = true;
+    });
+
+    constexpr uint32_t highWater = 1024 * 1024;
+    std::string payload(2 * highWater + 4099, '\0');
+    for (std::size_t i = 0; i < payload.size(); ++i)
+      payload[i] = static_cast<char>(i % 251);
+    connection.client->write(payload.data(), static_cast<uint32_t>(payload.size()));
+    QVERIFY(connection.pump([&] { return connection.server->getSize() >= highWater; }));
+    QVERIFY(connection.server->getSize() < highWater + 4096);
+
+    std::string received(payload.size(), '\0');
+    std::size_t bytesRead = 0;
+    QVERIFY(connection.pump([&] {
+      if (bytesRead < received.size()) {
+        bytesRead +=
+            connection.server->read(received.data() + bytesRead, static_cast<uint32_t>(received.size() - bytesRead));
+      }
+      return bytesRead == received.size() && flushed;
+    }));
+    QVERIFY2(received == payload, "TCP payload changed while draining the receive buffer");
+
+    connection.client->shutdownOutput();
+    QVERIFY(connection.pump([&] { return serverInputClosed; }));
+    connection.client->write("x", 1);
+    QVERIFY(connection.pump([&] { return connection.outputError; }));
+
+    const std::string reply = "reply after half-close";
+    connection.server->write(reply.data(), static_cast<uint32_t>(reply.size()));
+    QVERIFY(connection.pump([&] { return connection.response.size() >= reply.size() && replyFlushed; }));
+    QCOMPARE(connection.response, reply);
+    connection.server->shutdownOutput();
+    QVERIFY(connection.pump([&] { return clientInputClosed; }));
+  }
+
   void trustedPeerRoundTripAndReconnect()
   {
     QVERIFY(trust(m_tls.trustedServersDbPath, m_fingerprint));
