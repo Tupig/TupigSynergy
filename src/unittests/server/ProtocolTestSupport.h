@@ -9,10 +9,10 @@
 #include "../app/TestStreams.h"
 #include "AppUtil.h"
 #include "IPlatformScreen.h"
+#include "app/clipboard/IClipboard.h"
 #include "base/EventQueueTimer.h"
 #include "client/Client.h"
 #include "common/Settings.h"
-#include "app/clipboard/IClipboard.h"
 
 #include <QCoreApplication>
 #include <QEvent>
