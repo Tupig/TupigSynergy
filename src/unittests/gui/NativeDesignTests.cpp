@@ -1106,9 +1106,10 @@ void NativeDesignTests::coreHelpContinuationUsesSelectedLanguage()
   QTranslator translator;
   QVERIFY(translator.load(QStringLiteral("synergy_zh_CN.qm"), QStringLiteral(UI_TEST_TRANSLATIONS_DIR)));
   QVERIFY(QCoreApplication::installTranslator(&translator));
-  QTRY_COMPARE(table->item(1, 2)->text(), translated);
+  // The unknown continuation stays unchanged while the language event is pending.
+  QTRY_COMPARE(table->item(0, 2)->text(), QStringLiteral("正在启动核心进程"));
   QCOMPARE(table->item(0, 0)->text(), QStringLiteral("2026-01-02 03:04:05"));
-  QCOMPARE(table->item(0, 2)->text(), QStringLiteral("正在启动核心进程"));
+  QCOMPARE(table->item(1, 2)->text(), translated);
   QVERIFY(table->item(1, 0)->text().isEmpty());
   QVERIFY(table->item(1, 1)->text().isEmpty());
   panel.setCollapsed(true);
@@ -1116,7 +1117,8 @@ void NativeDesignTests::coreHelpContinuationUsesSelectedLanguage()
   QCOMPARE(records->allText(), prior + QLatin1Char('\n') + message);
 
   QVERIFY(QCoreApplication::removeTranslator(&translator));
-  QTRY_COMPARE(table->item(1, 2)->text(), message);
+  QTRY_COMPARE(table->item(0, 2)->text(), QStringLiteral("starting core"));
+  QCOMPARE(table->item(1, 2)->text(), message);
   QCOMPARE(tail->text(), message);
 }
 
