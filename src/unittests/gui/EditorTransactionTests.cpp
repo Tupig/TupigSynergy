@@ -24,12 +24,14 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollBar>
+#include <QSpinBox>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTranslator>
 #include <QUuid>
 #include <QtTest>
 
+#include <array>
 #include <cstdio>
 
 class EditorTransactionTests : public QObject
@@ -44,6 +46,8 @@ private Q_SLOTS:
   void largeLogHistoryWrapsAfterResizeFontAndFilter();
   void olderLogRowsWrapWhenSearchedAndScrolled();
   void serverCancelRestoresProtocol();
+  void serverSharingOptionsAreTransactional_data();
+  void serverSharingOptionsAreTransactional();
   void protocolValuesSupportStoredAndDefaultTypes();
   void traySelectorCancelDoesNotWrite();
   void traySelectorSaveWrites();
@@ -105,6 +109,104 @@ void EditorTransactionTests::serverCancelRestoresProtocol()
   QCOMPARE(networkProtocolFromValue(Settings::value(Settings::Server::Protocol)), NetworkProtocol::Barrier);
   editor.reject();
   QCOMPARE(networkProtocolFromValue(Settings::value(Settings::Server::Protocol)), NetworkProtocol::Synergy);
+}
+
+void EditorTransactionTests::serverSharingOptionsAreTransactional_data()
+{
+  QTest::addColumn<bool>("save");
+  QTest::newRow("cancel") << false;
+  QTest::newRow("save-and-reopen") << true;
+}
+
+void EditorTransactionTests::serverSharingOptionsAreTransactional()
+{
+  QFETCH(bool, save);
+  Settings::setValue(Settings::Server::ExternalConfig, false);
+  Settings::setValue(QStringLiteral("internalConfig/clipboardSharing"), false);
+  Settings::setValue(QStringLiteral("internalConfig/clipboardSharingSize"), 0);
+  synergy::gui::ServerConfig config;
+  const auto original = config;
+  ServerConfigDialog dialog(nullptr, config);
+  const auto checkBox = [](ServerConfigDialog &editor, const char *name) {
+    return editor.findChild<QCheckBox *>(QString::fromLatin1(name));
+  };
+  const auto spinBox = [](ServerConfigDialog &editor, const char *name) {
+    return editor.findChild<QSpinBox *>(QString::fromLatin1(name));
+  };
+  const auto setOption = [&](const char *toggle, const char *number, int value) {
+    auto *box = checkBox(dialog, toggle);
+    auto *spin = spinBox(dialog, number);
+    if (!box || !spin || box->isChecked() || spin->isEnabled()) {
+      return false;
+    }
+    box->setChecked(true);
+    if (!spin->isEnabled()) {
+      return false;
+    }
+    spin->setValue(value);
+    return spin->value() == value;
+  };
+  QVERIFY(setOption("cbEnableClipboard", "sbClipboardSizeLimit", 16));
+  QVERIFY(setOption("cbHeartbeat", "sbHeartbeat", 3000));
+  QVERIFY(setOption("cbSwitchDelay", "sbSwitchDelay", 350));
+  QVERIFY(setOption("cbSwitchDoubleTap", "sbSwitchDoubleTap", 650));
+
+  constexpr auto switches = std::to_array<const char *>(
+      {"cbRelativeMouseMoves", "cbDefaultLockToScreenState", "cbDisableLockToScreen", "cbCornerTopLeft",
+       "cbCornerTopRight", "cbCornerBottomLeft", "cbCornerBottomRight"}
+  );
+  for (const char *name : switches) {
+    auto *box = checkBox(dialog, name);
+    QVERIFY2(box != nullptr && !box->isChecked(), name);
+    box->setChecked(true);
+  }
+  auto *cornerSize = spinBox(dialog, "sbSwitchCornerSize");
+  QVERIFY(cornerSize != nullptr);
+  cornerSize->setValue(36);
+  QVERIFY(config == original);
+
+  auto *buttons = dialog.findChild<QDialogButtonBox *>();
+  QVERIFY(buttons != nullptr);
+  QVERIFY(buttons->button(QDialogButtonBox::Ok)->isEnabled());
+  buttons->button(save ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
+  QCOMPARE(dialog.result(), static_cast<int>(save ? QDialog::Accepted : QDialog::Rejected));
+  if (!save) {
+    QVERIFY(config == original);
+    const synergy::gui::ServerConfig restored;
+    QVERIFY(restored == original);
+    return;
+  }
+
+  QVERIFY(config.clipboardSharing());
+  QCOMPARE(config.clipboardSharingSize(), size_t{16 * 1024});
+  QVERIFY(config.hasHeartbeat());
+  QCOMPARE(config.heartbeat(), 3000);
+  QVERIFY(config.hasSwitchDelay());
+  QCOMPARE(config.switchDelay(), 350);
+  QVERIFY(config.hasSwitchDoubleTap());
+  QCOMPARE(config.switchDoubleTap(), 650);
+  QVERIFY(config.relativeMouseMoves());
+  QVERIFY(config.defaultLockToScreenState());
+  QVERIFY(config.disableLockToScreen());
+  QCOMPARE(config.switchCornerSize(), 36);
+  for (const bool cornerEnabled : std::as_const(config).switchCorners()) {
+    QVERIFY(cornerEnabled);
+  }
+  config.commit();
+  synergy::gui::ServerConfig restored;
+  QVERIFY(restored == config);
+  ServerConfigDialog reopened(nullptr, restored);
+  for (const char *name : switches) {
+    auto *box = checkBox(reopened, name);
+    QVERIFY2(box != nullptr && box->isChecked(), name);
+  }
+  for (const char *name :
+       {"sbClipboardSizeLimit", "sbHeartbeat", "sbSwitchDelay", "sbSwitchDoubleTap", "sbSwitchCornerSize"}) {
+    auto *before = spinBox(dialog, name);
+    auto *after = spinBox(reopened, name);
+    QVERIFY2(before != nullptr && after != nullptr && after->isEnabled(), name);
+    QCOMPARE(after->value(), before->value());
+  }
 }
 
 void EditorTransactionTests::logsFilterCountAndBoundHistory()
