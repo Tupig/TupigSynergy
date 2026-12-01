@@ -97,12 +97,21 @@ echo Candidate MSI returned %installer_result%.
 if not "%installer_result%"=="0" goto :failed
 set "stage=payload"
 for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe uninstall.exe) do (
-    if not exist "%install_root%\bin\%%F" goto :failed
+    if not exist "%install_root%\bin\%%F" (
+        echo ERROR: missing installed bin\%%F
+        goto :failed
+    )
 )
 for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe uninstall.exe) do (
-    if exist "%install_root%\%%F" goto :failed
+    if exist "%install_root%\%%F" (
+        echo ERROR: unexpected executable at install root: %%F
+        goto :failed
+    )
 )
-if not exist "%install_root%\licenses\LICENSE" goto :failed
+if not exist "%install_root%\licenses\LICENSE" (
+    echo ERROR: missing installed licenses\LICENSE
+    goto :failed
+)
 set "stage=service"
 "%system_bin%\sc.exe" qc "%service_name%" > "%evidence%\service.txt" || goto :failed
 "%system_bin%\find.exe" /i "%install_root%\bin\synergy-daemon.exe" "%evidence%\service.txt" >nul || goto :failed
@@ -314,6 +323,11 @@ set /a service_wait+=1
 goto :poll_service_state
 
 :failed
+if "%stage%"=="payload" (
+    dir /a "%install_root%" > "%evidence%\payload-layout.log" 2>&1
+    dir /a "%install_root%\bin" >> "%evidence%\payload-layout.log" 2>&1
+    dir /a "%install_root%\licenses" >> "%evidence%\payload-layout.log" 2>&1
+)
 >"%evidence%\scenario-result.txt" echo failure %stage%
 echo ERROR: MSI layout or lifecycle check failed at stage %stage%. Logs: "%evidence%"
 if defined candidate_started start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%evidence%\recovery.log"
