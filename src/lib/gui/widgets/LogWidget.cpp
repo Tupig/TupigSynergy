@@ -11,6 +11,7 @@
 
 #include <gui/Logger.h>
 
+#include <QCoreApplication>
 #include <QEvent>
 #include <QFontDatabase>
 #include <QHeaderView>
@@ -104,6 +105,16 @@ LogWidget::Record LogWidget::parse(const QString &line)
   // "[2026-11-15T00:52:25.518] INFO: message"
   Record record;
   record.message = line;
+
+  // The core's usage hint is split from the preceding timestamped error.
+  constexpr auto coreHelp = QT_TRANSLATE_NOOP("EngineLogMessages", "Try `synergy-core --help' for more information.");
+  constexpr auto windowsCoreHelp =
+      QT_TRANSLATE_NOOP("EngineLogMessages", "Try `synergy-core.exe --help' for more information.");
+  if (line == QLatin1String(coreHelp) || line == QLatin1String(windowsCoreHelp)) {
+    record.message = QCoreApplication::translate("EngineLogMessages", qUtf8Printable(line));
+    return record;
+  }
+
   const auto close = line.indexOf(QLatin1String("] "));
   if (close > 0 && line.startsWith(QLatin1Char('['))) {
     record.time = line.mid(1, close - 1);
