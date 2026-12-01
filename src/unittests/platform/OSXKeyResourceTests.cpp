@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
-#include "../synergy/MockEventQueue.h"
+#include "../app/MockEventQueue.h"
 #include "OSXAutoTypes.h"
 #include "OSXKeyState.h"
 #include "OSXUchrKeyResource.h"
