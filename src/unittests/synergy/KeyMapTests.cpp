@@ -9,6 +9,8 @@
 #include "KeyMap.h"
 #include "KeyMapDetail.h"
 
+#include <algorithm>
+
 using namespace synergy;
 using KeyItemList = KeyMap::KeyItemList;
 using KeyEntryList = std::vector<KeyItemList>;
@@ -175,6 +177,101 @@ void KeyMapTests::mapkey()
   desiredMask = KeyModifierControl;
   result = keyMap.mapKey(strokes, kKeySetModifiers, 1, activeModifiers, currentState, desiredMask, false, "en");
   QVERIFY(result == nullptr);
+}
+
+void KeyMapTests::groupCommandsProduceRelativeOffsets()
+{
+  KeyMap map;
+  KeyMap::Keystrokes strokes;
+  KeyMap::ModifierToKeys active;
+  KeyModifierMask state = 0;
+  for (const auto id : {kKeyNextGroup, kKeyPrevGroup}) {
+    strokes.clear();
+    QVERIFY(!map.mapKey(strokes, id, 0, active, state, 0, false, ""));
+    QCOMPARE(strokes.size(), 1u);
+    QCOMPARE(strokes.front().m_type, KeyMap::Keystroke::KeyType::Group);
+    const auto &group = strokes.front().m_data.m_group;
+    QCOMPARE(group.m_group, id == kKeyNextGroup ? 1 : -1);
+    QVERIFY(!group.m_absolute);
+    QVERIFY(!group.m_restore);
+  }
+  QVERIFY(active.empty());
+  QCOMPARE(state, KeyModifierMask{});
+}
+
+void KeyMapTests::mapCommandKeyChecksModifiersAndUnknownKeys()
+{
+  KeyMap map;
+  constexpr KeyButton control = 0x10;
+  constexpr KeyButton letter = 0x20;
+  map.addKeyEntry({});
+  KeyMap::KeyItem modifier;
+  modifier.m_id = kKeyControl_L;
+  modifier.m_button = control;
+  modifier.m_generates = KeyModifierControl;
+  map.addKeyEntry(modifier);
+  KeyMap::KeyItem key;
+  key.m_id = 'c';
+  key.m_button = letter;
+  map.addKeyEntry(key);
+  map.finish();
+
+  std::vector<KeyID> ids;
+  map.foreachKey(
+      [](KeyID id, int32_t, KeyMap::KeyItem &, void *out) { static_cast<std::vector<KeyID> *>(out)->push_back(id); },
+      &ids
+  );
+  std::ranges::sort(ids);
+  QCOMPARE(ids, (std::vector<KeyID>{'c', kKeyControl_L}));
+
+  KeyMap::Keystrokes strokes;
+  KeyMap::ModifierToKeys active;
+  KeyModifierMask state = 0;
+  const auto *mapped = map.mapKey(strokes, 'c', 0, active, state, KeyModifierControl, false, "");
+  QVERIFY(mapped);
+  QCOMPARE(mapped->m_button, letter);
+  const auto buttonPress = [&](KeyButton button) {
+    return std::ranges::find_if(strokes, [button](const auto &stroke) {
+      return stroke.m_type == KeyMap::Keystroke::KeyType::Button && stroke.m_data.m_button.m_press &&
+             stroke.m_data.m_button.m_button == button;
+    });
+  };
+  const auto controlPress = buttonPress(control);
+  const auto letterPress = buttonPress(letter);
+  QVERIFY(letterPress != strokes.end() && controlPress < letterPress);
+
+  strokes.clear();
+  QVERIFY(!map.mapKey(strokes, 'z', 0, active, state, KeyModifierControl, false, ""));
+  QVERIFY(strokes.empty());
+}
+
+void KeyMapTests::setAndClearModifiersCheckMissingKeys()
+{
+  KeyMap map;
+  constexpr KeyButton control = 0x10;
+  KeyMap::KeyItem modifier;
+  modifier.m_id = kKeyControl_L;
+  modifier.m_button = control;
+  modifier.m_generates = KeyModifierControl;
+  map.addKeyEntry(modifier);
+  map.finish();
+
+  KeyMap::Keystrokes strokes;
+  KeyMap::ModifierToKeys active;
+  KeyModifierMask state = 0;
+  QVERIFY(map.mapKey(strokes, kKeySetModifiers, 0, active, state, KeyModifierControl, false, ""));
+  QCOMPARE(state, static_cast<KeyModifierMask>(KeyModifierControl));
+  strokes.clear();
+  QVERIFY(map.mapKey(strokes, kKeyClearModifiers, 0, active, state, KeyModifierControl, false, ""));
+  QCOMPARE(state, KeyModifierMask{});
+  QCOMPARE(strokes.size(), 1u);
+  QCOMPARE(strokes.front().m_type, KeyMap::Keystroke::KeyType::Button);
+  QCOMPARE(strokes.front().m_data.m_button.m_button, control);
+  QVERIFY(!strokes.front().m_data.m_button.m_press);
+  strokes.clear();
+  QVERIFY(!map.mapKey(strokes, kKeySetModifiers, 0, active, state, KeyModifierAlt, false, ""));
+  QVERIFY(strokes.empty());
+  QCOMPARE(state, KeyModifierMask{});
 }
 
 void KeyMapTests::mapKey_plainKey_mapsToItsButton()
