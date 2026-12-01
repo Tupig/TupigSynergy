@@ -178,12 +178,6 @@ bool EventQueue::processEvent(Event &event, double timeout, Stopwatch &timer)
   switch (type) {
     using enum IEventQueueBuffer::Type;
   case Unknown:
-    if (timeout < 0.0 || timeout <= timer.getTime()) {
-      // don't want to fail if client isn't expecting that
-      // so if getEvent() fails with an infinite timeout
-      // then just try getting another event.
-      processEvent(event, timeout, timer);
-    }
     return false;
 
   case System:
@@ -202,8 +196,15 @@ bool EventQueue::processEvent(Event &event, double timeout, Stopwatch &timer)
 
 bool EventQueue::getEvent(Event &event, double timeout)
 {
-  Stopwatch timer(true);
-  return processEvent(event, timeout, timer);
+  Stopwatch timer;
+  // A platform buffer can report no event after a wakeup. Keep waiting with
+  // the original deadline, and propagate the result of the next delivery.
+  do {
+    if (processEvent(event, timeout, timer)) {
+      return true;
+    }
+  } while (timeout < 0.0 || timer.getTime() < timeout);
+  return false;
 }
 
 bool EventQueue::dispatchEvent(const Event &event)

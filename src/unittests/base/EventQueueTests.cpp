@@ -8,12 +8,52 @@
 
 #include "arch/Arch.h"
 #include "base/EventQueue.h"
+#include "base/IEventQueueBuffer.h"
 #include "base/Log.h"
 #include "common/ExitCodes.h"
 
 #include <QElapsedTimer>
 
 namespace {
+class EmptyReadThenSystemEvent : public IEventQueueBuffer
+{
+public:
+  explicit EmptyReadThenSystemEvent(void *target) : m_target(target)
+  {
+  }
+
+  void init() override
+  {
+  }
+
+  void waitForEvent(double) override
+  {
+  }
+
+  Type getEvent(Event &event, uint32_t &) override
+  {
+    if (m_reads++ == 0) {
+      return Type::Unknown;
+    }
+    event = Event(EventTypes::System, m_target);
+    return Type::System;
+  }
+
+  bool addEvent(uint32_t) override
+  {
+    return false;
+  }
+
+  bool isEmpty() const override
+  {
+    return m_reads >= 2;
+  }
+
+private:
+  void *m_target;
+  unsigned m_reads = 0;
+};
+
 class CountingEventData : public EventData
 {
 public:
@@ -78,6 +118,26 @@ void EventQueueTests::oneShotTimerFiresOnce()
   QVERIFY(!events.getEvent(waitForSecond, 0.2));
   QCOMPARE(fired, 1);
   events.deleteTimer(timer);
+}
+
+void EventQueueTests::retriesEmptyRead_data()
+{
+  QTest::addColumn<double>("timeout");
+  QTest::newRow("bounded") << 1.0;
+  QTest::newRow("blocking") << -1.0;
+}
+
+void EventQueueTests::retriesEmptyRead()
+{
+  QFETCH(double, timeout);
+  EventQueue events;
+  int target = 0;
+  events.adoptBuffer(new EmptyReadThenSystemEvent(&target));
+  Event event;
+  QVERIFY(events.getEvent(event, timeout));
+  QCOMPARE(event.getType(), EventTypes::System);
+  QCOMPARE(event.getTarget(), static_cast<void *>(&target));
+  QVERIFY(!events.getEvent(event, 0.0));
 }
 
 void EventQueueTests::postedEventIsDispatched()
