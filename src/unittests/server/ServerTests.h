@@ -13,6 +13,8 @@ class ServerTests : public QObject
   Q_OBJECT
 private Q_SLOTS:
   void initTestCase();
+  void warnsOnlyForUnexpectedScreenShutdownState_data();
+  void warnsOnlyForUnexpectedScreenShutdownState();
   void motionInsideScreenDoesNotSwitch();
   void crossingConnectedEdgeEntersSecondary_data();
   void crossingConnectedEdgeEntersSecondary();

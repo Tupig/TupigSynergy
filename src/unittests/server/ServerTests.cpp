@@ -9,6 +9,7 @@
 
 #include "ServerTestFixture.h"
 #include "base/EventQueue.h"
+#include "base/ILogOutputter.h"
 #include "ipc/CoreIpcServer.h"
 #include "net/FingerprintDatabase.h"
 #include "net/QtSocketFactory.h"
@@ -20,11 +21,62 @@
 #include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QSslCertificate>
+#include <QStringList>
 #include <QTimer>
 
 #include <functional>
+#include <memory>
 
 namespace {
+
+const auto kPrimaryShutdownWarning = QStringLiteral("current primary screen is not entered on shutdown");
+const auto kSecondaryShutdownWarning = QStringLiteral("current secondary screen is entered on shutdown");
+
+class ScreenShutdownCapture final : public ILogOutputter
+{
+public:
+  ScreenShutdownCapture(Log &log, QStringList &warnings)
+      : m_log(log),
+        m_warnings(warnings),
+        m_previousFilter(log.getFilter())
+  {
+    m_log.insert(this);
+    m_log.setFilter(LogLevel::Level::Warning);
+  }
+
+  ~ScreenShutdownCapture() override
+  {
+    m_log.remove(this);
+    m_log.setFilter(m_previousFilter);
+  }
+
+  void open(const QString &) override
+  {
+  }
+
+  void close() override
+  {
+  }
+
+  bool write(LogLevel::Level level, const QString &message) override
+  {
+    if (level == LogLevel::Level::Warning) {
+      // Debug builds append the source path and line as a separate line.
+      const auto firstLine = message.section(QLatin1Char('\n'), 0, 0);
+      for (const auto &warning : {kPrimaryShutdownWarning, kSecondaryShutdownWarning}) {
+        if (firstLine.endsWith(warning))
+          m_warnings.append(warning);
+      }
+    }
+    return true;
+  }
+
+private:
+  Q_DISABLE_COPY_MOVE(ScreenShutdownCapture)
+  Log &m_log;
+  QStringList &m_warnings;
+  LogLevel::Level m_previousFilter;
+};
 
 class LoopbackQtSocketFactory final : public QtSocketFactory
 {
@@ -105,6 +157,42 @@ void ServerTests::initTestCase()
 #endif
   static protocol_test::App app;
   static synergy::core::ipc::CoreIpcServer ipc(nullptr);
+}
+
+void ServerTests::warnsOnlyForUnexpectedScreenShutdownState_data()
+{
+  QTest::addColumn<bool>("primary");
+  QTest::addColumn<bool>("entered");
+  QTest::addColumn<QStringList>("expectedWarnings");
+
+  QTest::newRow("primary-entered") << true << true << QStringList{};
+  QTest::newRow("primary-not-entered") << true << false << QStringList{kPrimaryShutdownWarning};
+  QTest::newRow("secondary-not-entered") << false << false << QStringList{};
+  QTest::newRow("secondary-entered") << false << true << QStringList{kSecondaryShutdownWarning};
+}
+
+void ServerTests::warnsOnlyForUnexpectedScreenShutdownState()
+{
+  QFETCH(bool, primary);
+  QFETCH(bool, entered);
+  QFETCH(QStringList, expectedWarnings);
+
+  protocol_test::PrivateSettings settings;
+  protocol_test::EventQueue events;
+  auto screen = std::make_unique<synergy::Screen>(new protocol_test::PlatformScreen(&events, primary), &events);
+  if (primary && !entered) {
+    QVERIFY(screen->leave());
+  } else if (!primary && entered) {
+    screen->enter(0);
+  }
+  QCOMPARE(screen->isOnScreen(), entered);
+
+  QStringList warnings;
+  {
+    const ScreenShutdownCapture capture(m_log, warnings);
+    screen.reset();
+  }
+  QCOMPARE(warnings, expectedWarnings);
 }
 
 void ServerTests::motionInsideScreenDoesNotSwitch()
