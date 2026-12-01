@@ -22,6 +22,15 @@ create_test(
 )
 
 create_test(
+  NAME ServerAppLifecycleTests
+  DEPENDS server
+  LIBS arch base client net ${extra_libs}
+  SOURCE ServerAppLifecycleTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)
+set_tests_properties(ServerAppLifecycleTests PROPERTIES TIMEOUT 30)
+
+create_test(
   NAME ConfigReadTests
   DEPENDS server
   LIBS base arch ${extra_libs}

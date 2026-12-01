@@ -10,6 +10,7 @@
 #include "OptionTypes.h"
 #include "ServerTestFixture.h"
 #include "base/EventQueue.h"
+#include "base/ILogOutputter.h"
 #include "ipc/CoreIpcServer.h"
 #include "net/FingerprintDatabase.h"
 #include "net/QtSocketFactory.h"
@@ -25,6 +26,7 @@
 #include <QHostAddress>
 #include <QScopeGuard>
 #include <QSslCertificate>
+#include <QStringList>
 #include <QTcpSocket>
 #include <QTimer>
 
@@ -35,6 +37,55 @@
 #include <vector>
 
 namespace {
+
+const auto kPrimaryShutdownWarning = QStringLiteral("current primary screen is not entered on shutdown");
+const auto kSecondaryShutdownWarning = QStringLiteral("current secondary screen is entered on shutdown");
+
+class ScreenShutdownCapture final : public ILogOutputter
+{
+public:
+  ScreenShutdownCapture(Log &log, QStringList &warnings)
+      : m_log(log),
+        m_warnings(warnings),
+        m_previousFilter(log.getFilter())
+  {
+    m_log.insert(this);
+    m_log.setFilter(LogLevel::Level::Warning);
+  }
+
+  ~ScreenShutdownCapture() override
+  {
+    m_log.remove(this);
+    m_log.setFilter(m_previousFilter);
+  }
+
+  void open(const QString &) override
+  {
+  }
+
+  void close() override
+  {
+  }
+
+  bool write(LogLevel::Level level, const QString &message) override
+  {
+    if (level == LogLevel::Level::Warning) {
+      // Debug builds append the source path and line as a separate line.
+      const auto firstLine = message.section(QLatin1Char('\n'), 0, 0);
+      for (const auto &warning : {kPrimaryShutdownWarning, kSecondaryShutdownWarning}) {
+        if (firstLine.endsWith(warning))
+          m_warnings.append(warning);
+      }
+    }
+    return true;
+  }
+
+private:
+  Q_DISABLE_COPY_MOVE(ScreenShutdownCapture)
+  Log &m_log;
+  QStringList &m_warnings;
+  LogLevel::Level m_previousFilter;
+};
 
 class LoopbackQtSocketFactory final : public QtSocketFactory
 {
@@ -148,6 +199,58 @@ void ServerTests::clipboardSharingPolicy()
   QCOMPARE(fixture.platform->clipboardReads, shares ? static_cast<int>(kClipboardEnd) + 1 : 0);
 }
 
+void ServerTests::forwardsOnlyCurrentClipboardChangesWithinLimit()
+{
+  protocol_test::ServerFixture fixture(true, Direction::Right, true);
+  QVERIFY(fixture.config.addOption("", kOptionClipboardSharing, 1));
+  QVERIFY(fixture.config.addOption("", kOptionClipboardSharingSize, 1));
+  QVERIFY(fixture.server->setConfig(fixture.config));
+
+  fixture.switchTo("secondary");
+  fixture.events.drain();
+  auto &written = fixture.secondaryStream->written;
+  QVERIFY(written.find("CINN") != std::string::npos);
+  written.clear();
+
+  const auto dispatchClipboard = [&](EventTypes type, uint32_t sequence) {
+    IScreen::ClipboardInfo info{0, sequence};
+    const bool handled = fixture.events.dispatchEvent(
+        Event(type, fixture.primary.getEventTarget(), &info, Event::EventFlags::DontFreeData)
+    );
+    fixture.events.drain();
+    return handled;
+  };
+  constexpr uint32_t currentSequence = 4;
+  const std::string original = "first synthetic clipboard payload";
+  fixture.platform->clipboardText = original;
+  QVERIFY(dispatchClipboard(EventTypes::ClipboardGrabbed, currentSequence));
+  QVERIFY(written.find("CCLP") != std::string::npos);
+  QVERIFY(written.find(original) != std::string::npos);
+  written.clear();
+
+  const int reads = fixture.platform->clipboardReads;
+  fixture.platform->clipboardText = "stale synthetic clipboard payload";
+  QVERIFY(dispatchClipboard(EventTypes::ClipboardChanged, currentSequence - 1));
+  QCOMPARE(fixture.platform->clipboardReads, reads);
+  QVERIFY(written.empty());
+
+  fixture.platform->clipboardText = original;
+  QVERIFY(dispatchClipboard(EventTypes::ClipboardChanged, currentSequence));
+  QCOMPARE(fixture.platform->clipboardReads, reads + 1);
+  QVERIFY(written.empty());
+
+  fixture.platform->clipboardText.assign(2048, 'x');
+  QVERIFY(dispatchClipboard(EventTypes::ClipboardChanged, currentSequence));
+  QCOMPARE(fixture.platform->clipboardReads, reads + 2);
+  QVERIFY(written.empty());
+
+  const std::string replacement = "replacement synthetic clipboard payload";
+  fixture.platform->clipboardText = replacement;
+  QVERIFY(dispatchClipboard(EventTypes::ClipboardChanged, currentSequence));
+  QCOMPARE(fixture.platform->clipboardReads, reads + 3);
+  QVERIFY(written.find(replacement) != std::string::npos);
+}
+
 void ServerTests::SwitchToScreenInfo_alloc_screen()
 {
   auto actual = new Server::SwitchToScreenInfo("test");
@@ -172,6 +275,42 @@ void ServerTests::initTestCase()
 #endif
   static protocol_test::App app;
   static synergy::core::ipc::CoreIpcServer ipc(nullptr);
+}
+
+void ServerTests::warnsOnlyForUnexpectedScreenShutdownState_data()
+{
+  QTest::addColumn<bool>("primary");
+  QTest::addColumn<bool>("entered");
+  QTest::addColumn<QStringList>("expectedWarnings");
+
+  QTest::newRow("primary-entered") << true << true << QStringList{};
+  QTest::newRow("primary-not-entered") << true << false << QStringList{kPrimaryShutdownWarning};
+  QTest::newRow("secondary-not-entered") << false << false << QStringList{};
+  QTest::newRow("secondary-entered") << false << true << QStringList{kSecondaryShutdownWarning};
+}
+
+void ServerTests::warnsOnlyForUnexpectedScreenShutdownState()
+{
+  QFETCH(bool, primary);
+  QFETCH(bool, entered);
+  QFETCH(QStringList, expectedWarnings);
+
+  protocol_test::PrivateSettings settings;
+  protocol_test::EventQueue events;
+  auto screen = std::make_unique<synergy::Screen>(new protocol_test::PlatformScreen(&events, primary), &events);
+  if (primary && !entered) {
+    QVERIFY(screen->leave());
+  } else if (!primary && entered) {
+    screen->enter(0);
+  }
+  QCOMPARE(screen->isOnScreen(), entered);
+
+  QStringList warnings;
+  {
+    const ScreenShutdownCapture capture(m_log, warnings);
+    screen.reset();
+  }
+  QCOMPARE(warnings, expectedWarnings);
 }
 
 void ServerTests::motionInsideScreenDoesNotSwitch()
@@ -210,6 +349,90 @@ void ServerTests::crossingConnectedEdgeEntersSecondary()
   const auto &output = fixture.secondaryStream->written;
   QVERIFY(output.starts_with("CINN"));
   QCOMPARE(output.substr(4, 4), protocol_test::integers16({expectedX, expectedY}));
+}
+
+void ServerTests::requiresTwoEdgeTapsWithAnInwardRetreat_data()
+{
+  QTest::addColumn<int>("direction");
+  QTest::addColumn<QPoint>("edge");
+  QTest::addColumn<QPoint>("firstRetreat");
+  QTest::addColumn<QPoint>("secondRetreat");
+  QTest::newRow("right") << static_cast<int>(Direction::Right) << QPoint(799, 300) << QPoint(790, 300)
+                         << QPoint(770, 300);
+  QTest::newRow("left") << static_cast<int>(Direction::Left) << QPoint(0, 300) << QPoint(9, 300) << QPoint(29, 300);
+  QTest::newRow("top") << static_cast<int>(Direction::Top) << QPoint(400, 0) << QPoint(400, 9) << QPoint(400, 29);
+  QTest::newRow("bottom") << static_cast<int>(Direction::Bottom) << QPoint(400, 599) << QPoint(400, 590)
+                          << QPoint(400, 570);
+}
+
+void ServerTests::requiresTwoEdgeTapsWithAnInwardRetreat()
+{
+  QFETCH(int, direction);
+  QFETCH(QPoint, edge);
+  QFETCH(QPoint, firstRetreat);
+  QFETCH(QPoint, secondRetreat);
+  protocol_test::ServerFixture fixture(true, static_cast<Direction>(direction));
+  QVERIFY(fixture.config.addOption("", kOptionScreenSwitchTwoTap, 60000));
+  QVERIFY(fixture.server->setConfig(fixture.config));
+  auto &written = fixture.secondaryStream->written;
+  written.clear();
+
+  fixture.movePrimary(edge.x(), edge.y());
+  QVERIFY(fixture.screen.isOnScreen());
+  fixture.movePrimary(edge.x(), edge.y());
+  QVERIFY(fixture.screen.isOnScreen());
+  fixture.movePrimary(firstRetreat.x(), firstRetreat.y());
+  fixture.movePrimary(secondRetreat.x(), secondRetreat.y());
+  QVERIFY(fixture.screen.isOnScreen());
+  QVERIFY(written.find("CINN") == std::string::npos);
+
+  fixture.movePrimary(edge.x(), edge.y());
+  QCOMPARE(fixture.platform->leaves, 1);
+  QVERIFY(!fixture.screen.isOnScreen());
+  QVERIFY(written.find("CINN") != std::string::npos);
+}
+
+void ServerTests::lockedCornersAndScreenOverrides_data()
+{
+  QTest::addColumn<int>("direction");
+  QTest::addColumn<QPoint>("corner");
+  QTest::addColumn<QPoint>("clearEdge");
+  QTest::addColumn<int>("mask");
+  QTest::addColumn<bool>("overridden");
+  QTest::newRow("top-right") << static_cast<int>(Direction::Right) << QPoint(799, 20) << QPoint(799, 300)
+                             << static_cast<int>(s_topRightCornerMask) << false;
+  QTest::newRow("bottom-left") << static_cast<int>(Direction::Left) << QPoint(0, 580) << QPoint(0, 300)
+                               << static_cast<int>(s_bottomLeftCornerMask) << false;
+  QTest::newRow("top-left") << static_cast<int>(Direction::Top) << QPoint(20, 0) << QPoint(400, 0)
+                            << static_cast<int>(s_topLeftCornerMask) << false;
+  QTest::newRow("bottom-right") << static_cast<int>(Direction::Bottom) << QPoint(779, 599) << QPoint(400, 599)
+                                << static_cast<int>(s_bottomRightCornerMask) << false;
+  QTest::newRow("screen-override") << static_cast<int>(Direction::Right) << QPoint(799, 20) << QPoint(799, 300)
+                                   << static_cast<int>(s_topRightCornerMask) << true;
+}
+
+void ServerTests::lockedCornersAndScreenOverrides()
+{
+  QFETCH(int, direction);
+  QFETCH(QPoint, corner);
+  QFETCH(QPoint, clearEdge);
+  QFETCH(int, mask);
+  QFETCH(bool, overridden);
+  protocol_test::ServerFixture fixture(true, static_cast<Direction>(direction));
+  QVERIFY(fixture.config.addOption("", kOptionScreenSwitchCorners, mask));
+  QVERIFY(fixture.config.addOption("", kOptionScreenSwitchCornerSize, 50));
+  if (overridden) {
+    QVERIFY(fixture.config.addOption("primary", kOptionScreenSwitchCorners, 0));
+  }
+  QVERIFY(fixture.server->setConfig(fixture.config));
+  fixture.movePrimary(corner.x(), corner.y());
+  QCOMPARE(fixture.screen.isOnScreen(), !overridden);
+  if (!overridden) {
+    QCOMPARE(fixture.platform->leaves, 0);
+    fixture.movePrimary(clearEdge.x(), clearEdge.y());
+  }
+  QCOMPARE(fixture.platform->leaves, 1);
+  QVERIFY(!fixture.screen.isOnScreen());
 }
 
 void ServerTests::crossingMissingNeighborDoesNotSwitch()

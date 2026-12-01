@@ -183,6 +183,7 @@ void ServerApp::closeServer(Server *server)
   getEvents()->removeHandler(EventTypes::Timer, timer);
   getEvents()->deleteTimer(timer);
   getEvents()->removeHandler(EventTypes::ServerDisconnected, server);
+  getEvents()->removeHandler(EventTypes::ServerScreenSwitched, server);
 
   // done with server
   delete server;
