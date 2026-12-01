@@ -48,6 +48,13 @@ set "LIB=!RESOURCE_DIR!\lib\windows;%LIB%"
 set "LLVM_PROFILE_FILE=%CD%\build-coverage\coverage\native-%%p-%%m.profraw"
 ctest --test-dir build-coverage\src\unittests --build-config RelWithDebInfo --output-on-failure --no-tests=error --output-junit "%CD%\build-coverage\coverage\ctest.xml" > build-coverage\coverage\ctest.txt 2>&1
 set TEST_STATUS=%ERRORLEVEL%
+if exist build-coverage\src\unittests\Testing\Temporary\LastTest.log copy /y build-coverage\src\unittests\Testing\Temporary\LastTest.log build-coverage\coverage\ctest-full-LastTest.txt >nul
+if exist build-coverage\src\unittests\test-results\UpdateCheckerTests.txt copy /y build-coverage\src\unittests\test-results\UpdateCheckerTests.txt build-coverage\coverage\update-checker-full.txt >nul
+set "LLVM_PROFILE_FILE=%CD%\build-coverage\coverage\update-repeat-%%p-%%m.profraw"
+ctest --test-dir build-coverage\src\unittests --build-config RelWithDebInfo -R "^UpdateCheckerTests$" --repeat until-fail:8 --no-tests=error --verbose > build-coverage\coverage\update-checker-repeats.txt 2>&1
+set UPDATE_PROBE_STATUS=%ERRORLEVEL%
+>build-coverage\coverage\update-checker-repeat-status.txt echo %UPDATE_PROBE_STATUS%
+set "LLVM_PROFILE_FILE=%CD%\build-coverage\coverage\native-%%p-%%m.profraw"
 cmake "-DCOVERAGE_BUILD=%CD%/build-coverage" -P scripts/ci/windows-coverage-entry.cmake > build-coverage\coverage\product-entry.txt 2>&1
 set ENTRY_STATUS=%ERRORLEVEL%
 >build-coverage\coverage\profiles.rsp type nul
@@ -101,6 +108,7 @@ if errorlevel 1 (
   exit /b 1
 )
 if not "%TEST_STATUS%"=="0" exit /b %TEST_STATUS%
+if not "%UPDATE_PROBE_STATUS%"=="0" exit /b %UPDATE_PROBE_STATUS%
 if not "%ENTRY_STATUS%"=="0" exit /b %ENTRY_STATUS%
 if not "%PROFILE_STATUS%"=="0" exit /b %PROFILE_STATUS%
 exit /b 0
