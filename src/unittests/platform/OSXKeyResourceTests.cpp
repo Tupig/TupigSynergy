@@ -13,6 +13,29 @@
 #include <QTest>
 #include <type_traits>
 
+namespace {
+class ModifierEventQueue final : public MockEventQueue
+{
+public:
+  void addEvent(Event &&event) override
+  {
+    const auto *key = static_cast<const IKeyState::KeyInfo *>(event.getData());
+    if (key != nullptr) {
+      events.push_back({event.getType(), event.getTarget(), *key});
+    }
+    Event::deleteData(event);
+  }
+
+  struct RecordedEvent
+  {
+    EventTypes type;
+    void *target;
+    IKeyState::KeyInfo key;
+  };
+  std::vector<RecordedEvent> events;
+};
+} // namespace
+
 class OSXKeyResourceTests : public QObject
 {
   Q_OBJECT
@@ -163,6 +186,51 @@ private Q_SLOTS:
     QCOMPARE(modifiers & KeyModifierAltGr, 0);
     QCOMPARE(state.mapKeyFromEvent(keys, nullptr, up.get()), static_cast<KeyButton>(kVK_F1 + 1));
     QCOMPARE(keys, OSXKeyState::KeyIDs{kKeyNone});
+  }
+
+  void changesModifierStateInTheLocalEventQueue_data()
+  {
+    QTest::addColumn<int>("mask");
+    QTest::addColumn<KeyID>("key");
+    QTest::addColumn<KeyButton>("button");
+    QTest::newRow("shift") << int(KeyModifierShift) << kKeyShift_L << KeyButton(kVK_Shift + 1);
+    QTest::newRow("control") << int(KeyModifierControl) << kKeyControl_L << KeyButton(kVK_Control + 1);
+    QTest::newRow("option") << int(KeyModifierAlt) << kKeyAlt_L << KeyButton(kVK_Option + 1);
+    QTest::newRow("command") << int(KeyModifierSuper) << kKeySuper_L << KeyButton(kVK_Command + 1);
+    QTest::newRow("caps-lock") << int(KeyModifierCapsLock) << kKeyCapsLock << KeyButton(kVK_CapsLock + 1);
+    QTest::newRow("number-pad") << int(KeyModifierNumLock) << kKeyNumLock << KeyButton(kVK_ANSI_KeypadClear + 1);
+  }
+
+  void changesModifierStateInTheLocalEventQueue()
+  {
+    QFETCH(int, mask);
+    QFETCH(KeyID, key);
+    QFETCH(KeyButton, button);
+    ModifierEventQueue queue;
+    OSXKeyState state(&queue, {}, false);
+    int target = 0;
+
+    state.handleModifierKeys(&target, 0, mask);
+    QVERIFY(state.isKeyDown(button));
+    QCOMPARE(state.getActiveModifiers(), KeyModifierMask(mask));
+    state.handleModifierKeys(&target, mask, mask);
+    QCOMPARE(queue.events.size(), size_t(1));
+
+    state.handleModifierKeys(&target, mask, 0);
+    QVERIFY(!state.isKeyDown(button));
+    QCOMPARE(state.getActiveModifiers(), KeyModifierMask(0));
+    QCOMPARE(queue.events.size(), size_t(2));
+
+    QCOMPARE(queue.events.front().type, EventTypes::KeyStateKeyDown);
+    QCOMPARE(queue.events.front().key.m_mask, KeyModifierMask(mask));
+    QCOMPARE(queue.events.back().type, EventTypes::KeyStateKeyUp);
+    QCOMPARE(queue.events.back().key.m_mask, KeyModifierMask(0));
+    for (const auto &event : queue.events) {
+      QCOMPARE(event.target, static_cast<void *>(&target));
+      QCOMPARE(event.key.m_key, key);
+      QCOMPARE(event.key.m_button, button);
+      QCOMPARE(event.key.m_count, 1);
+    }
   }
 
 private:
