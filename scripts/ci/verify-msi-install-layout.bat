@@ -201,7 +201,7 @@ if "%unowned_result%"=="0" (
     exit /b 1
 )
 if not "%unowned_result%"=="1603" exit /b 1
-"%system_bin%\findstr.exe" /l /c:"SynergyRejectInstallRoot" "%evidence%\unowned-install.log" >nul || exit /b 1
+cmake "-DMSI_LOG=%evidence%\unowned-install.log" -P "%~dp0verify-msi-rejection-log.cmake" || exit /b 1
 "%system_bin%\fc.exe" /b "%evidence%\unowned-sentinel.txt" "%existing%\unrelated.txt" >nul || exit /b 1
 "%system_bin%\icacls.exe" "%existing%" /save "%evidence%\unowned-after.sddl" /T > "%evidence%\unowned-after.txt" || exit /b 1
 "%system_bin%\fc.exe" /b "%evidence%\unowned-before.sddl" "%evidence%\unowned-after.sddl" >nul || exit /b 1
@@ -224,11 +224,10 @@ copy /y "%rejected%\legacy-sentinel.txt" "%evidence%\rejected-sentinel.txt" >nul
 for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe) do "%system_bin%\certutil.exe" -hashfile "%install_root%\%%F" SHA256 >> "%evidence%\rejected-old-hashes.txt" || goto :rejected_failed
 start "" /wait "%system_bin%\msiexec.exe" /i "%package%" INSTALL_ROOT="%rejected%" /qn /norestart /L*v "%evidence%\rejected-upgrade.log"
 set "rejected_result=%ERRORLEVEL%"
->"%evidence%\rejected-upgrade-exit-code.txt" echo %rejected_result%
+>"%evidence%\rejected-upgrade-msi-exit-code.txt" echo %rejected_result%
 if "%rejected_result%"=="0" goto :rejected_failed
 if not "%rejected_result%"=="1603" goto :rejected_failed
-"%system_bin%\findstr.exe" /l /c:"SynergyRejectInstallRoot" "%evidence%\rejected-upgrade.log" >nul || goto :rejected_failed
-"%system_bin%\findstr.exe" /i /l /c:"Doing action: RemoveExistingProducts" /c:"Doing action: InstallInitialize" "%evidence%\rejected-upgrade.log" >nul && goto :rejected_failed
+cmake "-DMSI_LOG=%evidence%\rejected-upgrade.log" -P "%~dp0verify-msi-rejection-log.cmake" || goto :rejected_failed
 "%system_bin%\sc.exe" qc "%service_name%" > "%evidence%\rejected-service.txt" || goto :rejected_failed
 "%system_bin%\find.exe" /i "%install_root%\synergy-daemon.exe" "%evidence%\rejected-service.txt" >nul || goto :rejected_failed
 call :await_running_service "%evidence%\rejected-service-state.txt" || goto :rejected_failed
@@ -280,8 +279,7 @@ start "" /wait "%system_bin%\msiexec.exe" /i "%package%" INSTALL_ROOT="%install_
 set "acl_install_result=%ERRORLEVEL%"
 >"%acl_case%-msi-exit-code.txt" echo %acl_install_result%
 if not "%acl_install_result%"=="1603" exit /b 1
-"%system_bin%\findstr.exe" /l /c:"SynergyRejectInstallRoot" "%acl_case%.log" >nul || exit /b 1
-"%system_bin%\findstr.exe" /i /l /c:"Doing action: RemoveExistingProducts" /c:"Doing action: InstallInitialize" "%acl_case%.log" >nul && exit /b 1
+cmake "-DMSI_LOG=%acl_case%.log" -P "%~dp0verify-msi-rejection-log.cmake" || exit /b 1
 "%system_bin%\sc.exe" qc "%service_name%" > "%acl_case%-service.txt" || exit /b 1
 "%system_bin%\find.exe" /i "%install_root%\synergy-daemon.exe" "%acl_case%-service.txt" >nul || exit /b 1
 call :await_running_service "%acl_case%-service-state.txt" || exit /b 1
