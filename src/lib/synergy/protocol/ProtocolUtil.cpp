@@ -202,12 +202,18 @@ void ProtocolUtil::vreadf(synergy::IStream *stream, const char *fmt, va_list arg
         break;
       }
 
-      case '%':
+      case '%': {
         if (len != 0) {
           LOG_ERR("read: %% format specifier with unexpected length: '%d'", len);
           throw BadClientException("Invalid %% format specifier length");
         }
+        char literal;
+        read(stream, &literal, 1);
+        if (literal != '%') {
+          throw XIOReadMismatch();
+        }
         break;
+      }
 
       default:
         LOG_ERR("read: invalid format specifier: '%c'", *fmt);
