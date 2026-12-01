@@ -21,6 +21,9 @@ private Q_SLOTS:
   void findBestKey_noRequiredDown_cannotMatch();
   void isCommand();
   void mapkey();
+  void groupCommandsProduceRelativeOffsets();
+  void mapCommandKeyChecksModifiersAndUnknownKeys();
+  void setAndClearModifiersCheckMissingKeys();
   void mapKey_plainKey_mapsToItsButton();
   void mapKey_unknownKey_returnsNull();
   void mapKey_requiredModifier_synthesizesModifierPress();
