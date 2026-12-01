@@ -68,6 +68,13 @@ elseif(APPLE)
   )
   set_tests_properties(OSXInputSourceThreadTests PROPERTIES TIMEOUT 15)
   create_test(
+    NAME OSXKeyEventConversionTests
+    DEPENDS platform
+    LIBS base arch
+    SOURCE OSXKeyEventConversionTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
+  create_test(
     NAME OSXKeyResourceTests
     DEPENDS platform
     LIBS app
