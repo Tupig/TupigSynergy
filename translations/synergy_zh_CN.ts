@@ -3133,6 +3133,18 @@ Package: %3</source>
 <context>
     <name>EngineLogMessages</name>
     <message>
+        <source>synergy-core: invalid port</source>
+        <translation>synergy-core：端口无效</translation>
+    </message>
+    <message>
+        <source>synergy-core.exe: invalid port</source>
+        <translation>synergy-core.exe：端口无效</translation>
+    </message>
+    <message>
+        <source>failed to connect to server: invalid port</source>
+        <translation>连接服务器失败：端口无效</translation>
+    </message>
+    <message>
         <source>Failed to decode media key event</source>
         <translation>无法解码媒体按键事件</translation>
     </message>

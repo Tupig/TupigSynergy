@@ -1028,6 +1028,14 @@ void NativeDesignTests::coreLogUsesChineseCatalogue_data()
   // The engine assembles this exact message from its format and timeout reason.
   constexpr auto timeoutMessage = QT_TRANSLATE_NOOP("EngineLogMessages", "failed to connect to server: Timed out");
   QTest::newRow("client-timeout") << QString::fromLatin1(timeoutMessage) << QStringLiteral("连接服务器失败：连接超时");
+  constexpr auto invalidMacPort = QT_TRANSLATE_NOOP("EngineLogMessages", "synergy-core: invalid port");
+  constexpr auto invalidWindowsPort = QT_TRANSLATE_NOOP("EngineLogMessages", "synergy-core.exe: invalid port");
+  constexpr auto invalidBindPort = QT_TRANSLATE_NOOP("EngineLogMessages", "failed to connect to server: invalid port");
+  QTest::newRow("core-invalid-port") << QString::fromLatin1(invalidMacPort) << QStringLiteral("synergy-core：端口无效");
+  QTest::newRow("windows-core-invalid-port")
+      << QString::fromLatin1(invalidWindowsPort) << QStringLiteral("synergy-core.exe：端口无效");
+  QTest::newRow("client-invalid-bind-port")
+      << QString::fromLatin1(invalidBindPort) << QStringLiteral("连接服务器失败：端口无效");
   QTest::newRow("unknown-connection-error") << QStringLiteral("failed to connect to server: fixture system error %1")
                                             << QStringLiteral("连接服务器失败：fixture system error %1");
   QTest::newRow("tls-listener") << QStringLiteral("QtTransportListenSocket: listening on 192.0.2.42:22211 (tls=1)")
