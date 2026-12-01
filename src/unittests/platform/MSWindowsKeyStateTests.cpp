@@ -53,6 +53,79 @@ private Q_SLOTS:
     QCOMPARE(state.getActiveModifiers(), KeyModifierMask(KeyModifierControl | KeyModifierAlt | KeyModifierSuper));
   }
 
+  void mapsCapturedKeyEvents_data()
+  {
+    QTest::addColumn<quint32>("layout");
+    QTest::addColumn<quint32>("virtualKey");
+    QTest::addColumn<quint32>("character");
+    QTest::addColumn<quint32>("scanCode");
+    QTest::addColumn<quint32>("activeModifiers");
+    QTest::addColumn<bool>("physicalControlAlt");
+    QTest::addColumn<quint32>("expectedKey");
+    QTest::addColumn<quint32>("expectedModifiers");
+
+    constexpr quint32 english = 0x0409;
+    constexpr quint32 japanese = 0x0411;
+    constexpr quint32 korean = 0x0412;
+    constexpr quint32 shift = KeyModifierShift;
+    constexpr quint32 control = KeyModifierControl;
+    constexpr quint32 controlAlt = KeyModifierControl | KeyModifierAlt;
+    constexpr quint32 modified = shift | controlAlt;
+
+    QTest::newRow("unicode-fallback") << english << quint32('A') << quint32(0x4e2d) << quint32(0x1e) << shift << false
+                                      << quint32(0x4e2d) << shift;
+    QTest::newRow("no-character") << english << quint32(VK_SPACE) << quint32(0) << quint32(0x39) << quint32(0) << false
+                                  << quint32(kKeyNone) << quint32(0);
+    QTest::newRow("altgr-character") << english << quint32('E') << quint32(0x20ac) << quint32(0x12) << modified << false
+                                     << quint32(0x20ac) << shift;
+    QTest::newRow("physical-control-alt")
+        << english << quint32('E') << quint32(0x65) << quint32(0x12) << modified << true << quint32(0x65) << modified;
+    QTest::newRow("left-control") << english << quint32(VK_CONTROL) << quint32(0) << quint32(0x1d) << control << false
+                                  << quint32(kKeyControl_L) << control;
+    QTest::newRow("right-control") << english << quint32(VK_CONTROL) << quint32(0) << quint32(0x11d) << control << false
+                                   << quint32(kKeyControl_R) << control;
+    QTest::newRow("enter") << english << quint32(VK_RETURN) << quint32(0x0d) << quint32(0x1c) << quint32(0) << false
+                           << quint32(kKeyReturn) << quint32(0);
+    QTest::newRow("keypad-enter") << english << quint32(VK_RETURN) << quint32(0x0d) << quint32(0x11c) << quint32(0)
+                                  << false << quint32(kKeyKP_Enter) << quint32(0);
+    QTest::newRow("japanese-kana") << japanese << quint32(VK_KANA) << quint32(0) << quint32(0) << shift << false
+                                   << quint32(kKeyKana) << shift;
+    QTest::newRow("japanese-kanji") << japanese << quint32(VK_KANJI) << quint32(0) << quint32(0) << shift << false
+                                    << quint32(kKeyKanzi) << shift;
+    QTest::newRow("korean-hangul") << korean << quint32(VK_HANGUL) << quint32(0) << quint32(0)
+                                   << quint32(shift | control) << false << quint32(kKeyHangul) << control;
+    QTest::newRow("korean-hanja") << korean << quint32(VK_HANJA) << quint32(0) << quint32(0) << shift << false
+                                  << quint32(kKeyHanja) << shift;
+  }
+
+  void mapsCapturedKeyEvents()
+  {
+    QFETCH(quint32, layout);
+    QFETCH(quint32, virtualKey);
+    QFETCH(quint32, character);
+    QFETCH(quint32, scanCode);
+    QFETCH(quint32, activeModifiers);
+    QFETCH(bool, physicalControlAlt);
+    QFETCH(quint32, expectedKey);
+    QFETCH(quint32, expectedModifiers);
+
+    const auto systemLayout = GetKeyboardLayout(0);
+    EventQueue events;
+    synergy::KeyMap map;
+    MSWindowsKeyState state(nullptr, nullptr, &events, map, {"en"}, false);
+    state.setKeyLayout(reinterpret_cast<HKL>(static_cast<ULONG_PTR>(layout)));
+    state.onKey(30, true, static_cast<KeyModifierMask>(activeModifiers));
+
+    // Match the captured event encoding: character, virtual key, and physical Ctrl+Alt flag.
+    const auto captured = MAKEWPARAM(static_cast<WORD>(character), MAKEWORD(virtualKey, physicalControlAlt ? 1 : 0));
+    const auto info = static_cast<LPARAM>(scanCode) << 16;
+    KeyModifierMask modifiers = 0;
+    QCOMPARE(state.mapKeyFromEvent(captured, info, &modifiers), static_cast<KeyID>(expectedKey));
+    QCOMPARE(modifiers, static_cast<KeyModifierMask>(expectedModifiers));
+    QCOMPARE(state.mapKeyFromEvent(captured, info, nullptr), static_cast<KeyID>(expectedKey));
+    QCOMPARE(GetKeyboardLayout(0), systemLayout);
+  }
+
 private:
   Arch m_arch;
   Log m_log;
