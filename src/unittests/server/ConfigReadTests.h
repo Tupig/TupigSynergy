@@ -38,4 +38,8 @@ private Q_SLOTS:
   void rejectsReloadAndPreservesState();
   void acceptsGuiScreenNames_data();
   void acceptsGuiScreenNames();
+  void rejectsInvalidNamesAndPreservesLayout_data();
+  void rejectsInvalidNamesAndPreservesLayout();
+  void rejectsMissingEquals_data();
+  void rejectsMissingEquals();
 };
