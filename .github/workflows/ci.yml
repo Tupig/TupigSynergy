@@ -732,7 +732,7 @@ jobs:
       # Signing secrets are intentionally reachable only from a trusted manual
       # dispatch. PR jobs always build and test unsigned/ad-hoc packages.
       MACOS_SIGNING_MODE: ad-hoc
-      MAC_SIGNING: 'false'
+      MAC_SIGNING: ${{ github.event_name == 'workflow_dispatch' && false }}
       MAC_CODESIGN_ID: ''
 
     steps:

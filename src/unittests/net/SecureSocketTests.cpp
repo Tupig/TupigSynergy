@@ -13,6 +13,7 @@
 #include <sys/socket.h>
 #endif
 
+#include "app/ipc/CoreIpcServer.h"
 #include "arch/Arch.h"
 #include "base/EventQueue.h"
 #include "base/Log.h"
@@ -23,7 +24,6 @@
 #include "net/SecureUtils.h"
 #include "net/SocketMultiplexer.h"
 #include "net/TCPSocketFactory.h"
-#include "app/ipc/CoreIpcServer.h"
 
 #include <QElapsedTimer>
 #include <QFile>

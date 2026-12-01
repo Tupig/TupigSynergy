@@ -6,9 +6,9 @@
 
 #include "ConfigReadTests.h"
 
+#include "app/protocol/ProtocolTypes.h"
 #include "arch/Arch.h"
 #include "server/Config.h"
-#include "app/protocol/ProtocolTypes.h"
 
 #include <limits>
 #include <sstream>
