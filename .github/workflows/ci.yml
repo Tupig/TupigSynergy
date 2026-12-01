@@ -731,9 +731,9 @@ jobs:
     env:
       # Signing secrets are intentionally reachable only from a trusted manual
       # dispatch. PR jobs always build and test unsigned/ad-hoc packages.
-      MACOS_SIGNING_MODE: ${{ vars.MACOS_SIGNING_MODE || (secrets.APPLE_CODESIGN_ID != '' && 'developer-id') || 'ad-hoc' }}
-      MAC_SIGNING: ${{ github.event_name == 'workflow_dispatch' && vars.MACOS_SIGNING_MODE != 'ad-hoc' && vars.MACOS_SIGNING_MODE != 'disabled' && secrets.APPLE_CODESIGN_ID != '' }}
-      MAC_CODESIGN_ID: ${{ github.event_name == 'workflow_dispatch' && vars.MACOS_SIGNING_MODE != 'ad-hoc' && vars.MACOS_SIGNING_MODE != 'disabled' && secrets.APPLE_CODESIGN_ID || '' }}
+      MACOS_SIGNING_MODE: ad-hoc
+      MAC_SIGNING: 'false'
+      MAC_CODESIGN_ID: ''
 
     steps:
       - name: Checkout
@@ -746,8 +746,8 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' }}
         shell: bash
         env:
-          P12_SECRETS_PRESENT: ${{ secrets.APPLE_P12_CERTIFICATE != '' && secrets.APPLE_P12_PASSWORD != '' }}
-          NOTARY_SECRETS_PRESENT: ${{ secrets.APPLE_NOTARY_USER != '' && secrets.APPLE_NOTARY_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+          P12_SECRETS_PRESENT: 'false'
+          NOTARY_SECRETS_PRESENT: 'false'
         run: |
           case "$MACOS_SIGNING_MODE" in
             disabled) echo 'Signing setup is incomplete. Run the local setup again.' >&2; exit 1 ;;
