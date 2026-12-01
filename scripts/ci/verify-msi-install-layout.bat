@@ -274,7 +274,7 @@ if "%acl_case_result%"=="0" (
     call :probe_registered_root_acl || set "acl_case_result=1"
 )
 rem Restore the original descriptor even if the candidate fails unexpectedly.
-"%system_bin%\icacls.exe" "%install_parent%" /restore "%acl_case%-original.sddl" > "%acl_case%-restore.txt" || exit /b 1
+"%system_bin%\icacls.exe" "%install_parent%." /restore "%acl_case%-original.sddl" > "%acl_case%-restore.txt" || exit /b 1
 "%system_bin%\icacls.exe" "%install_root%" /save "%acl_case%-restored.sddl" /T > "%acl_case%-restored.txt" || exit /b 1
 "%system_bin%\fc.exe" /b "%acl_case%-original.sddl" "%acl_case%-restored.sddl" >nul || exit /b 1
 exit /b %acl_case_result%
