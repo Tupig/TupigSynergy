@@ -9,3 +9,4 @@ scripts/ci/verify-msi-install-layout.bat text eol=crlf
 .gitattributes export-ignore
 .gitignore export-ignore
 .github* export-ignore
+scripts/ci/probe-msi-registered-root.bat text eol=crlf
