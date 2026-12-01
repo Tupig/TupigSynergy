@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdio>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -144,11 +143,6 @@ bool protectedDirectory(HANDLE handle, DWORD prohibited, DWORD inheritedProhibit
     return false;
 
   bool safe = trustedPrincipal(owner) && acl && IsValidAcl(acl);
-  if (!safe) {
-    std::fprintf(
-        stderr, "owner-or-acl owner_trusted=%d acl_valid=%d\n", trustedPrincipal(owner), acl && IsValidAcl(acl)
-    );
-  }
   for (DWORD index = 0; safe && index < acl->AceCount; ++index) {
     void *entry = nullptr;
     if (!GetAce(acl, index, &entry)) {
@@ -166,8 +160,8 @@ bool protectedDirectory(HANDLE handle, DWORD prohibited, DWORD inheritedProhibit
       break;
     }
     auto *ace = static_cast<ACCESS_ALLOWED_ACE *>(entry);
-    // The stock inherited CREATOR OWNER template has no effective grant on
-    // this directory. Effective child grants use the concrete owner SID.
+    // The CREATOR OWNER template has no effective grant on this directory.
+    // Effective child grants use the concrete owner SID.
     constexpr BYTE creatorOwnerTemplate = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE | INHERIT_ONLY_ACE;
     const bool stockTemplate = header->AceFlags == (creatorOwnerTemplate | INHERITED_ACE) ||
                                (forNewChild && header->AceFlags == creatorOwnerTemplate);
@@ -177,13 +171,6 @@ bool protectedDirectory(HANDLE handle, DWORD prohibited, DWORD inheritedProhibit
     DWORD rights = ace->Mask;
     MapGenericMask(&rights, &mapping);
     safe = !(rights & restricted) || trustedPrincipal(&ace->SidStart);
-    if (!safe) {
-      std::fprintf(
-          stderr, "allow-ace flags=%u rights=%08lx restricted=%08lx creator_owner=%d users=%d authenticated=%d\n",
-          unsigned(header->AceFlags), rights, restricted, IsWellKnownSid(&ace->SidStart, WinCreatorOwnerSid),
-          IsWellKnownSid(&ace->SidStart, WinBuiltinUsersSid), IsWellKnownSid(&ace->SidStart, WinAuthenticatedUserSid)
-      );
-    }
   }
   LocalFree(descriptor);
   return safe;
@@ -245,7 +232,6 @@ bool safeDestination(const std::wstring &root, bool existingProduct)
   constexpr DWORD writeTree = changeDirectory | FILE_DELETE_CHILD | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY;
   for (size_t end = 3;;) {
     const std::wstring path = L"\\\\?\\" + root.substr(0, end);
-    std::fprintf(stderr, "component=%zu leaf=%d\n", end, end == root.size());
     Directory directory;
     directory.handle = CreateFileW(
         path.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
@@ -253,7 +239,6 @@ bool safeDestination(const std::wstring &root, bool existingProduct)
     );
     if (directory.handle == INVALID_HANDLE_VALUE) {
       const DWORD error = GetLastError();
-      std::fprintf(stderr, "open-error=%lu\n", error);
       return !existingProduct && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) && !parents.empty() &&
              protectedDirectory(parents.back().handle, writeTree, writeTree, true);
     }
@@ -265,10 +250,8 @@ bool safeDestination(const std::wstring &root, bool existingProduct)
     const DWORD count = GetFinalPathNameByHandleW(
         directory.handle, canonical.data(), static_cast<DWORD>(canonical.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS
     );
-    if (!count || count >= canonical.size() || !samePath(path, std::wstring_view(canonical.data(), count))) {
-      std::fprintf(stderr, "canonical-mismatch measured=%lu expected=%zu\n", count, path.size());
+    if (!count || count >= canonical.size() || !samePath(path, std::wstring_view(canonical.data(), count)))
       return false;
-    }
 
     const bool leaf = end == root.size();
     const DWORD prohibited = leaf ? writeTree : changeDirectory | FILE_DELETE_CHILD;

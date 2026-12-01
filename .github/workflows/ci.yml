@@ -1,4 +1,4 @@
-name: Windows MSI Registered Root Probe
+name: Windows MSI Registered Root Coverage
 permissions:
   contents: read
 on:
@@ -36,7 +36,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: windows-msi-registered-root-probe
+          name: windows-msi-registered-root-coverage
           path: build/msi-root-probe/report/
           if-no-files-found: error
           retention-days: 14
