@@ -190,6 +190,8 @@ private Q_SLOTS:
   void collapsedLogBadgeHasRoundedCorners();
   void coreLogUsesChineseCatalogue_data();
   void coreLogUsesChineseCatalogue();
+  void coreHelpContinuationUsesSelectedLanguage_data();
+  void coreHelpContinuationUsesSelectedLanguage();
   void permissionWarningUsesSelectedLanguage();
   void logFollowsTailWithoutInterruptingHistory();
   void leavingUpdateCancelsPendingDownload();
@@ -1092,6 +1094,54 @@ void NativeDesignTests::coreLogUsesChineseCatalogue()
   QTRY_COMPARE(table->item(0, 2)->text(), message);
   QCOMPARE(table->item(1, 2)->text(), message);
   QVERIFY(tail->text().endsWith(message));
+}
+
+void NativeDesignTests::coreHelpContinuationUsesSelectedLanguage_data()
+{
+  QTest::addColumn<QString>("message");
+  QTest::addColumn<QString>("translated");
+
+  QTest::newRow("core") << QStringLiteral("Try `synergy-core --help' for more information.")
+                        << QStringLiteral("运行 synergy-core --help 查看用法。");
+  QTest::newRow("windows-core") << QStringLiteral("Try `synergy-core.exe --help' for more information.")
+                                << QStringLiteral("运行 synergy-core.exe --help 查看用法。");
+  QTest::newRow("unrecognized") << QStringLiteral("Try `fixture --help' for more information.")
+                                << QStringLiteral("Try `fixture --help' for more information.");
+}
+
+void NativeDesignTests::coreHelpContinuationUsesSelectedLanguage()
+{
+  QFETCH(QString, message);
+  QFETCH(QString, translated);
+  LogPanel panel;
+  auto *records = panel.findChild<LogWidget *>();
+  auto *table = panel.findChild<QTableWidget *>(QStringLiteral("logRecords"));
+  auto *tail = panel.findChild<QLabel *>(QStringLiteral("logTail"));
+  QVERIFY(records && table && tail);
+
+  const auto prior = QStringLiteral("[2026-01-02T03:04:05.678] FATAL: starting core");
+  panel.appendLine(prior);
+  panel.appendLine(message);
+  QCOMPARE(table->rowCount(), 2);
+  QCOMPARE(table->item(1, 2)->text(), message);
+
+  QTranslator translator;
+  QVERIFY(translator.load(QStringLiteral("synergy_zh_CN.qm"), QStringLiteral(UI_TEST_TRANSLATIONS_DIR)));
+  QVERIFY(QCoreApplication::installTranslator(&translator));
+  // The unknown continuation stays unchanged while the language event is pending.
+  QTRY_COMPARE(table->item(0, 2)->text(), QStringLiteral("正在启动核心进程"));
+  QCOMPARE(table->item(0, 0)->text(), QStringLiteral("2026-01-02 03:04:05"));
+  QCOMPARE(table->item(1, 2)->text(), translated);
+  QVERIFY(table->item(1, 0)->text().isEmpty());
+  QVERIFY(table->item(1, 1)->text().isEmpty());
+  panel.setCollapsed(true);
+  QCOMPARE(tail->text(), translated);
+  QCOMPARE(records->allText(), prior + QLatin1Char('\n') + message);
+
+  QVERIFY(QCoreApplication::removeTranslator(&translator));
+  QTRY_COMPARE(table->item(0, 2)->text(), QStringLiteral("starting core"));
+  QCOMPARE(table->item(1, 2)->text(), message);
+  QCOMPARE(tail->text(), message);
 }
 
 void NativeDesignTests::permissionWarningUsesSelectedLanguage()
