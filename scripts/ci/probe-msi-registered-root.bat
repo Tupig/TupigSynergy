@@ -25,9 +25,29 @@ start "" /wait "%bin%\msiexec.exe" /i "%input%" INSTALL_ROOT="%install_root%" /q
 set "result=%ERRORLEVEL%"
 >"%report%\legacy-exit.txt" echo %result%
 if not "%result%"=="0" exit /b 1
-"%test_root%\root.exe" "%install_root%" > "%report%\root-check.log" 2>&1
-set "result=%ERRORLEVEL%"
-type "%report%\root-check.log"
+set "probe_result=0"
+call :run_protection_checks || set "probe_result=1"
 start "" /wait "%bin%\msiexec.exe" /x "%input%" /qn /norestart /L*v "%report%\legacy-remove.log"
 if errorlevel 1 exit /b 1
-exit /b %result%
+exit /b %probe_result%
+
+:run_protection_checks
+"%test_root%\root.exe" "%install_root%" existing 1 > "%report%\stock-root.log" 2>&1 || exit /b 1
+if exist "%install_root%-missing" exit /b 2
+"%test_root%\root.exe" "%install_root%-missing" new 1 > "%report%\unused-root.log" 2>&1 || exit /b 1
+call :negative direct "*S-1-5-32-545:(WD,AD)" "users=1" || exit /b 1
+call :negative inherited "*S-1-5-32-545:(OI)(CI)(IO)(WD,AD)" "users=1" || exit /b 1
+call :negative explicit-creator "*S-1-3-0:(OI)(CI)(IO)(WD,AD)" "creator_owner=1" || exit /b 1
+exit /b 0
+
+:negative
+set "control=%install_root%-%~1"
+if exist "%control%" exit /b 2
+mkdir "%control%" || exit /b 1
+"%bin%\icacls.exe" "%control%" /setowner "*S-1-5-32-544" > "%report%\%~1-owner.txt" || exit /b 1
+"%test_root%\root.exe" "%control%" existing 1 > "%report%\%~1-baseline.log" 2>&1 || exit /b 1
+"%bin%\icacls.exe" "%control%" /grant "%~2" > "%report%\%~1-grant.txt" || exit /b 1
+"%test_root%\root.exe" "%control%" existing 0 > "%report%\%~1.log" 2>&1 || exit /b 1
+findstr /l /c:"%~3" "%report%\%~1.log" > nul || exit /b 1
+rd "%control%" || exit /b 1
+exit /b 0

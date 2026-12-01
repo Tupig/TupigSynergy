@@ -166,6 +166,11 @@ bool protectedDirectory(HANDLE handle, DWORD prohibited, DWORD inheritedProhibit
       break;
     }
     auto *ace = static_cast<ACCESS_ALLOWED_ACE *>(entry);
+    // The stock inherited CREATOR OWNER template has no effective grant on
+    // this directory. Effective child grants use the concrete owner SID.
+    constexpr BYTE creatorOwnerTemplate = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE | INHERIT_ONLY_ACE | INHERITED_ACE;
+    if (header->AceFlags == creatorOwnerTemplate && IsWellKnownSid(&ace->SidStart, WinCreatorOwnerSid))
+      continue;
     GENERIC_MAPPING mapping{FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
     DWORD rights = ace->Mask;
     MapGenericMask(&rights, &mapping);
