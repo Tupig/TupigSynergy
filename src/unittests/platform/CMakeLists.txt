@@ -52,6 +52,13 @@ elseif(APPLE)
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
   )
   set_tests_properties(OSXInputSourceThreadTests PROPERTIES TIMEOUT 15)
+  create_test(
+    NAME OSXKeyEventConversionTests
+    DEPENDS platform
+    LIBS base arch
+    SOURCE OSXKeyEventConversionTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
 elseif(UNIX)
   if (BUILD_X11_SUPPORT)
     create_test(

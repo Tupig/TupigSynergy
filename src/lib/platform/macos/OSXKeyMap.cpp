@@ -342,7 +342,7 @@ void OSXKeyState::setGroup(int32_t group)
 
 void OSXKeyState::adjustAltGrModifier(const KeyIDs &ids, KeyModifierMask *mask, bool isCommand) const
 {
-  if (!isCommand) {
+  if (mask != nullptr && !isCommand) {
     for (KeyIDs::const_iterator i = ids.begin(); i != ids.end(); ++i) {
       KeyID id = *i;
       if (id != kKeyNone && ((id < 0xe000u || id > 0xefffu) || (id >= kKeyKP_Equal && id <= kKeyKP_9))) {
