@@ -26,6 +26,8 @@ private Q_SLOTS:
   void writeRawBinaryExact_data();
   void writeRawBinaryExact();
   void mixedWriterFormatExact();
+  void readLiteralPercent_data();
+  void readLiteralPercent();
   void readBinaryStrings_data();
   void readBinaryStrings();
   void truncatedStringPreservesDestination_data();

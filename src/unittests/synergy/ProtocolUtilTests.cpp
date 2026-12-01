@@ -214,6 +214,42 @@ void ProtocolUtilTests::mixedWriterFormatExact()
   QCOMPARE(stream.str(), std::string("MIXD\x12\x34", 6) + encodedString(text) + encodedString(raw));
 }
 
+void ProtocolUtilTests::readLiteralPercent_data()
+{
+  QTest::addColumn<QString>("format");
+  QTest::addColumn<QByteArray>("wire");
+  QTest::addColumn<bool>("encode");
+  QTest::addColumn<bool>("accepted");
+  QTest::addColumn<uint32_t>("remaining");
+
+  QTest::newRow("mixed-round-trip") << QStringLiteral("A%%B") << QByteArray("A%B") << true << true << 0u;
+  QTest::newRow("single-leaves-next-byte") << QStringLiteral("%%") << QByteArray("%Z") << false << true << 1u;
+  QTest::newRow("wrong-character") << QStringLiteral("%%") << QByteArray("X") << false << false << 0u;
+  QTest::newRow("missing-character") << QStringLiteral("%%") << QByteArray() << false << false << 0u;
+}
+
+void ProtocolUtilTests::readLiteralPercent()
+{
+  QFETCH(QString, format);
+  QFETCH(QByteArray, wire);
+  QFETCH(bool, encode);
+  QFETCH(bool, accepted);
+  QFETCH(uint32_t, remaining);
+
+  const auto pattern = format.toLatin1();
+  MemoryStream stream;
+  if (encode) {
+    BufferWriteStream encoded;
+    ProtocolUtil::writef(&encoded, pattern.constData());
+    QCOMPARE(encoded.str(), wire.toStdString());
+    stream.push(encoded.str());
+  } else {
+    stream.push(wire.toStdString());
+  }
+  QCOMPARE(ProtocolUtil::readf(&stream, pattern.constData()), accepted);
+  QCOMPARE(stream.getSize(), remaining);
+}
+
 void ProtocolUtilTests::readBinaryStrings_data()
 {
   QTest::addColumn<int>("payloadBytes");
