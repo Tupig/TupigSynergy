@@ -19,6 +19,9 @@ private Q_SLOTS:
   void addHtml_writesRegisteredHtmlFormat();
   void addEmptyText_doesNotInvokeFacade();
   void setFacade_twice_replacesWithoutDeletingPrevious();
+  void bitmapRgbRoundTrip_data();
+  void bitmapRgbRoundTrip();
+  void bitmap16ToRgb32();
 
 private:
   Log m_log;
