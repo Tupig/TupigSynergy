@@ -3133,6 +3133,10 @@ Package: %3</source>
 <context>
     <name>EngineLogMessages</name>
     <message>
+        <source>Screen layout route loops through offline screens.</source>
+        <translation>切屏路径在离线屏幕之间形成了循环。</translation>
+    </message>
+    <message>
         <source>Failed to decode media key event</source>
         <translation>无法解码媒体按键事件</translation>
     </message>
@@ -4824,10 +4828,6 @@ Package: %3</source>
     <message>
         <source>invalid %s value: %s</source>
         <translation>无效的 %s 值：%s</translation>
-    </message>
-    <message>
-        <source>Screen layout route loops through offline screens.</source>
-        <translation>切屏路径在离线屏幕之间形成了循环。</translation>
     </message>
     <message>
         <source>invalid message from server: %c%c%c%c</source>
