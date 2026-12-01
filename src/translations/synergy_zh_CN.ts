@@ -3281,6 +3281,18 @@ Package: %3</source>
 <context>
     <name>EngineLogMessages</name>
     <message>
+        <source>failed to connect to server: invalid port</source>
+        <translation>连接服务器失败：端口无效</translation>
+    </message>
+    <message>
+        <source>synergy-core.exe: invalid port</source>
+        <translation>synergy-core.exe：端口无效</translation>
+    </message>
+    <message>
+        <source>synergy-core: invalid port</source>
+        <translation>synergy-core：端口无效</translation>
+    </message>
+    <message>
         <source>Screen layout route loops through offline screens.</source>
         <translation>切屏路径在离线屏幕之间形成了循环。</translation>
     </message>
