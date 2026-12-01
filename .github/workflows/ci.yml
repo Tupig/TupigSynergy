@@ -64,6 +64,7 @@ jobs:
             build-coverage/coverage/objects.rsp
             build-coverage/coverage/object-lcov/
             build-coverage/coverage/msi-session/
+            build-coverage/deploy/CMakeFiles/SynergyInstallRoot.dir/windows/SynergyInstallRoot.cpp.obj
             build-coverage/src/unittests/test-results/MainWindowFlowTests.txt
             build-coverage/src/unittests/test-results/ConfigReadTests.txt
           if-no-files-found: warn

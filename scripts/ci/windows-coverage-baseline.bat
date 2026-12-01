@@ -110,8 +110,9 @@ exit /b 0
 
 :msi_session
 rem Create a real but disposable diagnostic MSI with the instrumented DLL.
-cpack --config build-coverage\CPackConfig.cmake -G WIX -C RelWithDebInfo -B build-coverage\msi-session-package > build-coverage\coverage\msi-package.txt 2>&1 || exit /b 1
-call "%~dp0verify-msi-install-layout.bat" --disposable build-coverage\msi-session-package "%ProgramFiles%\TuPig Synergy MSI Coverage Test" build-coverage\coverage\msi-session > build-coverage\coverage\msi-session.txt 2>&1 || exit /b 1
+cpack --config build-coverage\CPackConfig.cmake -G WIX -C RelWithDebInfo -B build-coverage > build-coverage\coverage\msi-package.txt 2>&1 || exit /b 1
+call "%~dp0verify-msi-install-layout.bat" --disposable build-coverage "%ProgramFiles%\TuPig Synergy MSI Coverage Test" build-coverage\coverage\msi-session > build-coverage\coverage\msi-session.txt 2>&1
+set "MSI_LIFECYCLE_STATUS=!ERRORLEVEL!"
 set "MSI_OBJECT=%CD%\build-coverage\deploy\CMakeFiles\SynergyInstallRoot.dir\windows\SynergyInstallRoot.cpp.obj"
 if not exist "!MSI_OBJECT!" exit /b 1
 >build-coverage\coverage\msi-profiles.txt type nul
@@ -120,7 +121,7 @@ for %%P in (build-coverage\coverage\entry-msi-*.profraw) do if exist "%%~fP" ech
 "!COV_READER!" export --format=lcov "-object=!MSI_OBJECT!" -instr-profile=build-coverage\coverage\msi-session.profdata > build-coverage\coverage\msi-session.lcov 2>build-coverage\coverage\msi-lcov-diagnostics.txt || exit /b 1
 findstr /r /c:"^FNDA:[1-9][0-9]*,SynergyResolveInstallRoot$" build-coverage\coverage\msi-session.lcov || exit /b 1
 findstr /r /c:"^FNDA:[1-9][0-9]*,SynergyGuardInstallRoot$" build-coverage\coverage\msi-session.lcov || exit /b 1
-exit /b 0
+exit /b !MSI_LIFECYCLE_STATUS!
 
 :core_entry_probe
 cmake --build build-coverage --target synergy-core --parallel 4 --verbose > build-coverage\coverage\build.txt 2>&1 || exit /b 1
