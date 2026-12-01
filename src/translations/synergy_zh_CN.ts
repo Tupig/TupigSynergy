@@ -3465,6 +3465,14 @@ Package: %3</source>
         <translation>活动屏幕切换期间取得了剪贴板所有权，正在重新发送剪贴板数据</translation>
     </message>
     <message>
+        <source>Try `synergy-core --help' for more information.</source>
+        <translation>运行 synergy-core --help 查看用法。</translation>
+    </message>
+    <message>
+        <source>Try `synergy-core.exe --help' for more information.</source>
+        <translation>运行 synergy-core.exe --help 查看用法。</translation>
+    </message>
+    <message>
         <source>clipboard is not open</source>
         <translation>剪贴板未打开</translation>
     </message>
