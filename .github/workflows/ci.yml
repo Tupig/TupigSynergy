@@ -269,6 +269,11 @@ jobs:
         shell: cmd
         run: scripts\ci\prepare-windows-cmake.bat
 
+      - name: Check standalone version source root
+        shell: cmd
+        timeout-minutes: 3
+        run: python -B -m unittest -v src.unittests.ci.test_r3_workflow_contract.GitHubDeliverySuccessorContract.test_standalone_version_uses_checkout_root
+
       # Stage: compile. GUI must be synergy_<X.Y.Z>.exe; core and daemon stay unversioned.
       - name: Configure
         shell: bash
@@ -792,6 +797,11 @@ jobs:
         uses: ./.github/actions/install-dependencies
         with:
           qt-version: 6.11.3
+
+      - name: Check standalone version source root
+        shell: bash
+        timeout-minutes: 3
+        run: python3 -B -m unittest -v src.unittests.ci.test_r3_workflow_contract.GitHubDeliverySuccessorContract.test_standalone_version_uses_checkout_root
 
       - name: Configure
         shell: bash

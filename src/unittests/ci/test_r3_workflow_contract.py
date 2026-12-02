@@ -861,6 +861,151 @@ class GitHubDeliveryContract(unittest.TestCase):
 
 
 class GitHubDeliverySuccessorContract(unittest.TestCase):
+    def test_standalone_version_uses_checkout_root(self):
+        git, cmake, ninja = (shutil.which(tool) for tool in ("git", "cmake", "ninja"))
+        self.assertTrue(git and cmake and ninja, "Version root fixture requires Git, CMake and Ninja")
+        base = json.loads((ROOT / "vcpkg.json").read_text())["version-string"]
+        version_module = ROOT / "cmake/Version.cmake"
+        stage = re.search(r'(?m)^set\(SYNERGY_VERSION_STAGE "([^"]*)"\)$', version_module.read_text())
+        self.assertIsNotNone(stage, "Expected the committed release-stage constant")
+        suffix = "-" + stage.group(1) if stage.group(1) else ""
+
+        with tempfile.TemporaryDirectory(prefix="gh-version-source-root-") as temporary:
+            sandbox = Path(temporary).resolve()
+            empty_config = sandbox / "empty git config"
+            empty_config.touch()
+            hooks = sandbox / "empty hooks"
+            hooks.mkdir()
+            template = sandbox / "empty template"
+            template.mkdir()
+            environment = {
+                key: value for key, value in os.environ.items()
+                if not key.upper().startswith(("GIT_", "CMAKE_"))
+            }
+            environment.update(
+                GIT_CONFIG_NOSYSTEM="1",
+                GIT_CONFIG_GLOBAL=str(empty_config),
+                GIT_ATTR_NOSYSTEM="1",
+                GIT_TERMINAL_PROMPT="0",
+            )
+
+            def invoke(command, cwd, *, env=environment, expect_success=True):
+                result = subprocess.run(
+                    command, cwd=cwd, env=env, capture_output=True, encoding="utf-8", errors="replace",
+                    timeout=30, check=False
+                )
+                if expect_success:
+                    self.assertEqual(result.returncode, 0, str(command) + "\n" + result.stdout + result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                return result.stdout.strip()
+
+            def compare_version_modes(checkout, caller, output_dir, revision, short_sha):
+                modes = (
+                    ("snapshot", "OFF", "ON", f"{base}{suffix}-snapshot+r{revision}", revision),
+                    ("dev", "OFF", "OFF", f"{base}{suffix}-dev+{short_sha}", revision),
+                    ("release", "ON", "OFF", base + suffix, 0),
+                )
+                for mode, release, snapshot, expected, tweak in modes:
+                    flags = [
+                        "-DGIT_EXECUTABLE:FILEPATH=" + Path(git).as_posix(),
+                        "-DSYNERGY_VERSION_RELEASE=" + release,
+                        "-DSYNERGY_VERSION_SNAPSHOT=" + snapshot,
+                    ]
+                    configured = output_dir / mode / "configured"
+                    with self.subTest(history=output_dir.name, mode=mode, origin="configure"):
+                        invoke([
+                            cmake, "-S", str(checkout), "-B", str(configured), "-G", "Ninja",
+                            "-DCMAKE_MAKE_PROGRAM:FILEPATH=" + Path(ninja).as_posix(), *flags,
+                        ], caller)
+                        configured_version = (configured / "VERSION").read_bytes()
+                        configured_base = (configured / "VERSION_BASE").read_bytes()
+                        self.assertEqual(configured_version, expected.encode("ascii"))
+                        self.assertEqual(configured_base, base.encode("ascii"))
+                        self.assertEqual((configured / "VERSION_TWEAK").read_bytes(), str(tweak).encode("ascii"))
+                        for label, cwd in (("checkout", checkout), ("outside", caller)):
+                            with self.subTest(origin=label):
+                                script_output = output_dir / mode / label
+                                script_output.mkdir()
+                                invoke([
+                                    cmake, *flags,
+                                    "-DVERSION_FILE:FILEPATH=" + (script_output / "VERSION").as_posix(),
+                                    "-P", str(checkout / "cmake/SaveVersion.cmake"),
+                                ], cwd)
+                                actual_base = (script_output / "VERSION_BASE").read_bytes()
+                                actual_version = (script_output / "VERSION").read_bytes()
+                                print(json.dumps({
+                                    "version_root_fixture": output_dir.name, "mode": mode, "cwd": label,
+                                    "fixture_sha": short_sha, "direct_tweak": tweak,
+                                    "direct": configured_version.decode("ascii"),
+                                    "standalone": actual_version.decode("ascii"),
+                                    "standalone_base": actual_base.decode("ascii"),
+                                }))
+                                self.assertEqual(actual_base, configured_base)
+                                self.assertEqual(actual_version, configured_version)
+
+            def prepare_workspace(workspace, history):
+                checkout = workspace / "checkout with spaces"
+                caller = workspace / "outside caller"
+                checkout.mkdir(parents=True)
+                caller.mkdir()
+                invoke([git, "rev-parse", "--show-toplevel"], workspace, expect_success=False)
+                invoke([git, "rev-parse", "--show-toplevel"], caller, expect_success=False)
+                invoke([
+                    git, "init", "--quiet", "--object-format=sha1", "--initial-branch=fixture",
+                    "--template=" + str(template),
+                ], checkout)
+                settings = {
+                    "user.name": "Version Contract Fixture",
+                    "user.email": "version-fixture@example.invalid",
+                    "core.hooksPath": hooks.as_posix(),
+                    "core.attributesFile": empty_config.as_posix(),
+                    "core.autocrlf": "false",
+                    "core.safecrlf": "false",
+                    "commit.gpgsign": "false",
+                    "tag.gpgsign": "false",
+                }
+                for key, value in settings.items():
+                    invoke([git, "config", "--local", key, value], checkout)
+                self.assertEqual(Path(invoke([git, "rev-parse", "--show-toplevel"], checkout)).resolve(), checkout)
+                (checkout / "cmake").mkdir()
+                for name in ("SaveVersion.cmake", "Version.cmake", "Synergy.cmake"):
+                    shutil.copyfile(ROOT / "cmake" / name, checkout / "cmake" / name)
+                (checkout / "CMakeLists.txt").write_bytes(textwrap.dedent("""\
+                    cmake_minimum_required(VERSION 3.20)
+                    project(version_root_fixture LANGUAGES NONE)
+                    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Synergy.cmake")
+                    file(WRITE "${CMAKE_BINARY_DIR}/VERSION" "${CMAKE_PROJECT_VERSION}")
+                    file(WRITE "${CMAKE_BINARY_DIR}/VERSION_BASE" "${CMAKE_PROJECT_VERSION_BASE}")
+                    file(WRITE "${CMAKE_BINARY_DIR}/VERSION_TWEAK" "${CMAKE_PROJECT_VERSION_TWEAK}")
+                    """).encode("ascii"))
+                for index in range(3):
+                    (checkout / "sentinel.txt").write_bytes(f"revision {index}\n".encode("ascii"))
+                    invoke([git, "add", "--", "sentinel.txt"], checkout)
+                    date = f"2026-01-01T00:00:0{index}+00:00"
+                    invoke([git, "commit", "--quiet", "-m", f"fixture {index}"], checkout, env={
+                        **environment, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date,
+                    })
+                    if history == "tagged" and index == 0:
+                        invoke([git, "tag", "v0.0.0"], checkout)
+                    if index == 2 or (history == "tagged" and index == 0):
+                        revision = index if history == "tagged" else 0
+                        short_sha = invoke([git, "rev-parse", "--short=8", "HEAD"], checkout)
+                        self.assertRegex(short_sha, r"^[0-9a-f]{8}$")
+                        if history == "tagged":
+                            description = invoke([
+                                git, "describe", "HEAD", "--tags", "--long", "--match", "v[0-9]*",
+                            ], checkout)
+                            self.assertRegex(description, rf"^v0\.0\.0-{revision}-g[0-9a-f]+$")
+                        else:
+                            self.assertEqual(invoke([git, "tag", "--list"], checkout), "")
+                        compare_version_modes(
+                            checkout, caller, sandbox / "outputs" / f"{history}-{index}", revision, short_sha
+                        )
+
+            prepare_workspace(sandbox / "tagged runner workspace", "tagged")
+            prepare_workspace(sandbox / "untagged runner workspace", "untagged")
+
     def test_version_ignores_environment_and_cmake_cache_patch_overrides(self):
         version = json.loads((ROOT / "vcpkg.json").read_text())["version-string"]
         for patch in (None, "", "99", "invalid"):
