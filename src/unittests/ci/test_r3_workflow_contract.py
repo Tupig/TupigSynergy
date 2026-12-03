@@ -936,13 +936,15 @@ class GitHubDeliverySuccessorContract(unittest.TestCase):
                 )
 
         accepted = (
-            ("gui", "2.1.24-snapshot+r184", "TuPig Synergy: 2.1.24-snapshot+r184 (a1b2c3d)\nCopyright\n"),
+            ("gui", "2.1.24-snapshot+r184", "initial language: en\nTuPig Synergy: 2.1.24-snapshot+r184 (a1b2c3d)\nCopyright\n"),
             ("core", "2.1.24-dev+a1b2c3d", "synergy-core v2.1.24-dev+a1b2c3d, protocol v1.8\nCopyright\n"),
+            ("core", "2.1.24-dev+adeac0e3", "synergy-core.exe v2.1.24-dev+adeac0e3, protocol v1.8\n"),
         )
         for kind, expected, output in accepted:
             with self.subTest(kind=kind, expected=expected):
                 result = invoke(kind, expected, output)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("actual=" + output.splitlines()[1 if kind == "gui" else 0], result.stdout)
 
         mismatch = invoke(
             "core", "2.1.24-snapshot+r184",
