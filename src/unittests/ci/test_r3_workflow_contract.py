@@ -861,6 +861,49 @@ class GitHubDeliveryContract(unittest.TestCase):
 
 
 class GitHubDeliverySuccessorContract(unittest.TestCase):
+    def test_windows_package_version_readback_accepts_reported_version_and_rejects_mismatch(self):
+        """A packaged GUI/core must report the build's full version, not merely exit successfully."""
+        cmake = shutil.which("cmake")
+        self.assertTrue(cmake, "Package version readback fixture requires CMake")
+        verifier = ROOT / "scripts/ci/verify-package-windows.cmake"
+
+        def invoke(kind, expected, output):
+            with tempfile.TemporaryDirectory(prefix="package-version-readback-") as temporary:
+                version_file = Path(temporary) / "VERSION"
+                version_file.write_text(expected + "\n", encoding="ascii")
+                return subprocess.run(
+                    [
+                        cmake,
+                        "-DEXPECTED_ARCH=x64",
+                        "-DVERSION_OUTPUT_CONTRACT=ON",
+                        "-DEXPECTED_VERSION_FILE=" + str(version_file),
+                        "-DEXPECTED_VERSION=" + expected,
+                        "-DVERSION_OUTPUT_KIND=" + kind,
+                        "-DVERSION_OUTPUT=" + output,
+                        "-P", str(verifier),
+                    ],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+
+        accepted = (
+            ("gui", "2.1.24-snapshot+r184", "TuPig Synergy: 2.1.24-snapshot+r184 (a1b2c3d)\nCopyright\n"),
+            ("core", "2.1.24-dev+a1b2c3d", "synergy-core v2.1.24-dev+a1b2c3d, protocol v1.8\nCopyright\n"),
+        )
+        for kind, expected, output in accepted:
+            with self.subTest(kind=kind, expected=expected):
+                result = invoke(kind, expected, output)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        mismatch = invoke(
+            "core", "2.1.24-snapshot+r184",
+            "synergy-core v2.1.24-snapshot+r183, protocol v1.8\nCopyright\n",
+        )
+        self.assertNotEqual(mismatch.returncode, 0, mismatch.stdout + mismatch.stderr)
+        self.assertIn("version", (mismatch.stdout + mismatch.stderr).lower())
+
     def test_standalone_version_uses_checkout_root(self):
         git, cmake, ninja = (shutil.which(tool) for tool in ("git", "cmake", "ninja"))
         self.assertTrue(git and cmake and ninja, "Version root fixture requires Git, CMake and Ninja")
