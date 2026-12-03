@@ -5,8 +5,6 @@
 
 #include "gui/FileTail.h"
 
-#include <QCoreApplication>
-#include <QEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
@@ -26,14 +24,13 @@ void writeFile(const QString &path, const QString &text, QIODevice::OpenMode mod
   QCOMPARE(file.write(bytes), bytes.size());
 }
 
-void retireFixtureWatch(QFileSystemWatcher &watcher, const QString &path)
+bool retireFixtureWatch(QFileSystemWatcher &watcher, const QString &path)
 {
   const QSignalBlocker block(&watcher);
   if (watcher.files().contains(path))
     watcher.removePath(path);
-  // The native backend can retire a watch before Qt delivers its queued removal.
-  // Let Qt update its path list without running FileTail ahead of the test notice.
-  QCoreApplication::sendPostedEvents(&watcher, QEvent::MetaCall);
+  // Wait for asynchronous native retirement while suppressing FileTail callbacks.
+  return QTest::qWaitFor([&] { return !watcher.files().contains(path); }, 2000);
 }
 
 QStringList lines(const QSignalSpy &spy)
@@ -118,8 +115,7 @@ void FileTailTests::watchRearmAfterDirectoryRead()
   writeFile(path, QStringLiteral("replacement\n"));
   QVERIFY(QMetaObject::invokeMethod(watcher, "directoryChanged", Qt::DirectConnection, Q_ARG(QString, temp.path())));
   QCOMPARE(lines(spy).join('|'), QStringLiteral("replacement"));
-  retireFixtureWatch(*watcher, path);
-  QVERIFY(!watcher->files().contains(path));
+  QVERIFY(retireFixtureWatch(*watcher, path));
   QVERIFY(QMetaObject::invokeMethod(watcher, "fileChanged", Qt::DirectConnection, Q_ARG(QString, path)));
   QVERIFY(watcher->files().contains(path));
   QCOMPARE(lines(spy).join('|'), QStringLiteral("replacement"));
@@ -137,8 +133,7 @@ void FileTailTests::replacementWithIdenticalPrefix()
   QVERIFY(watcher && watcher->files().contains(path));
   QVERIFY(QFile::rename(path, temp.filePath(QStringLiteral("service.log.1"))));
   writeFile(path, QStringLiteral("same\nfresh\n"));
-  retireFixtureWatch(*watcher, path);
-  QVERIFY(!watcher->files().contains(path));
+  QVERIFY(retireFixtureWatch(*watcher, path));
   QVERIFY(QMetaObject::invokeMethod(watcher, "fileChanged", Qt::DirectConnection, Q_ARG(QString, path)));
   QCOMPARE(lines(spy).join('|'), QStringLiteral("same|fresh"));
 }
