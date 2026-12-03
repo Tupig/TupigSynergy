@@ -2,6 +2,7 @@
  * SPDX-FileCopyrightText: (C) 2026 TuPig Synergy Contributors
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
+#include "common/Constants.h"
 #include "common/RuntimeContext.h"
 #include "common/Settings.h"
 #include "common/VersionInfo.h"
@@ -520,6 +521,9 @@ void R3SerializationTests::desktopArgumentsRemainProtocolTokensAcrossLanguages()
   synergy::gui::CoreProcess core(config);
   core.setMode(server ? Settings::CoreMode::Server : Settings::CoreMode::Client);
   const QStringList expected{
+#ifdef Q_OS_WIN
+      QString::fromLatin1(kWindowsCoreArgument),
+#endif
       server ? QStringLiteral("server") : QStringLiteral("client"), QStringLiteral("--settings"), settingsPath
   };
   const auto english = core.desktopProcessArguments();
@@ -765,9 +769,13 @@ void R3SerializationTests::translatedClientStartsAndStopsOwnedInertChildTenTimes
     QCOMPARE(core.processState(), synergy::core::ProcessState::Started);
     QVERIFY(core.m_process);
     QCOMPARE(core.m_process->state(), QProcess::Running);
-    QCOMPARE(
-        core.m_process->arguments(), QStringList({QStringLiteral("client"), QStringLiteral("--settings"), settingsPath})
-    );
+    const QStringList expectedArguments{
+#ifdef Q_OS_WIN
+        QString::fromLatin1(kWindowsCoreArgument),
+#endif
+        QStringLiteral("client"), QStringLiteral("--settings"), settingsPath
+    };
+    QCOMPARE(core.m_process->arguments(), expectedArguments);
     QCOMPARE(core.m_process->write("R", 1), qint64(1));
     if (core.m_process->bytesToWrite() > 0)
       QVERIFY(core.m_process->waitForBytesWritten(2000));
@@ -795,8 +803,14 @@ int main(int argc, char **argv)
     QCoreApplication child(argc, argv);
     const auto expectedSettings = QString::fromUtf8(QByteArray::fromHex(qgetenv("SYNERGY_R3_INERT_CORE_SETTINGS")));
     const auto arguments = child.arguments();
-    if (expectedSettings.isEmpty() || arguments.size() != 4 || arguments.at(1) != QStringLiteral("client") ||
-        arguments.at(2) != QStringLiteral("--settings") || arguments.at(3) != expectedSettings)
+    const QStringList expectedArguments{
+#ifdef Q_OS_WIN
+        QString::fromLatin1(kWindowsCoreArgument),
+#endif
+        QStringLiteral("client"), QStringLiteral("--settings"), expectedSettings
+    };
+    if (expectedSettings.isEmpty() || arguments.size() != expectedArguments.size() + 1 ||
+        !std::equal(expectedArguments.cbegin(), expectedArguments.cend(), arguments.cbegin() + 1))
       return 81;
     if (std::fgetc(stdin) != 'R')
       return 82;
