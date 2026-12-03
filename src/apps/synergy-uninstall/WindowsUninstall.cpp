@@ -2,7 +2,6 @@
  * SPDX-License-Identifier: MIT
  */
 
-// The Windows Installer declarations depend on types defined by windows.h.
 #include <windows.h>
 
 #include <msi.h>
@@ -10,9 +9,10 @@
 #include <array>
 #include <optional>
 #include <string>
-#include <string_view>
 
 namespace {
+constexpr const wchar_t *kTitle = L"TuPig Synergy";
+constexpr const wchar_t *kUpgradeCode = L"{027D1C8A-E7A5-4754-BB93-B2D45BFDBDC8}";
 
 const wchar_t *localized(const wchar_t *zh, const wchar_t *en)
 {
@@ -21,10 +21,10 @@ const wchar_t *localized(const wchar_t *zh, const wchar_t *en)
 
 void showError(const wchar_t *message)
 {
-  MessageBoxW(nullptr, message, L"TuPig Synergy", MB_OK | MB_ICONERROR);
+  MessageBoxW(nullptr, message, kTitle, MB_OK | MB_ICONERROR);
 }
 
-std::wstring installationRoot()
+std::wstring executableDirectory()
 {
   std::wstring path(32768, L'\0');
   const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
@@ -32,18 +32,8 @@ std::wstring installationRoot()
     return {};
   }
   path.resize(length);
-
-  const auto executable = path.find_last_of(L'\\');
-  if (executable == std::wstring::npos) {
-    return {};
-  }
-  path.resize(executable);
-  const auto binaryDirectory = path.find_last_of(L'\\');
-  if (binaryDirectory == std::wstring::npos ||
-      CompareStringOrdinal(path.c_str() + binaryDirectory + 1, -1, L"bin", -1, TRUE) != CSTR_EQUAL) {
-    return {};
-  }
-  return path.substr(0, binaryDirectory);
+  const auto separator = path.find_last_of(L'\\');
+  return separator == std::wstring::npos ? std::wstring{} : path.substr(0, separator);
 }
 
 std::wstring canonicalDirectory(const std::wstring &directory)
@@ -74,11 +64,10 @@ std::optional<std::wstring> installedProduct(const std::wstring &root)
   if (root.empty()) {
     return std::nullopt;
   }
-
   std::optional<std::wstring> product;
   for (DWORD index = 0;; ++index) {
     std::array<wchar_t, 39> candidate{};
-    const UINT status = MsiEnumRelatedProductsW(SYNERGY_WINDOWS_UPGRADE_CODE, 0, index, candidate.data());
+    const UINT status = MsiEnumRelatedProductsW(kUpgradeCode, 0, index, candidate.data());
     if (status == ERROR_NO_MORE_ITEMS) {
       return product;
     }
@@ -106,7 +95,7 @@ std::optional<std::wstring> installedProduct(const std::wstring &root)
   }
 }
 
-bool startUninstall(const std::wstring &product, const bool quiet)
+bool startUninstall(const std::wstring &product, bool removeData)
 {
   std::wstring systemDir(32768, L'\0');
   const UINT length = GetSystemDirectoryW(systemDir.data(), static_cast<UINT>(systemDir.size()));
@@ -116,8 +105,8 @@ bool startUninstall(const std::wstring &product, const bool quiet)
   systemDir.resize(length);
   const auto installer = systemDir + L"\\msiexec.exe";
   auto command = L"\"" + installer + L"\" /x " + product;
-  if (quiet) {
-    command += L" /qn /norestart";
+  if (removeData) {
+    command += L" SYNERGY_REMOVE_DATA=1";
   }
 
   STARTUPINFOW startup{};
@@ -128,37 +117,38 @@ bool startUninstall(const std::wstring &product, const bool quiet)
       )) {
     return false;
   }
-  // Exit so Windows Installer can remove this executable with the other files.
+  // Exit immediately so Windows Installer can remove this executable.
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
   return true;
 }
-
 } // namespace
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int)
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 {
-  const std::wstring_view argument = commandLine ? commandLine : L"";
-  const bool quiet =
-      !argument.empty() &&
-      CompareStringOrdinal(argument.data(), static_cast<int>(argument.size()), L"/quiet", -1, TRUE) == CSTR_EQUAL;
-  if (!argument.empty() && !quiet) {
-    return 1;
-  }
-  const auto product = installedProduct(canonicalDirectory(installationRoot()));
+  const auto product = installedProduct(canonicalDirectory(executableDirectory()));
   if (!product) {
-    if (!quiet) {
-      showError(localized(
-          L"没有找到与此目录匹配的 TuPig Synergy 安装。请通过 Windows 的「已安装的应用」卸载。",
-          L"No registered TuPig Synergy installation matches this folder. Uninstall from Windows Installed Apps."
-      ));
-    }
+    showError(localized(
+        L"没有找到与此目录匹配的 TuPig Synergy 安装。请通过 Windows 的「已安装的应用」卸载。",
+        L"No registered TuPig Synergy installation matches this folder. Uninstall from Windows Installed Apps."
+    ));
     return 1;
   }
-  if (!startUninstall(*product, quiet)) {
-    if (!quiet) {
-      showError(localized(L"无法启动 Windows 安装程序。", L"Windows Installer could not be started."));
-    }
+
+  const int choice = MessageBoxW(
+      nullptr,
+      localized(
+          L"是否同时删除本应用的配置、证书、信任记录和日志？\n\n是：卸载并删除数据。\n否：仅卸载，保留应用数据。",
+          L"Also delete settings, certificates, trust records and logs?\n\nYes: uninstall and delete data.\n"
+          L"No: uninstall and keep application data."
+      ),
+      kTitle, MB_YESNOCANCEL | MB_DEFBUTTON2 | MB_ICONQUESTION
+  );
+  if (choice != IDYES && choice != IDNO) {
+    return 0;
+  }
+  if (!startUninstall(*product, choice == IDYES)) {
+    showError(localized(L"无法启动 Windows 卸载程序。", L"Windows Installer could not be started."));
     return 1;
   }
   return 0;
