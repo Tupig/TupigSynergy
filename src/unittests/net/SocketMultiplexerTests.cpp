@@ -12,6 +12,7 @@
 #endif
 
 #include "arch/Arch.h"
+#include "arch/ArchException.h"
 #include "base/FinalAction.h"
 #include "base/Log.h"
 #include "io/IOException.h"
@@ -344,6 +345,85 @@ private Q_SLOTS:
   }
 
 #if defined(Q_OS_WIN)
+  void windowsNoDelayReturnsPreviousNativeValue()
+  {
+    SocketMultiplexer multiplexer;
+    ConnectedLoopback socket(multiplexer);
+    const auto peer = socket.owner.peer;
+    BOOL before = FALSE;
+    int beforeSize = sizeof(before);
+    QCOMPARE(getsockopt(peer->m_socket, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char *>(&before), &beforeSize), 0);
+    const bool initial = before != FALSE;
+    for (const bool enabled : {true, false}) {
+      const bool previous = ARCH->setNoDelayOnSocket(peer, enabled);
+      BOOL after = FALSE;
+      int afterSize = sizeof(after);
+      const int result =
+          getsockopt(peer->m_socket, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char *>(&after), &afterSize);
+      const int error = result == SOCKET_ERROR ? WSAGetLastError() : 0;
+      qInfo(
+          "TCP_NODELAY before=%ld (%d bytes), set=%d, previous=%d, native after=%ld (%d bytes), WSA error=%d",
+          static_cast<long>(before), beforeSize, int(enabled), int(previous), static_cast<long>(after), afterSize, error
+      );
+      QCOMPARE(result, 0);
+      QCOMPARE(previous, before != FALSE);
+      QCOMPARE(after != FALSE, enabled);
+      before = after;
+      beforeSize = afterSize;
+    }
+    QCOMPARE(ARCH->setNoDelayOnSocket(peer, initial), false);
+  }
+
+  void windowsKeepAliveAndReadHalfClose()
+  {
+    SocketMultiplexer multiplexer;
+    ConnectedLoopback socket(multiplexer);
+    const auto peer = socket.owner.peer;
+    for (const bool enabled : {true, false}) {
+      ARCH->setKeepAliveOnSocket(peer, enabled);
+      BOOL actual = FALSE;
+      int size = sizeof(actual);
+      QCOMPARE(getsockopt(peer->m_socket, SOL_SOCKET, SO_KEEPALIVE, reinterpret_cast<char *>(&actual), &size), 0);
+      QCOMPARE(actual != FALSE, enabled);
+    }
+
+    char received = 0;
+    QCOMPARE(ARCH->readSocket(socket.accepted, &received, 1), size_t{0});
+    ARCH->closeSocketForRead(peer);
+    QVERIFY_THROWS_EXCEPTION(ArchNetworkSupportException, ARCH->readSocket(peer, &received, 1));
+
+    const char expected = 'Q';
+    QCOMPARE(ARCH->writeSocket(peer, &expected, 1), size_t{1});
+    QCOMPARE(nativeReady(socket.accepted, true, 5000), 1);
+    QCOMPARE(ARCH->readSocket(socket.accepted, &received, 1), size_t{1});
+    QCOMPARE(received, expected);
+  }
+
+  void windowsHalfCloseToleratesUnconnectedSocket()
+  {
+    const auto socket = ARCH->newSocket(IArchNetwork::AddressFamily::INet, IArchNetwork::SocketType::Stream);
+    const auto close = synergy::finally([&] { ARCH->closeSocket(socket); });
+    ARCH->closeSocketForRead(socket);
+    ARCH->closeSocketForWrite(socket);
+  }
+
+  void windowsWildcardAddressPreservesFamilyAndPort()
+  {
+    using enum IArchNetwork::AddressFamily;
+    for (const auto family : {INet, INet6}) {
+      const auto address = ARCH->newAnyAddr(family);
+      const auto close = synergy::finally([&] { ARCH->closeAddr(address); });
+      QCOMPARE(ARCH->getAddrFamily(address), family);
+      QVERIFY(ARCH->isAnyAddr(address));
+      QCOMPARE(ARCH->addrToString(address), std::string(family == INet ? "0.0.0.0" : "::"));
+      QCOMPARE(ARCH->getAddrPort(address), 0);
+      ARCH->setAddrPort(address, 49153);
+      QCOMPARE(ARCH->getAddrPort(address), 49153);
+      QVERIFY(ARCH->isAnyAddr(address));
+    }
+    QVERIFY_THROWS_EXCEPTION(ArchNetworkException, ARCH->newAnyAddr(Unknown));
+  }
+
   void windowsRepeatedPollRetainsPendingAccept()
   {
     SocketMultiplexer multiplexer;
