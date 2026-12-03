@@ -336,6 +336,10 @@ void MainWindow::setupControls()
 // signal is emitted from the thread that owns the receiver's object.
 void MainWindow::connectSlots()
 {
+  // Dock Quit exits the application without first delivering a window close event.
+  // Reuse CoreProcess's ownership-aware cleanup while the Qt event loop is still alive.
+  connect(qApp, &QCoreApplication::aboutToQuit, &m_coreProcess, &CoreProcess::cleanup);
+
   connect(Settings::instance(), &Settings::serverSettingsChanged, this, &MainWindow::serverConfigSaving);
   connect(Settings::instance(), &Settings::settingsChanged, this, &MainWindow::settingsChanged);
 
