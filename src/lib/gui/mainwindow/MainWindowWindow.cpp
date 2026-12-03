@@ -396,6 +396,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
   }
   qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "Quitting application");
 
+  m_coreProcess.cleanup();
   event->accept();
   QApplication::quit();
 }
