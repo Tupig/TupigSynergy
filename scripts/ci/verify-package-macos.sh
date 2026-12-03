@@ -582,15 +582,19 @@ def verify_version(binary, role, expected, env, root):
     if result.returncode:
         raise ValueError(role + ' --version failed (exit ' + str(result.returncode) + ')')
     if role == 'gui':
-        pattern = r'^TuPig Synergy: ' + re.escape(expected) + r'( \([0-9A-Fa-f]+\))?$'
+        prefix = 'TuPig Synergy: '
+        suffix = r'( \([0-9A-Fa-f]+\))?'
     else:
-        pattern = (r'^synergy-core v' + re.escape(expected) +
-                   r'( \([0-9A-Fa-f]+\))?, protocol v[0-9]+\.[0-9]+$')
-    matching = [line for line in result.stdout.splitlines() if re.fullmatch(pattern, line)]
-    actual = matching[0] if matching else (result.stdout.splitlines()[0] if result.stdout.splitlines() else '')
-    if not matching:
-        raise ValueError(role + ' --version mismatch: expected version ' + expected + ', got ' + actual)
-    print('VERSION_READBACK role=' + role + ' expected=' + expected + ' actual=' + actual)
+        prefix = 'synergy-core v'
+        suffix = r'( \([0-9A-Fa-f]+\))?, protocol v[0-9]+\.[0-9]+'
+    pattern = re.escape(prefix + expected) + suffix
+    version_lines = [line for line in result.stdout.splitlines() if line.startswith(prefix)]
+    for line in version_lines:
+        if re.fullmatch(pattern, line):
+            print('VERSION_READBACK role=' + role + ' expected=' + expected + ' actual=' + line)
+            return
+    actual = version_lines[0] if version_lines else '<no version line>'
+    raise ValueError(role + ' --version mismatch: expected version ' + expected + ', got ' + actual)
 
 
 def launch(gui, core, root, expected_version=''):
