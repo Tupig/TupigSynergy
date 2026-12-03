@@ -345,15 +345,40 @@ private Q_SLOTS:
   }
 
 #if defined(Q_OS_WIN)
-  void windowsSocketOptionsAndReadHalfClose()
+  void windowsNoDelayReturnsPreviousNativeValue()
   {
     SocketMultiplexer multiplexer;
     ConnectedLoopback socket(multiplexer);
     const auto peer = socket.owner.peer;
-    const bool initialNoDelay = ARCH->setNoDelayOnSocket(peer, true);
-    QVERIFY(ARCH->setNoDelayOnSocket(peer, false));
-    QVERIFY(!ARCH->setNoDelayOnSocket(peer, initialNoDelay));
+    BOOL before = FALSE;
+    int beforeSize = sizeof(before);
+    QCOMPARE(getsockopt(peer->m_socket, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char *>(&before), &beforeSize), 0);
+    const bool initial = before != FALSE;
+    for (const bool enabled : {true, false}) {
+      const bool previous = ARCH->setNoDelayOnSocket(peer, enabled);
+      BOOL after = FALSE;
+      int afterSize = sizeof(after);
+      const int result =
+          getsockopt(peer->m_socket, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char *>(&after), &afterSize);
+      const int error = result == SOCKET_ERROR ? WSAGetLastError() : 0;
+      qInfo(
+          "TCP_NODELAY before=%ld (%d bytes), set=%d, previous=%d, native after=%ld (%d bytes), WSA error=%d",
+          static_cast<long>(before), beforeSize, int(enabled), int(previous), static_cast<long>(after), afterSize, error
+      );
+      QCOMPARE(result, 0);
+      QCOMPARE(previous, before != FALSE);
+      QCOMPARE(after != FALSE, enabled);
+      before = after;
+      beforeSize = afterSize;
+    }
+    QCOMPARE(ARCH->setNoDelayOnSocket(peer, initial), false);
+  }
 
+  void windowsKeepAliveAndReadHalfClose()
+  {
+    SocketMultiplexer multiplexer;
+    ConnectedLoopback socket(multiplexer);
+    const auto peer = socket.owner.peer;
     for (const bool enabled : {true, false}) {
       ARCH->setKeepAliveOnSocket(peer, enabled);
       BOOL actual = FALSE;
