@@ -9,6 +9,10 @@ inputs:
     description: "Linux distribution family used to select the package format"
     required: false
     default: ""
+  expected-version:
+    description: "Independent full version emitted by the get-version job"
+    required: false
+    default: ""
 
 runs:
   using: "composite"
@@ -27,6 +31,7 @@ runs:
       working-directory: .
       env:
         PACKAGE_EXPECTED_ARCH: ${{ inputs.expected-arch }}
+        PACKAGE_EXPECTED_VERSION: ${{ inputs.expected-version }}
       run: bash scripts/ci/verify-package-macos.sh --expected-arch "$PACKAGE_EXPECTED_ARCH" build
 
     - name: Verify Linux package payload

@@ -574,7 +574,22 @@ def observe_loaded_images(process, core, bundle):
         print('PASS: live TLS lsof observation found packaged libssl and libcrypto')
 
 
-def launch(gui, core, root):
+def verify_version(binary, role, expected, env, root):
+    if not expected:
+        raise ValueError('Expected get-version output is required for native smoke')
+    result = subprocess.run([str(binary), '--version'], env=env, capture_output=True,
+                            text=True, timeout=30)
+    if result.returncode:
+        raise ValueError(role + ' --version failed (exit ' + str(result.returncode) + ')')
+    actual = result.stdout.splitlines()[0] if result.stdout.splitlines() else ''
+    prefix = 'TuPig Synergy: ' if role == 'gui' else 'synergy-core v'
+    expected_line = prefix + expected
+    if actual != expected_line:
+        raise ValueError(role + ' --version mismatch: expected ' + expected_line + ', got ' + actual)
+    print('VERSION_READBACK role=' + role + ' expected=' + expected + ' actual=' + actual)
+
+
+def launch(gui, core, root, expected_version):
     home = root / 'home'
     config = root / 'config'
     state = root / 'state'
@@ -616,6 +631,8 @@ def launch(gui, core, root):
         raise ValueError('GUI QApplication/Cocoa startup failed (exit ' + str(gui_result.returncode) + ')')
     check_loaded(gui_result.stderr)
     print('PASS: clean-environment GUI QApplication/Cocoa help startup (no main-window/TCC acceptance)')
+    verify_version(gui, 'gui', expected_version, env, root)
+    verify_version(core, 'core', expected_version, env, root)
     # The server and identity belong only to this test. No host TLS settings,
     # keychain, certificate files or existing services are used.
     tls = private / 'tls'
@@ -728,7 +745,7 @@ def main():
                 run(['/usr/bin/hdiutil', 'detach', str(mount)])
         try:
             gui, core = audit(app, expected)
-            launch(gui, core, root)
+            launch(gui, core, root, os.environ.get('PACKAGE_EXPECTED_VERSION', ''))
         finally:
             # Launching the disposable copy registers it with LaunchServices.
             # Left behind, every run adds another Dock "recent applications"
