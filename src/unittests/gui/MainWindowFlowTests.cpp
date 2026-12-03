@@ -482,6 +482,30 @@ private Q_SLOTS:
     QCOMPARE(core.processState(), synergy::core::ProcessState::Stopped);
     QCOMPARE(unrelated.state(), QProcess::Running);
   }
+  void windowCloseStopsOnlyOwnedDesktopCore()
+  {
+    ControlledHttp server;
+    IsolatedWindow window(server, m_width);
+    auto &core = window.m_coreProcess;
+    core.m_lastProcessMode = Settings::ProcessMode::Desktop;
+    core.m_processState = synergy::core::ProcessState::Started;
+    core.m_process = new QProcess(&core);
+    core.m_process->start(controlledChildProgram(), controlledChildArguments());
+    QVERIFY(core.m_process->waitForStarted(2000));
+
+    QProcess unrelated;
+    unrelated.start(controlledChildProgram(), controlledChildArguments());
+    QVERIFY(unrelated.waitForStarted(2000));
+    const auto stopUnrelated = qScopeGuard([&] {
+      unrelated.terminate();
+      unrelated.waitForFinished(2000);
+    });
+
+    QVERIFY(window.close());
+    QTRY_COMPARE(core.m_process->state(), QProcess::NotRunning);
+    QCOMPARE(core.processState(), synergy::core::ProcessState::Stopped);
+    QCOMPARE(unrelated.state(), QProcess::Running);
+  }
   void coreStartFailureDescribesConfigPermissions()
   {
     const auto customPath = QDir(Settings::userDir()).filePath(QStringLiteral("custom-server.conf"));
