@@ -59,6 +59,10 @@ cmake -S . -B "$build_dir" -G Ninja \
 cmake --build "$build_dir" --parallel 4 > "$coverage_dir/build.log" 2>&1
 
 export QT_QPA_PLATFORM=cocoa
+# The coverage probe runs the unbundled build-tree GUI/core before CPack's
+# macdeployqt step. The CI Qt distribution is shared, so give dyld only this
+# probe process tree the framework root already selected by the dependency action.
+export DYLD_FRAMEWORK_PATH="${QT_ROOT_DIR:?}/lib${DYLD_FRAMEWORK_PATH:+:$DYLD_FRAMEWORK_PATH}"
 export LLVM_PROFILE_FILE="$PWD/$coverage_dir/profiles/test-%p-%m.profraw"
 ctest --test-dir "$build_dir/src/unittests" --build-config RelWithDebInfo \
   --output-on-failure --no-tests=error --output-junit "$PWD/$coverage_dir/ctest.xml" \

@@ -24,6 +24,7 @@ class MacosCoverageContract(unittest.TestCase):
         self.assertIn("-DCMAKE_CXX_FLAGS=\"$flags\"", script)
         self.assertIn("-DCMAKE_OBJC_FLAGS=\"$flags\"", script)
         self.assertIn("-DCMAKE_OBJCXX_FLAGS=\"$flags\"", script)
+        self.assertIn('DYLD_FRAMEWORK_PATH="${QT_ROOT_DIR:?}/lib', script)
 
     def test_collector_emits_zero_and_executed_source_object_evidence(self):
         collector = (ROOT / "scripts/ci/macos-coverage-objects.py").read_text()
