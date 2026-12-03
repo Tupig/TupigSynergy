@@ -861,6 +861,98 @@ class GitHubDeliveryContract(unittest.TestCase):
 
 
 class GitHubDeliverySuccessorContract(unittest.TestCase):
+    def test_windows_package_version_expectation_uses_workflow_value_without_build_version(self):
+        """The native job has get-version output but does not create build/VERSION."""
+        cmake = shutil.which("cmake")
+        self.assertTrue(cmake, "Package version expectation fixture requires CMake")
+        verifier = ROOT / "scripts/ci/verify-package-windows.cmake"
+        with tempfile.TemporaryDirectory(prefix="package-version-expectation-") as temporary:
+            missing = Path(temporary) / "build" / "VERSION"
+            external = "2.1.24-dev+34fcb39b"
+            result = subprocess.run(
+                [cmake, "-DVERSION_EXPECTATION_CONTRACT=ON",
+                 "-DEXTERNAL_EXPECTED_VERSION=" + external,
+                 "-DEXPECTED_VERSION_FILE=" + str(missing), "-P", str(verifier)],
+                cwd=ROOT, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("VERSION_EXPECTATION expected=" + external, result.stdout)
+
+            missing_external = subprocess.run(
+                [cmake, "-DVERSION_EXPECTATION_CONTRACT=ON",
+                 "-DEXPECTED_VERSION_FILE=" + str(missing), "-P", str(verifier)],
+                cwd=ROOT, capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(missing_external.returncode, 0, missing_external.stdout + missing_external.stderr)
+            self.assertIn("does not exist", missing_external.stdout + missing_external.stderr)
+
+            mismatch = Path(temporary) / "VERSION"
+            mismatch.write_text("2.1.24-dev+different\n", encoding="ascii")
+            inconsistent = subprocess.run(
+                [cmake, "-DVERSION_EXPECTATION_CONTRACT=ON",
+                 "-DEXTERNAL_EXPECTED_VERSION=" + external,
+                 "-DEXPECTED_VERSION_FILE=" + str(mismatch), "-P", str(verifier)],
+                cwd=ROOT, capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(inconsistent.returncode, 0, inconsistent.stdout + inconsistent.stderr)
+            self.assertIn("does not match", inconsistent.stdout + inconsistent.stderr)
+
+        helper = (ROOT / "scripts/ci/verify-package-windows.bat").read_text(encoding="ascii")
+        self.assertIn("GitHub package verification requires PACKAGE_EXPECTED_VERSION", helper)
+        github_call = helper.split('if /i "%GITHUB_ACTIONS%"=="true" (', 1)[1].split(") else (", 1)[0]
+        self.assertIn("-DEXTERNAL_EXPECTED_VERSION=%PACKAGE_EXPECTED_VERSION%", github_call)
+        self.assertNotIn("-DEXPECTED_VERSION_FILE=%PACKAGE_VERSION_FILE%", github_call)
+
+        recursive_call = verifier.read_text(encoding="ascii").split(
+            'execute_process(COMMAND "${CMAKE_COMMAND}" "-DPACKAGE_ROOT=${_root}"', 1
+        )[1].split("-P \"${CMAKE_CURRENT_LIST_FILE}\"", 1)[0]
+        self.assertIn('"-DEXTERNAL_EXPECTED_VERSION=${EXTERNAL_EXPECTED_VERSION}"', recursive_call)
+
+    def test_windows_package_version_readback_accepts_reported_version_and_rejects_mismatch(self):
+        """A packaged GUI/core must report the build's full version, not merely exit successfully."""
+        cmake = shutil.which("cmake")
+        self.assertTrue(cmake, "Package version readback fixture requires CMake")
+        verifier = ROOT / "scripts/ci/verify-package-windows.cmake"
+
+        def invoke(kind, expected, output):
+            with tempfile.TemporaryDirectory(prefix="package-version-readback-") as temporary:
+                version_file = Path(temporary) / "VERSION"
+                version_file.write_text(expected + "\n", encoding="ascii")
+                return subprocess.run(
+                    [
+                        cmake,
+                        "-DEXPECTED_ARCH=x64",
+                        "-DVERSION_OUTPUT_CONTRACT=ON",
+                        "-DEXPECTED_VERSION_FILE=" + str(version_file),
+                        "-DEXPECTED_VERSION=" + expected,
+                        "-DVERSION_OUTPUT_KIND=" + kind,
+                        "-DVERSION_OUTPUT=" + output,
+                        "-P", str(verifier),
+                    ],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+
+        accepted = (
+            ("gui", "2.1.24-snapshot+r184", "initial language: en\nTuPig Synergy: 2.1.24-snapshot+r184 (a1b2c3d)\nCopyright\n"),
+            ("core", "2.1.24-dev+a1b2c3d", "synergy-core v2.1.24-dev+a1b2c3d, protocol v1.8\nCopyright\n"),
+            ("core", "2.1.24-dev+adeac0e3", "synergy-core.exe v2.1.24-dev+adeac0e3, protocol v1.8\n"),
+        )
+        for kind, expected, output in accepted:
+            with self.subTest(kind=kind, expected=expected):
+                result = invoke(kind, expected, output)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("actual=" + output.splitlines()[1 if kind == "gui" else 0], result.stdout)
+
+        mismatch = invoke(
+            "core", "2.1.24-snapshot+r184",
+            "synergy-core v2.1.24-snapshot+r183, protocol v1.8\nCopyright\n",
+        )
+        self.assertNotEqual(mismatch.returncode, 0, mismatch.stdout + mismatch.stderr)
+        self.assertIn("version", (mismatch.stdout + mismatch.stderr).lower())
+
     def test_standalone_version_uses_checkout_root(self):
         git, cmake, ninja = (shutil.which(tool) for tool in ("git", "cmake", "ninja"))
         self.assertTrue(git and cmake and ninja, "Version root fixture requires Git, CMake and Ninja")
