@@ -12,6 +12,7 @@
 #endif
 
 #include "arch/Arch.h"
+#include "arch/ArchException.h"
 #include "base/FinalAction.h"
 #include "base/Log.h"
 #include "io/IOException.h"
@@ -344,6 +345,60 @@ private Q_SLOTS:
   }
 
 #if defined(Q_OS_WIN)
+  void windowsSocketOptionsAndReadHalfClose()
+  {
+    SocketMultiplexer multiplexer;
+    ConnectedLoopback socket(multiplexer);
+    const auto peer = socket.owner.peer;
+    const bool initialNoDelay = ARCH->setNoDelayOnSocket(peer, true);
+    QVERIFY(ARCH->setNoDelayOnSocket(peer, false));
+    QVERIFY(!ARCH->setNoDelayOnSocket(peer, initialNoDelay));
+
+    for (const bool enabled : {true, false}) {
+      ARCH->setKeepAliveOnSocket(peer, enabled);
+      BOOL actual = FALSE;
+      int size = sizeof(actual);
+      QCOMPARE(getsockopt(peer->m_socket, SOL_SOCKET, SO_KEEPALIVE, reinterpret_cast<char *>(&actual), &size), 0);
+      QCOMPARE(actual != FALSE, enabled);
+    }
+
+    char received = 0;
+    QCOMPARE(ARCH->readSocket(socket.accepted, &received, 1), size_t{0});
+    ARCH->closeSocketForRead(peer);
+    QVERIFY_THROWS_EXCEPTION(ArchNetworkSupportException, ARCH->readSocket(peer, &received, 1));
+
+    const char expected = 'Q';
+    QCOMPARE(ARCH->writeSocket(peer, &expected, 1), size_t{1});
+    QCOMPARE(nativeReady(socket.accepted, true, 5000), 1);
+    QCOMPARE(ARCH->readSocket(socket.accepted, &received, 1), size_t{1});
+    QCOMPARE(received, expected);
+  }
+
+  void windowsHalfCloseToleratesUnconnectedSocket()
+  {
+    const auto socket = ARCH->newSocket(IArchNetwork::AddressFamily::INet, IArchNetwork::SocketType::Stream);
+    const auto close = synergy::finally([&] { ARCH->closeSocket(socket); });
+    ARCH->closeSocketForRead(socket);
+    ARCH->closeSocketForWrite(socket);
+  }
+
+  void windowsWildcardAddressPreservesFamilyAndPort()
+  {
+    using enum IArchNetwork::AddressFamily;
+    for (const auto family : {INet, INet6}) {
+      const auto address = ARCH->newAnyAddr(family);
+      const auto close = synergy::finally([&] { ARCH->closeAddr(address); });
+      QCOMPARE(ARCH->getAddrFamily(address), family);
+      QVERIFY(ARCH->isAnyAddr(address));
+      QCOMPARE(ARCH->addrToString(address), std::string(family == INet ? "0.0.0.0" : "::"));
+      QCOMPARE(ARCH->getAddrPort(address), 0);
+      ARCH->setAddrPort(address, 49153);
+      QCOMPARE(ARCH->getAddrPort(address), 49153);
+      QVERIFY(ARCH->isAnyAddr(address));
+    }
+    QVERIFY_THROWS_EXCEPTION(ArchNetworkException, ARCH->newAnyAddr(Unknown));
+  }
+
   void windowsRepeatedPollRetainsPendingAccept()
   {
     SocketMultiplexer multiplexer;
