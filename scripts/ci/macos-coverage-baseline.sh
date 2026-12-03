@@ -28,8 +28,24 @@ for tool in "$profdata" "$cov" "$objdump" "$clang" "$cxx"; do
       ;;
   esac
 done
-if ! "$cov" export --help 2>&1 | grep -F -- "--empty-profile" > /dev/null; then
-  echo "selected llvm-cov lacks required --empty-profile support" >&2
+sdk=$(xcrun --show-sdk-path)
+case "$sdk" in
+  "$active_developer_dir"/*) ;;
+  *)
+    echo "selected SDK is outside developer directory: $sdk" >&2
+    exit 1
+    ;;
+esac
+probe_dir="$coverage_dir/toolchain-probe"
+mkdir -p "$probe_dir"
+"$cov" export --help-hidden > "$probe_dir/llvm-cov-export-help-hidden.txt" 2>&1 || true
+printf 'int main(void) { return 0; }\n' > "$probe_dir/empty-profile-probe.c"
+"$clang" -isysroot "$sdk" -fprofile-instr-generate -fcoverage-mapping \
+  "$probe_dir/empty-profile-probe.c" -o "$probe_dir/empty-profile-probe"
+"$cov" export --format=lcov "-object=$probe_dir/empty-profile-probe" --empty-profile \
+  > "$probe_dir/empty-profile-probe.lcov"
+if ! test -s "$probe_dir/empty-profile-probe.lcov"; then
+  echo "selected llvm-cov could not emit empty-profile LCOV" >&2
   exit 1
 fi
 
@@ -40,6 +56,7 @@ fi
   printf 'xcode-select=%s\n' "$active_developer_dir"
   printf 'clang=%s\nclang++=%s\nllvm-profdata=%s\nllvm-cov=%s\nllvm-objdump=%s\n' \
     "$clang" "$cxx" "$profdata" "$cov" "$objdump"
+  printf 'sdk=%s\nempty-profile-probe=%s\n' "$sdk" "$probe_dir/empty-profile-probe.lcov"
   "$clang" --version
   "$profdata" --version
   "$cov" --version

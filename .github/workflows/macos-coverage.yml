@@ -55,6 +55,7 @@ jobs:
           path: |
             build-coverage/compile_commands.json
             build-coverage/coverage/toolchain-and-checkout.txt
+            build-coverage/coverage/toolchain-probe/
             build-coverage/coverage/configure.log
             build-coverage/coverage/build.log
             build-coverage/coverage/ctest.xml

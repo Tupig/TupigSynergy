@@ -27,7 +27,9 @@ class MacosCoverageContract(unittest.TestCase):
         self.assertIn("-DCMAKE_OBJCXX_FLAGS=\"$flags\"", script)
         self.assertIn('DYLD_FRAMEWORK_PATH="${QT_ROOT_DIR:?}/lib', script)
         self.assertIn('xcode-select -p', script)
-        self.assertIn('"$cov" export --help', script)
+        self.assertIn('"$cov" export --help-hidden', script)
+        self.assertIn('toolchain-probe', script)
+        self.assertIn('"$clang" -isysroot "$sdk"', script)
         self.assertIn("--empty-profile", script)
 
     def test_collector_emits_zero_and_executed_source_object_evidence(self):
