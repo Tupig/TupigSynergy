@@ -24,6 +24,21 @@
 // MSWindowsKeyState
 //
 
+std::string MSWindowsKeyState::languageForLayout(HKL layout)
+{
+  if (layout == nullptr) {
+    return {};
+  }
+
+  const LCID locale = MAKELCID(LOWORD(layout), SORT_DEFAULT);
+  constexpr int kBufferSize = 3; // Two protocol characters and the terminating null.
+  char language[kBufferSize]{};
+  if (GetLocaleInfoA(locale, LOCALE_SISO639LANGNAME, language, kBufferSize) != kBufferSize) {
+    return {};
+  }
+  return std::string(language, kBufferSize - 1);
+}
+
 void MSWindowsKeyState::getKeyMap(synergy::KeyMap &keyMap)
 {
   // update keyboard groups

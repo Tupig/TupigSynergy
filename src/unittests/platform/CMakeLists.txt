@@ -39,6 +39,21 @@ elseif(APPLE)
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
   )
   create_test(
+    NAME OSXClipboardConversionTests
+    DEPENDS platform
+    LIBS base arch app
+    SOURCE OSXClipboardConversionTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
+  create_test(
+    NAME OSXEventQueueBufferTests
+    DEPENDS platform
+    LIBS base arch
+    SOURCE OSXEventQueueBufferTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
+  set_tests_properties(OSXEventQueueBufferTests PROPERTIES TIMEOUT 10)
+  create_test(
     NAME OSXKeyStateTests
     DEPENDS platform
     LIBS base arch
@@ -52,6 +67,20 @@ elseif(APPLE)
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
   )
   set_tests_properties(OSXInputSourceThreadTests PROPERTIES TIMEOUT 15)
+  create_test(
+    NAME OSXKeyEventConversionTests
+    DEPENDS platform
+    LIBS base arch
+    SOURCE OSXKeyEventConversionTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
+  create_test(
+    NAME OSXKeyResourceTests
+    DEPENDS platform
+    LIBS app
+    SOURCE OSXKeyResourceTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
 elseif(UNIX)
   if (BUILD_X11_SUPPORT)
     create_test(
@@ -76,10 +105,18 @@ foreach(policy Desks Hook Watchdog)
 endforeach()
 
 if(WIN32)
+  # The disposable MSI verifier calls this executable explicitly after installation.
+  add_executable(WindowsMsiAccessProbe WindowsMsiAccessProbe.cpp)
+  set_target_properties(WindowsMsiAccessProbe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+  target_link_libraries(WindowsMsiAccessProbe PRIVATE advapi32 bcrypt netapi32)
+  if(MINGW)
+    target_link_options(WindowsMsiAccessProbe PRIVATE -municode)
+  endif()
+
   create_test(
     NAME MSWindowsKeyStateTests
     DEPENDS platform
-    LIBS base arch mt app
+    LIBS base arch app
     SOURCE MSWindowsKeyStateTests.cpp
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
   )

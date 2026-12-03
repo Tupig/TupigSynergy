@@ -8,6 +8,7 @@
 
 #include "UpdateVersion.h"
 #include "common/VersionInfo.h"
+#include "gui/Logger.h"
 
 #include <QFile>
 #include <QHash>
@@ -20,6 +21,7 @@
 #include <QSysInfo>
 
 #include <algorithm>
+#include <utility>
 
 namespace synergy::gui::update {
 namespace {
@@ -29,6 +31,7 @@ constexpr auto kReleasePath = "/Tupig/TupigSynergy/releases/";
 constexpr auto kDownloadPath = "/Tupig/TupigSynergy/releases/download/";
 constexpr auto kNotesLimit = 64 * 1024;
 constexpr auto kResponseLimit = 4 * 1024 * 1024;
+constexpr auto kNetworkBufferSize = 64 * 1024;
 
 qint64 releaseAssetId(const QJsonValue &id)
 {
@@ -72,6 +75,36 @@ QString linuxArchitecture()
 
 } // namespace
 
+QString updateNetworkError(const QNetworkReply &reply)
+{
+  const int status = reply.attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+  if (status >= 400)
+    return UpdateChecker::tr("The update server returned an error (HTTP %1).").arg(status);
+
+  switch (reply.error()) {
+  case QNetworkReply::HostNotFoundError:
+    return UpdateChecker::tr("The update server address could not be resolved.");
+  case QNetworkReply::TimeoutError:
+    return UpdateChecker::tr("The connection to the update server timed out.");
+  case QNetworkReply::ConnectionRefusedError:
+    return UpdateChecker::tr("The update server refused the connection.");
+  case QNetworkReply::RemoteHostClosedError:
+  case QNetworkReply::TemporaryNetworkFailureError:
+    return UpdateChecker::tr("The connection to the update server was interrupted.");
+  case QNetworkReply::SslHandshakeFailedError:
+    return UpdateChecker::tr("Could not establish a secure connection to the update server (TLS).");
+  case QNetworkReply::ProxyConnectionRefusedError:
+  case QNetworkReply::ProxyConnectionClosedError:
+  case QNetworkReply::ProxyNotFoundError:
+  case QNetworkReply::ProxyTimeoutError:
+  case QNetworkReply::ProxyAuthenticationRequiredError:
+  case QNetworkReply::UnknownProxyError:
+    return UpdateChecker::tr("The network proxy failed (error %1).").arg(reply.error());
+  default:
+    return UpdateChecker::tr("A network error occurred (code %1).").arg(reply.error());
+  }
+}
+
 UpdateChecker::UpdateChecker(QObject *parent)
     : QObject(parent),
       m_network(new QNetworkAccessManager(this)),
@@ -83,8 +116,15 @@ UpdateChecker::UpdateChecker(QObject *parent)
 
 UpdateChecker::~UpdateChecker()
 {
-  if (m_reply != nullptr) {
-    m_reply->abort();
+  abortCurrentReply();
+}
+
+void UpdateChecker::abortCurrentReply()
+{
+  m_response.clear();
+  if (auto *reply = std::exchange(m_reply, nullptr)) {
+    reply->abort();
+    reply->deleteLater();
   }
 }
 
@@ -174,12 +214,8 @@ QString UpdateChecker::sanitizedNotes(const QString &notes)
 
 void UpdateChecker::checkForUpdates()
 {
-  if (m_reply != nullptr) {
-    auto *previous = m_reply;
-    m_reply = nullptr;
-    previous->abort();
-    previous->deleteLater();
-  }
+  qCDebug(updateLog).noquote() << tr("Checking for updates…");
+  abortCurrentReply();
 
   QNetworkRequest request(m_apiUrl);
   request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Synergy-UpdateChecker"));
@@ -191,36 +227,64 @@ void UpdateChecker::checkForUpdates()
 #endif
 
   auto *reply = m_network->get(request);
+  reply->setReadBufferSize(kNetworkBufferSize);
   m_reply = reply;
-  // Capture the reply so a superseded request can never handle a newer one.
-  connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+  const auto rejectOversized = [this, reply](qint64 size) {
+    if (m_reply != reply || size <= kResponseLimit) {
+      return;
+    }
+    abortCurrentReply();
+    Q_EMIT failed(tr("GitHub Releases response is unexpectedly large."));
+  };
+  const auto collectResponse = [this, reply, rejectOversized]() {
     if (m_reply != reply) {
+      return false;
+    }
+    // Drain the network buffer while keeping at most one byte beyond the limit.
+    if (reply->bytesAvailable() > 0) {
+      m_response.append(reply->read(kResponseLimit - m_response.size() + 1));
+      if (m_response.size() > kResponseLimit) {
+        rejectOversized(m_response.size());
+        return false;
+      }
+    }
+    return true;
+  };
+  // Capture the reply so a superseded request can never handle a newer one.
+  connect(reply, &QNetworkReply::finished, this, [this, reply, collectResponse]() {
+    if (!collectResponse()) {
       return;
     }
     m_reply = nullptr;
     reply->deleteLater();
-    handleResponse(reply);
+    handleResponse(reply, std::exchange(m_response, QByteArray()));
   });
-  connect(reply, &QNetworkReply::downloadProgress, this, [this, reply](qint64 received, qint64 total) {
-    if (m_reply != reply) {
-      return;
-    }
-    if (received > kResponseLimit || total > kResponseLimit) {
-      reply->abort();
-    }
+  connect(reply, &QNetworkReply::metaDataChanged, this, [reply, rejectOversized]() {
+    rejectOversized(reply->header(QNetworkRequest::ContentLengthHeader).toLongLong());
+  });
+  connect(reply, &QIODevice::readyRead, this, collectResponse);
+  connect(reply, &QNetworkReply::downloadProgress, this, [rejectOversized](qint64 received, qint64 total) {
+    rejectOversized(std::max(received, total));
   });
 }
 
-void UpdateChecker::handleResponse(QNetworkReply *reply)
+void UpdateChecker::handleResponse(QNetworkReply *reply, const QByteArray &payload)
 {
-  if (reply->error() != QNetworkReply::NoError) {
-    Q_EMIT failed(tr("Could not reach GitHub Releases: %1").arg(reply->errorString()));
+  const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+  if (status == 403 || status == 429) {
+    const bool limited = status == 429 || reply->rawHeader("X-RateLimit-Remaining").trimmed() == "0" ||
+                         !reply->rawHeader("Retry-After").trimmed().isEmpty();
+    Q_EMIT failed(
+        limited ? tr("GitHub has temporarily limited update checks. Wait before retrying or open the official releases "
+                     "page.")
+                : tr("GitHub denied the update check (HTTP 403). Open the official releases page to check manually."),
+        false
+    );
     return;
   }
 
-  const auto payload = reply->readAll();
-  if (payload.size() > kResponseLimit) {
-    Q_EMIT failed(tr("GitHub Releases response is unexpectedly large."));
+  if (reply->error() != QNetworkReply::NoError) {
+    Q_EMIT failed(tr("Could not reach GitHub Releases: %1").arg(updateNetworkError(*reply)));
     return;
   }
 

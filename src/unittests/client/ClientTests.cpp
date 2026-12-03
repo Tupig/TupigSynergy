@@ -99,14 +99,17 @@ void ClientTests::C03_registeredHandshake()
 void ClientTests::C04_failureOwnership_data()
 {
   QTest::addColumn<int>("kind");
-  QTest::newRow("factory-exception") << 0;
-  QTest::newRow("connect-exception") << 1;
-  QTest::newRow("typed-socket-failure") << 2;
+  QTest::addColumn<bool>("secure");
+  QTest::newRow("factory-exception") << 0 << false;
+  QTest::newRow("connect-exception") << 1 << false;
+  QTest::newRow("typed-socket-failure") << 2 << false;
+  QTest::newRow("secure-typed-socket-failure") << 2 << true;
 }
 void ClientTests::C04_failureOwnership()
 {
   QFETCH(int, kind);
-  Fixture f;
+  QFETCH(bool, secure);
+  Fixture f(secure);
   f.factoryState->throwCreate = kind == 0;
   f.factoryState->throwConnect = kind == 1;
   f.begin();
@@ -116,6 +119,8 @@ void ClientTests::C04_failureOwnership()
     IDataSocket::ConnectionFailedInfo info("synthetic socket failure");
     Event e(EventTypes::DataSocketConnectionFailed, f.filterTarget, &info, Event::EventFlags::DontFreeData);
     QVERIFY(f.events.dispatchEvent(e));
+    f.drain();
+    QVERIFY(!f.events.dispatchEvent(e));
   }
   f.drain();
   QCOMPARE(f.events.state.failures.size(), size_t(1));
@@ -129,6 +134,7 @@ void ClientTests::C04_failureOwnership()
   QCOMPARE(f.screenState->enabled, 0);
   QVERIFY(f.events.state.timers.empty());
   QVERIFY(f.idleHandlersOnly());
+  QCOMPARE(f.events.state.timerCreates, f.events.state.timerDeletes);
   if (kind != 0)
     QCOMPARE(f.socket()->destroyed, 1);
 }
@@ -158,8 +164,9 @@ void ClientTests::C05_timeout()
   f.assertReleased(false);
   QVERIFY(!QTest::currentTestFailed());
   QCOMPARE(
-      f.events.state.failures.front().what,
-      stage >= 2 ? QStringLiteral("Timed out waiting for sharing options") : QStringLiteral("Timed out")
+      f.events.state.failures.front().what, stage == 0   ? QStringLiteral("Timed out")
+                                            : stage == 1 ? QStringLiteral("Timed out waiting for the server greeting")
+                                                         : QStringLiteral("Timed out waiting for sharing options")
   );
   f.ready();
   QCOMPARE(f.factoryState->creates, 2);

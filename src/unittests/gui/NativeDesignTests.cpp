@@ -182,6 +182,7 @@ private Q_SLOTS:
   void windowSelectorsKeepTransactions();
   void shortPreferenceFieldsStayCompact();
   void fingerprintsShowFullHashAndRejectByDefault();
+  void aboutUsesBuildVersionAndCompactTitle_data();
   void aboutUsesBuildVersionAndCompactTitle();
   void aboutNoticesRemainReadableAndComplete_data();
   void aboutNoticesRemainReadableAndComplete();
@@ -189,6 +190,8 @@ private Q_SLOTS:
   void collapsedLogBadgeHasRoundedCorners();
   void coreLogUsesChineseCatalogue_data();
   void coreLogUsesChineseCatalogue();
+  void coreHelpContinuationUsesSelectedLanguage_data();
+  void coreHelpContinuationUsesSelectedLanguage();
   void permissionWarningUsesSelectedLanguage();
   void logFollowsTailWithoutInterruptingHistory();
   void leavingUpdateCancelsPendingDownload();
@@ -851,8 +854,24 @@ void NativeDesignTests::fingerprintsShowFullHashAndRejectByDefault()
   QCOMPARE(dialog.result(), static_cast<int>(QDialog::Rejected));
 }
 
+void NativeDesignTests::aboutUsesBuildVersionAndCompactTitle_data()
+{
+  QTest::addColumn<bool>("chinese");
+  QTest::addColumn<QString>("suffix");
+  QTest::newRow("english") << false << QStringLiteral(", built ");
+  QTest::newRow("chinese") << true << QStringLiteral("，构建日期：");
+}
+
 void NativeDesignTests::aboutUsesBuildVersionAndCompactTitle()
 {
+  QFETCH(bool, chinese);
+  QFETCH(QString, suffix);
+  QTranslator translator;
+  if (chinese) {
+    QVERIFY(translator.load(QStringLiteral("synergy_zh_CN.qm"), QStringLiteral(UI_TEST_TRANSLATIONS_DIR)));
+    QVERIFY(QCoreApplication::installTranslator(&translator));
+  }
+
   AboutDialog dialog(nullptr);
   auto *version = dialog.findChild<QLabel *>(QStringLiteral("lblVersion"));
   auto *title = dialog.findChild<QLabel *>(QStringLiteral("lblName"));
@@ -861,15 +880,12 @@ void NativeDesignTests::aboutUsesBuildVersionAndCompactTitle()
   // V07-R2: the existing overlay appends a genuine compile-date suffix.
   // Compare the entire build-derived base, and validate any allowed metadata.
   const auto base = QString::fromLatin1(kDisplayVersion);
-  QCOMPARE(version->text().section(QLatin1Char(','), 0, 0), base);
-  if (version->text() != base) {
-    const QRegularExpression expression(
-        QRegularExpression::escape(base) + QStringLiteral(", built ([0-9]{4}-[0-9]{2}-[0-9]{2})$")
-    );
-    const auto match = expression.match(version->text());
-    QVERIFY(match.hasMatch());
-    QVERIFY(QDate::fromString(match.captured(1), Qt::ISODate).isValid());
-  }
+  const QRegularExpression expression(
+      QLatin1Char('^') + QRegularExpression::escape(base + suffix) + QStringLiteral("([0-9]{4}-[0-9]{2}-[0-9]{2})$")
+  );
+  const auto match = expression.match(version->text());
+  QVERIFY2(match.hasMatch(), qPrintable(version->text()));
+  QVERIFY(QDate::fromString(match.captured(1), Qt::ISODate).isValid());
   QVERIFY(title->minimumHeight() <= 32);
   title->ensurePolished();
   QCOMPARE(title->font().pixelSize(), 22);
@@ -1028,6 +1044,14 @@ void NativeDesignTests::coreLogUsesChineseCatalogue_data()
   // The engine assembles this exact message from its format and timeout reason.
   constexpr auto timeoutMessage = QT_TRANSLATE_NOOP("EngineLogMessages", "failed to connect to server: Timed out");
   QTest::newRow("client-timeout") << QString::fromLatin1(timeoutMessage) << QStringLiteral("连接服务器失败：连接超时");
+  constexpr auto invalidMacPort = QT_TRANSLATE_NOOP("EngineLogMessages", "synergy-core: invalid port");
+  constexpr auto invalidWindowsPort = QT_TRANSLATE_NOOP("EngineLogMessages", "synergy-core.exe: invalid port");
+  constexpr auto invalidBindPort = QT_TRANSLATE_NOOP("EngineLogMessages", "failed to connect to server: invalid port");
+  QTest::newRow("core-invalid-port") << QString::fromLatin1(invalidMacPort) << QStringLiteral("synergy-core：端口无效");
+  QTest::newRow("windows-core-invalid-port")
+      << QString::fromLatin1(invalidWindowsPort) << QStringLiteral("synergy-core.exe：端口无效");
+  QTest::newRow("client-invalid-bind-port")
+      << QString::fromLatin1(invalidBindPort) << QStringLiteral("连接服务器失败：端口无效");
   QTest::newRow("unknown-connection-error") << QStringLiteral("failed to connect to server: fixture system error %1")
                                             << QStringLiteral("连接服务器失败：fixture system error %1");
   QTest::newRow("tls-listener") << QStringLiteral("QtTransportListenSocket: listening on 192.0.2.42:22211 (tls=1)")
@@ -1070,6 +1094,54 @@ void NativeDesignTests::coreLogUsesChineseCatalogue()
   QTRY_COMPARE(table->item(0, 2)->text(), message);
   QCOMPARE(table->item(1, 2)->text(), message);
   QVERIFY(tail->text().endsWith(message));
+}
+
+void NativeDesignTests::coreHelpContinuationUsesSelectedLanguage_data()
+{
+  QTest::addColumn<QString>("message");
+  QTest::addColumn<QString>("translated");
+
+  QTest::newRow("core") << QStringLiteral("Try `synergy-core --help' for more information.")
+                        << QStringLiteral("运行 synergy-core --help 查看用法。");
+  QTest::newRow("windows-core") << QStringLiteral("Try `synergy-core.exe --help' for more information.")
+                                << QStringLiteral("运行 synergy-core.exe --help 查看用法。");
+  QTest::newRow("unrecognized") << QStringLiteral("Try `fixture --help' for more information.")
+                                << QStringLiteral("Try `fixture --help' for more information.");
+}
+
+void NativeDesignTests::coreHelpContinuationUsesSelectedLanguage()
+{
+  QFETCH(QString, message);
+  QFETCH(QString, translated);
+  LogPanel panel;
+  auto *records = panel.findChild<LogWidget *>();
+  auto *table = panel.findChild<QTableWidget *>(QStringLiteral("logRecords"));
+  auto *tail = panel.findChild<QLabel *>(QStringLiteral("logTail"));
+  QVERIFY(records && table && tail);
+
+  const auto prior = QStringLiteral("[2026-01-02T03:04:05.678] FATAL: starting core");
+  panel.appendLine(prior);
+  panel.appendLine(message);
+  QCOMPARE(table->rowCount(), 2);
+  QCOMPARE(table->item(1, 2)->text(), message);
+
+  QTranslator translator;
+  QVERIFY(translator.load(QStringLiteral("synergy_zh_CN.qm"), QStringLiteral(UI_TEST_TRANSLATIONS_DIR)));
+  QVERIFY(QCoreApplication::installTranslator(&translator));
+  // The unknown continuation stays unchanged while the language event is pending.
+  QTRY_COMPARE(table->item(0, 2)->text(), QStringLiteral("正在启动核心进程"));
+  QCOMPARE(table->item(0, 0)->text(), QStringLiteral("2026-01-02 03:04:05"));
+  QCOMPARE(table->item(1, 2)->text(), translated);
+  QVERIFY(table->item(1, 0)->text().isEmpty());
+  QVERIFY(table->item(1, 1)->text().isEmpty());
+  panel.setCollapsed(true);
+  QCOMPARE(tail->text(), translated);
+  QCOMPARE(records->allText(), prior + QLatin1Char('\n') + message);
+
+  QVERIFY(QCoreApplication::removeTranslator(&translator));
+  QTRY_COMPARE(table->item(0, 2)->text(), QStringLiteral("starting core"));
+  QCOMPARE(table->item(1, 2)->text(), message);
+  QCOMPARE(tail->text(), message);
 }
 
 void NativeDesignTests::permissionWarningUsesSelectedLanguage()

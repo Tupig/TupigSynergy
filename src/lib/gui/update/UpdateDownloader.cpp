@@ -126,9 +126,17 @@ void UpdateDownloader::start(const UpdateAsset &asset, const QString &directory)
 
   m_file = std::make_unique<QFile>(m_path);
   if (!m_file->open(QIODevice::ReadWrite | QIODevice::Truncate)) {
-    const auto reason = tr("Could not create the update file: %1").arg(m_file->errorString());
-    cleanup();
-    Q_EMIT failed(reason);
+    QString detail;
+    if (!QDir(directory).exists()) {
+      detail = tr("The download folder does not exist.");
+    } else if (m_file->error() == QFileDevice::PermissionsError) {
+      detail = tr("Check that you have permission to write to the download folder.");
+    } else {
+      detail = tr("A file system error occurred (code %1).").arg(m_file->error());
+    }
+    m_file.reset();
+    m_path.clear();
+    Q_EMIT failed(tr("Could not create the update file: %1").arg(detail));
     return;
   }
 
@@ -364,7 +372,7 @@ void UpdateDownloader::finishDownload()
       restartSingleDownload();
       return;
     }
-    const auto reason = tr("Could not download the update: %1").arg(reply->errorString());
+    const auto reason = tr("Could not download the update: %1").arg(updateNetworkError(*reply));
     cleanup();
     Q_EMIT failed(reason);
     return;

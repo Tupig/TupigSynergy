@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "arch/Arch.h"
 #include "base/Log.h"
 
 #include <QTest>
@@ -20,7 +21,11 @@ private Q_SLOTS:
   void conditionMatchesOnlyItsEventType();
   void activateAndDeactivateActionsRunInOrder();
   void addFilterRuleRegistersRule();
+  void realConditionsMatchOnlyExpectedInputs();
+  void switchAndLockActionsDeliverTheirParameters();
+  void mouseActionsDeliverModifiersBeforeTheButton();
 
 private:
+  Arch m_arch;
   Log m_log;
 };

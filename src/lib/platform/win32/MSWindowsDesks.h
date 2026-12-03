@@ -10,8 +10,8 @@
 
 #include "MouseTypes.h"
 #include "OptionTypes.h"
-#include "mt/CondVar.h"
-#include "mt/Mutex.h"
+#include "base/mt/CondVar.h"
+#include "base/mt/Mutex.h"
 
 #include <map>
 #include <string>

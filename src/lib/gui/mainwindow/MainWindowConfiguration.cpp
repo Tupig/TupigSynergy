@@ -33,7 +33,7 @@
 #include "widgets/StatusBar.h"
 
 #ifdef SYNERGY_EXTRA_HEADER
-#include "synergy/hooks/gui_hook.h"
+#include "app/hooks/gui_hook.h"
 #endif
 
 #include <QApplication>
@@ -131,7 +131,10 @@ void MainWindow::coreModeToggled(bool checked)
   if (ui->rbModeClient->isChecked())
     mode = Settings::CoreMode::Client;
 
-  qDebug() << QStringLiteral("change mode to: %1").arg(QVariant::fromValue(mode).toString());
+  const auto modeLabel = mode == Settings::CoreMode::Server   ? QCoreApplication::translate("ModeCard", "Server")
+                         : mode == Settings::CoreMode::Client ? QCoreApplication::translate("ModeCard", "Client")
+                                                              : QCoreApplication::translate("GuiLogMessages", "None");
+  qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "Switching to mode: %1").arg(modeLabel);
 
   const auto state = m_coreProcess.processState();
   if (m_coreProcess.mode() != mode &&

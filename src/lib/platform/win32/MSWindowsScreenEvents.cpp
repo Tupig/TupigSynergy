@@ -280,7 +280,6 @@ bool MSWindowsScreen::onKey(WPARAM wParam, LPARAM lParam)
   // get event info
   KeyButton button = (KeyButton)((lParam & 0x01ff0000) >> 16);
   bool down = ((lParam & 0x80000000u) == 0x00000000u);
-  bool wasDown = isKeyDown(button);
   KeyModifierMask oldState = pollActiveModifiers();
 
   // check for autorepeat
@@ -297,7 +296,6 @@ bool MSWindowsScreen::onKey(WPARAM wParam, LPARAM lParam)
     if (button == 0) {
       return true;
     }
-    wasDown = isKeyDown(button);
   }
 
   // record keyboard state

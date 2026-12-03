@@ -8,7 +8,7 @@
 set(SYNERGY_VERSION_MAJOR 2)
 set(SYNERGY_VERSION_MINOR 1)
 # The committed constants are authoritative; environment and cache cannot change a release.
-set(SYNERGY_VERSION_PATCH 23)
+set(SYNERGY_VERSION_PATCH 24)
 set(SYNERGY_VERSION_STAGE "")
 
 # Composes the full version string by applying SYNERGY_VERSION_RELEASE /
@@ -21,8 +21,8 @@ set(SYNERGY_VERSION_STAGE "")
 #
 # Outputs (PARENT_SCOPE):
 #   OUT_VERSION  the composed version string
-#   OUT_TWEAK    rev count (used by `windows.rc.in` as the 4th MSI digit so
-#                each snapshot/dev build is a distinguishable Windows installer)
+#   OUT_TWEAK    rev count (used by `windows.rc.in` as the fourth Windows
+#                executable file version component)
 #   OUT_BASE     plain base semver (X.Y.Z) for consumers that reject prerelease
 #                suffixes (Arch makepkg pkgver, anything treating the version as
 #                a strict identifier).

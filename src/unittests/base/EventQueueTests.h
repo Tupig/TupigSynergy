@@ -13,6 +13,8 @@ private Q_SLOTS:
   // Test are run in order top to bottom
   void initTestCase();
   void oneShotTimerFiresOnce();
+  void retriesEmptyRead_data();
+  void retriesEmptyRead();
   void postedEventIsDispatched();
   void removedHandlerStopsDispatch();
   void deletedTimerDoesNotFire();

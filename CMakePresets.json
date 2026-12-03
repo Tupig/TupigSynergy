@@ -13,7 +13,7 @@
       "cacheVariables": {
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/vendor/vcpkg/scripts/buildsystems/vcpkg.cmake",
-        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/triplets/overlay"
+        "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/cmake/triplets/overlay"
       }
     },
     {
@@ -84,7 +84,7 @@
     {
       "name": "windows-msvc-debug",
       "displayName": "Windows MSVC x64 Debug",
-      "description": "Debug build type for MSVC. NOTE: vcpkg dependencies are built Release-only (see triplets/overlay), so a Debug build cannot link them; build the Release configuration instead.",
+      "description": "Debug build type for MSVC. NOTE: vcpkg dependencies are built Release-only (see cmake/triplets/overlay), so a Debug build cannot link them; build the Release configuration instead.",
       "inherits": "windows-msvc",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"

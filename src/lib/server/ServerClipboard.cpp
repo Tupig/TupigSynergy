@@ -16,6 +16,8 @@
 #include "Screen.h"
 #include "StreamChunker.h"
 #include "SynergyException.h"
+#include "app/protocol/FileChunk.h"
+#include "app/protocol/FileTransferOutbound.h"
 #include "base/IEventQueue.h"
 #include "base/Log.h"
 #include "ipc/CoreIpc.h"
@@ -24,8 +26,6 @@
 #include "server/ClientProxy.h"
 #include "server/ClientProxyUnknown.h"
 #include "server/PrimaryClient.h"
-#include "synergy/protocol/FileChunk.h"
-#include "synergy/protocol/FileTransferOutbound.h"
 
 #include <QString>
 #include <QStringList>
@@ -99,9 +99,14 @@ uint64_t Server::sendLocalFiles(const std::vector<std::string> &paths)
   return FileTransferOutbound::sendPaths(paths, options, emitter);
 }
 
+bool Server::clipboardSharingEnabled() const
+{
+  return m_enableClipboard && m_maximumClipboardSize != 0;
+}
+
 void Server::handleClipboardGrabbed(const Event &event, BaseClientProxy *grabber)
 {
-  if (!m_enableClipboard || (m_maximumClipboardSize == 0)) {
+  if (!clipboardSharingEnabled()) {
     return;
   }
 
@@ -165,6 +170,10 @@ void Server::handleClipboardChanged(const Event &event, BaseClientProxy *client)
 
 void Server::onClipboardChanged(const BaseClientProxy *sender, ClipboardID id, uint32_t seqNum)
 {
+  if (!clipboardSharingEnabled()) {
+    return;
+  }
+
   ClipboardInfo &clipboard = m_clipboards[id];
 
   // ignore update if sequence number is old

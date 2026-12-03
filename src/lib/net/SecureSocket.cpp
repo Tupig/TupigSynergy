@@ -12,8 +12,8 @@
 #include "arch/ArchException.h"
 #include "base/IEventQueue.h"
 #include "base/Log.h"
+#include "base/mt/Lock.h"
 #include "ipc/CoreIpc.h"
-#include "mt/Lock.h"
 #include "net/FingerprintDatabase.h"
 #include "net/SocketException.h"
 #include "net/TCPSocket.h"
@@ -147,6 +147,10 @@ void SecureSocket::close()
 
 void SecureSocket::connect(const NetworkAddress &addr)
 {
+  {
+    Lock lock(&getMutex());
+    m_connectFailureReported = false;
+  }
   getEvents()->addHandler(EventTypes::DataSocketConnected, getEventTarget(), [this](const auto &e) {
     handleTCPConnected(e);
   });
@@ -546,10 +550,11 @@ int SecureSocket::secureAccept(int socket)
   return -1; // Fail
 }
 
-int SecureSocket::secureConnect(int socket)
+int SecureSocket::secureConnect(int socket, const char *&failure)
 {
   if (!loadCertificate(QString::fromStdString(m_tlsConfig.certificatePath))) {
-    LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "could not load client certificates"));
+    failure = QT_TRANSLATE_NOOP("EngineLogMessages", "could not load client certificates");
+    LOG_ERR("%s", failure);
     disconnect();
     return -1;
   }
@@ -576,7 +581,8 @@ int SecureSocket::secureConnect(int socket)
   checkResult(r, retry);
 
   if (isFatal()) {
-    LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "failed to connect secure socket"));
+    failure = QT_TRANSLATE_NOOP("EngineLogMessages", "failed to connect secure socket");
+    LOG_ERR("%s", failure);
     retry = 0;
     return -1;
   }
@@ -594,11 +600,13 @@ int SecureSocket::secureConnect(int socket)
   if (verifyCertFingerprint(QString::fromStdString(m_tlsConfig.trustedServersDbPath))) {
     LOG_INFO(QT_TRANSLATE_NOOP("EngineLogMessages", "connected to secure socket"));
     if (!showCertificate()) {
+      failure = QT_TRANSLATE_NOOP("EngineLogMessages", "failed to verify server certificate fingerprint");
       disconnect();
       return -1; // Cert fail, error
     }
   } else {
-    LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "failed to verify server certificate fingerprint"));
+    failure = QT_TRANSLATE_NOOP("EngineLogMessages", "failed to verify server certificate fingerprint");
+    LOG_ERR("%s", failure);
     disconnect();
     return -1; // Fingerprint failed, error
   }
@@ -731,19 +739,27 @@ ISocketMultiplexerJob *SecureSocket::serviceConnect(ISocketMultiplexerJob *const
 {
   Lock lock(&getMutex());
 
+  if (m_connectFailureReported)
+    return nullptr;
+
   // reset flags so checkResult can set them based on what SSL needs
   setReadable(false);
   setWritable(false);
 
   int status = 0;
+  const char *failure = nullptr;
 #if defined(Q_OS_WIN)
-  status = secureConnect(static_cast<int>(getSocket()->m_socket));
+  status = secureConnect(static_cast<int>(getSocket()->m_socket), failure);
 #else
-  status = secureConnect(getSocket()->m_fd);
+  status = secureConnect(getSocket()->m_fd, failure);
 #endif
 
   // If status < 0, error happened
   if (status < 0) {
+    m_connectFailureReported = true;
+    // Keep the legacy disconnect notifications ahead of the terminal event
+    // so Client can retire the stream through its existing failure handler.
+    sendConnectionFailedEvent(failure);
     return nullptr;
   }
 

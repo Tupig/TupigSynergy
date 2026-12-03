@@ -52,7 +52,7 @@ target_link_libraries(
   Qt6::Network)
 
 # synergy::hooks::* callsites in the app entry point (synergy-gui.cpp), guarded
-# by SYNERGY_EXTRA_HEADER. Mirrors the wiring in src/lib/synergy/CMakeLists.txt;
+# by SYNERGY_EXTRA_HEADER. Mirrors the wiring in src/lib/app/CMakeLists.txt;
 # the synergy-gui sublib arrives transitively via the gui target.
 target_compile_definitions(${target} PRIVATE SYNERGY_EXTRA_HEADER)
 target_include_directories(${target} PRIVATE ${CMAKE_SOURCE_DIR}/src/lib)

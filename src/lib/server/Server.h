@@ -12,11 +12,11 @@
 #include "ClipboardTypes.h"
 #include "KeyTypes.h"
 #include "MouseTypes.h"
+#include "app/protocol/FileTransferSettings.h"
 #include "base/Event.h"
 #include "base/Stopwatch.h"
 #include "common/NetworkProtocol.h"
 #include "server/Config.h"
-#include "synergy/protocol/FileTransferSettings.h"
 
 #include <climits>
 #include <map>
@@ -250,6 +250,7 @@ private:
   // returns true iff mouse should be locked to the current screen
   // according to this object or the primary client.
   bool isLockedToScreen() const;
+  bool hasRequiredSwitchModifiers() const;
 
   // returns the jump zone of the client
   int32_t getJumpZoneSize(const BaseClientProxy *) const;
@@ -336,6 +337,8 @@ private:
   // process options from configuration
   void processOptions();
 
+  bool clipboardSharingEnabled() const;
+
   // event handlers
   void handleShapeChanged(BaseClientProxy *client);
   void handleClipboardGrabbed(const Event &event, BaseClientProxy *client);
@@ -348,7 +351,7 @@ private:
   void handleMotionPrimaryEvent(const Event &event);
   void handleMotionSecondaryEvent(const Event &event);
   void handleWheelEvent(const Event &event);
-  void handleSwitchWaitTimeout();
+  void handleSwitchWaitTimeout(const Event &event);
   void handleClientDisconnected(BaseClientProxy *client);
   void handleClientCloseTimeout(BaseClientProxy *client);
   void handleSwitchToScreenEvent(const Event &event);
@@ -374,6 +377,7 @@ private:
   void onMouseUp(ButtonID);
   bool onMouseMovePrimary(int32_t x, int32_t y);
   void onMouseMoveSecondary(int32_t dx, int32_t dy);
+  static double readMouseMotionScale();
   void onMouseWheel(int32_t xDelta, int32_t yDelta);
 
   // add client to list and attach event handlers for client
@@ -482,6 +486,7 @@ private:
   int32_t m_yDelta = 0;
   int32_t m_xDelta2 = 0;
   int32_t m_yDelta2 = 0;
+  const double m_mouseMotionScale = readMouseMotionScale();
 
   int32_t m_xSaver;
   int32_t m_ySaver;

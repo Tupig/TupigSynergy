@@ -11,10 +11,10 @@
 #include "arch/ArchException.h"
 #include "base/Log.h"
 #include "base/TMethodJob.h"
-#include "mt/CondVar.h"
-#include "mt/Lock.h"
-#include "mt/Mutex.h"
-#include "mt/Thread.h"
+#include "base/mt/CondVar.h"
+#include "base/mt/Lock.h"
+#include "base/mt/Mutex.h"
+#include "base/mt/Thread.h"
 #include "net/ISocketMultiplexerJob.h"
 
 #include <exception>

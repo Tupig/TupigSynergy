@@ -35,7 +35,7 @@ The TuPig Synergy protocol enables keyboard and mouse sharing between multiple c
 | 1.7 | 2021 | Secure input notifications |
 | 1.8 | 2025 | Language synchronization |
 
-**Current protocol**: v1.8 (`kProtocolMajorVersion` / `kProtocolMinorVersion` in `src/lib/synergy/protocol/ProtocolTypes.h`). The product version is separate and comes from `cmake/Version.cmake` (currently 1.21.2). `synergy-core --version` prints both.
+**Current protocol**: v1.8 (`kProtocolMajorVersion` / `kProtocolMinorVersion` in `src/lib/app/protocol/ProtocolTypes.h`). The product version is separate and comes from `cmake/Version.cmake` (currently 1.21.2). `synergy-core --version` prints both.
 
 ---
 
@@ -197,8 +197,8 @@ TLS is on by default (`security/tlsEnabled`). TLS requires both peers to present
 
 | File | Purpose |
 |------|---------|
-| `src/lib/synergy/protocol/ProtocolTypes.h` | Message definitions, including `ClientInfo` |
-| `src/lib/synergy/protocol/ProtocolUtil.h` | Serialization and parsing |
+| `src/lib/app/protocol/ProtocolTypes.h` | Message definitions, including `ClientInfo` |
+| `src/lib/app/protocol/ProtocolUtil.h` | Serialization and parsing |
 | `src/lib/net/QtSocketFactory.cpp` | Default TLS stack |
 | `src/lib/net/SecureSocket.h` | Legacy TLS stack (`USE_LEGACY_NETWORK=1`) |
 
@@ -257,7 +257,7 @@ TuPig Synergy 协议实现多台计算机间通过 TCP/IP 共享键盘和鼠标�
 | 1.7 | 2021 | 安全输入通知 |
 | 1.8 | 2025 | 语言同步 |
 
-**当前协议**：v1.8（`src/lib/synergy/protocol/ProtocolTypes.h` 的 `kProtocolMajorVersion` / `kProtocolMinorVersion`）。产品版本是另一件事，来自 `cmake/Version.cmake`（当前 1.21.2）。`synergy-core --version` 会同时打印两者。
+**当前协议**：v1.8（`src/lib/app/protocol/ProtocolTypes.h` 的 `kProtocolMajorVersion` / `kProtocolMinorVersion`）。产品版本是另一件事，来自 `cmake/Version.cmake`（当前 1.21.2）。`synergy-core --version` 会同时打印两者。
 
 ---
 
@@ -419,8 +419,8 @@ TLS 默认开启（`security/tlsEnabled`）。TLS 要求双方都提供证书，
 
 | 文件 | 用途 |
 |------|------|
-| `src/lib/synergy/protocol/ProtocolTypes.h` | 消息定义，含 `ClientInfo` |
-| `src/lib/synergy/protocol/ProtocolUtil.h` | 序列化与解析 |
+| `src/lib/app/protocol/ProtocolTypes.h` | 消息定义，含 `ClientInfo` |
+| `src/lib/app/protocol/ProtocolUtil.h` | 序列化与解析 |
 | `src/lib/net/QtSocketFactory.cpp` | 默认 TLS 栈 |
 | `src/lib/net/SecureSocket.h` | 旧 TLS 栈（`USE_LEGACY_NETWORK=1`） |
 

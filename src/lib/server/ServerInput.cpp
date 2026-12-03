@@ -16,6 +16,8 @@
 #include "Screen.h"
 #include "StreamChunker.h"
 #include "SynergyException.h"
+#include "app/protocol/FileChunk.h"
+#include "app/protocol/FileTransferOutbound.h"
 #include "base/IEventQueue.h"
 #include "base/Log.h"
 #include "ipc/CoreIpc.h"
@@ -24,26 +26,39 @@
 #include "server/ClientProxy.h"
 #include "server/ClientProxyUnknown.h"
 #include "server/PrimaryClient.h"
-#include "synergy/protocol/FileChunk.h"
-#include "synergy/protocol/FileTransferOutbound.h"
 
 #include <QString>
 #include <QStringList>
 
-#ifdef _WIN32
 #include <algorithm>
 #include <array>
-#endif
-#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
-#include <optional>
+#include <exception>
+#include <limits>
 #include <utility>
 
 using namespace synergy::server;
+
+namespace {
+
+int32_t scaleMouseDelta(int32_t delta, double scale)
+{
+  // DMRM carries each axis in a signed 16-bit field.
+  constexpr int32_t minimum = std::numeric_limits<int16_t>::min();
+  constexpr int32_t maximum = std::numeric_limits<int16_t>::max();
+  if (scale == 1.0)
+    return std::clamp(delta, minimum, maximum);
+  return static_cast<int32_t>(
+      std::clamp(std::round(delta * scale), static_cast<double>(minimum), static_cast<double>(maximum))
+  );
+}
+
+} // namespace
 
 //
 // Server
@@ -245,10 +260,11 @@ void Server::onKeyDown(KeyID id, KeyModifierMask mask, KeyButton button, const s
   assert(m_active != nullptr);
 
   // relay
-  if (!m_keyboardBroadcasting && IKeyState::KeyInfo::isDefault(screens)) {
+  const bool defaultTargets = IKeyState::KeyInfo::isDefault(screens);
+  if (!m_keyboardBroadcasting && defaultTargets) {
     m_active->keyDown(id, mask, button, lang);
   } else {
-    if (!screens && m_keyboardBroadcasting) {
+    if (defaultTargets) {
       screens = m_keyboardBroadcastingScreens.c_str();
       if (IKeyState::KeyInfo::isDefault(screens)) {
         screens = "*";
@@ -268,10 +284,11 @@ void Server::onKeyUp(KeyID id, KeyModifierMask mask, KeyButton button, const cha
   assert(m_active != nullptr);
 
   // relay
-  if (!m_keyboardBroadcasting && IKeyState::KeyInfo::isDefault(screens)) {
+  const bool defaultTargets = IKeyState::KeyInfo::isDefault(screens);
+  if (!m_keyboardBroadcasting && defaultTargets) {
     m_active->keyUp(id, mask, button);
   } else {
-    if (!screens && m_keyboardBroadcasting) {
+    if (defaultTargets) {
       screens = m_keyboardBroadcastingScreens.c_str();
       if (IKeyState::KeyInfo::isDefault(screens)) {
         screens = "*";
@@ -412,38 +429,38 @@ bool Server::onMouseMovePrimary(int32_t x, int32_t y)
   return false;
 }
 
+double Server::readMouseMotionScale()
+{
+  const char *setting = std::getenv("SYNERGY_MOUSE_ADJUSTMENT");
+  if (!setting)
+    return 1.0;
+  try {
+    size_t end = 0;
+    const double scale = std::stod(setting, &end);
+    while (std::isspace(static_cast<unsigned char>(setting[end])))
+      ++end;
+    if (setting[end] == '\0' && std::isfinite(scale))
+      return scale;
+  } catch (const std::exception &) {
+    // Invalid text and numbers that do not fit a double use the default.
+  }
+  LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "Invalid mouse movement multiplier. Using the original speed."));
+  return 1.0;
+}
+
 void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
 {
   LOG_VERBOSE("mouse move on secondary: %+d,%+d", dx, dy);
-
-  // TODO: move this to client side and use a qt setting or cli arg instead of env var.
-  // parse once and cache: getenv + stod on every mouse event is wasteful
-  const static auto adjustMultiplier = []() -> std::optional<double> {
-    constexpr auto kAdjustEnv = "SYNERGY_MOUSE_ADJUSTMENT";
-    const char *envVal = std::getenv(kAdjustEnv);
-    if (envVal == nullptr) {
-      return std::nullopt;
-    }
-    try {
-      return std::stod(envVal);
-    } catch (const std::exception &e) {
-      LOG_ERR("invalid %s value: %s", kAdjustEnv, e.what());
-      return std::nullopt;
-    }
-  }();
-  if (adjustMultiplier.has_value()) {
-    const double multiplier = adjustMultiplier.value();
-    dx = static_cast<int32_t>(std::round(dx * multiplier));
-    dy = static_cast<int32_t>(std::round(dy * multiplier));
-    LOG_VERBOSE("adjusted mouse x %.2f: %+d,%+d", multiplier, dx, dy);
-  }
-
   // mouse move on secondary (client's) screen
   assert(m_active != nullptr);
   if (m_active == m_primaryClient) {
     // stale event -- we're actually on the primary screen
     return;
   }
+  dx = scaleMouseDelta(dx, m_mouseMotionScale);
+  dy = scaleMouseDelta(dy, m_mouseMotionScale);
+  if (m_mouseMotionScale != 1.0)
+    LOG_VERBOSE("adjusted mouse x %.2f: %+d,%+d", m_mouseMotionScale, dx, dy);
 
   // if doing relative motion on secondary screens and we're locked
   // to the screen (which activates relative moves) then send a

@@ -17,6 +17,16 @@ private Q_SLOTS:
   void missingDigestFails();
   void nonGithubAssetFails();
   void malformedJsonFails();
+  void refusalsOfferOfficialReleases_data();
+  void refusalsOfferOfficialReleases();
+  void reportsServiceUnavailableInChinese();
+  void invalidReleaseMetadata_data();
+  void invalidReleaseMetadata();
+  void truncatesLongReleaseNotes();
+  void supersedingCheckIgnoresCanceledReply();
+  void destroyingCheckerDoesNotReportFailure();
+  void refusesOversizedResponseBeforeReadingBody_data();
+  void refusesOversizedResponseBeforeReadingBody();
   void selectsPlatformAsset();
   void rejectsMetadataRedirectOutsideApiOrigin();
   void prereleaseIsIgnored();

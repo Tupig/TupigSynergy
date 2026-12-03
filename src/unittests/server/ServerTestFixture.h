@@ -7,6 +7,7 @@
 #include "ProtocolTestSupport.h"
 #include "Screen.h"
 #include "server/ClientProxy1_0.h"
+#include "server/ClientProxy1_6.h"
 #include "server/Config.h"
 #include "server/PrimaryClient.h"
 #include "server/Server.h"
@@ -24,7 +25,9 @@ public:
   synergy::server::Config config{&events};
   std::unique_ptr<Server> server;
 
-  explicit ServerFixture(bool connectSecondary = true, Direction direction = Direction::Right)
+  explicit ServerFixture(
+      bool connectSecondary = true, Direction direction = Direction::Right, bool withClipboard = false
+  )
   {
     config.addScreen("primary");
     config.addScreen("secondary");
@@ -38,7 +41,8 @@ public:
         std::make_unique<Server>(config, &primary, &screen, &events, NetworkProtocol::Synergy, FileTransferSettings{});
     if (connectSecondary) {
       secondaryStream = new Stream;
-      auto *proxy = new ClientProxy1_0("secondary", secondaryStream, &events);
+      ClientProxy1_0 *proxy = withClipboard ? new ClientProxy1_6("secondary", secondaryStream, server.get(), &events)
+                                            : new ClientProxy1_0("secondary", secondaryStream, &events);
       secondaryStream->push("DINF" + integers16({0, 0, 800, 600, 0, 400, 300}));
       events.dispatchEvent(Event(EventTypes::StreamInputReady, secondaryStream));
       events.drain();
@@ -53,6 +57,13 @@ public:
     IPrimaryScreen::MotionInfo info{x, y};
     events.dispatchEvent(Event(
         EventTypes::PrimaryScreenMotionOnPrimary, primary.getEventTarget(), &info, Event::EventFlags::DontFreeData
+    ));
+  }
+  bool moveSecondary(int32_t dx, int32_t dy)
+  {
+    IPrimaryScreen::MotionInfo info{dx, dy};
+    return events.dispatchEvent(Event(
+        EventTypes::PrimaryScreenMotionOnSecondary, primary.getEventTarget(), &info, Event::EventFlags::DontFreeData
     ));
   }
   void switchTo(const std::string &name)

@@ -32,7 +32,6 @@ target_link_libraries(
   base
   client
   io
-  mt
   net
   platform
   server

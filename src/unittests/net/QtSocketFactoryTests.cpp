@@ -6,6 +6,7 @@
 
 #include "QtSocketFactoryTests.h"
 
+#include "app/ipc/CoreIpcServer.h"
 #include "arch/Arch.h"
 #include "base/Event.h"
 #include "base/EventQueue.h"
@@ -66,6 +67,7 @@ void QtSocketFactoryTests::initTestCase()
 #if defined(Q_OS_WIN)
   arch.init();
 #endif
+  static synergy::core::ipc::CoreIpcServer ipc(nullptr);
 
   QVERIFY(m_directory.isValid());
   m_testDir = m_directory.path();

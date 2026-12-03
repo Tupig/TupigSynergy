@@ -17,12 +17,17 @@ private Q_SLOTS:
   void printWithErrorValidOutput();
   void printTestPrintLevel();
   void printTestWithArgs();
+  void printPreservesBoundaryAndBoundsLongRecords();
   void printTestLogString();
   void printLevelToHigh();
   void printInfoWithFileAndLine();
   void printErrWithFileAndLine();
   void fileLogAppendsAndChangesDestination();
   void fileLogRotatesAndReopens();
+  void segmentedLogRotatesAtSizeAndMidnight();
+  void segmentedLogPrunesOnlyManagedHistory();
+  void segmentedLogFlushesIdleDebug_data();
+  void segmentedLogFlushesIdleDebug();
 
 private:
   Log m_log;

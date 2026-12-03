@@ -45,7 +45,6 @@ public:
   int m_len;
   struct sockaddr_storage m_addr;
 };
-#define ADDR_HDR_SIZE offsetof(ArchNetAddressImpl, m_addr)
 #define TYPED_ADDR(type_, addr_) (reinterpret_cast<type_ *>(&addr_->m_addr))
 
 //! Win32 implementation of IArchNetwork
@@ -95,7 +94,7 @@ private:
   [[noreturn]] void throwError(int) const override;
   [[noreturn]] void throwNameError(int) const override;
 
-  using EventList = std::list<WSAEVENT>;
+  using EventList = std::list<WSAEVENT *>;
 
   std::mutex m_mutex;
   EventList m_unblockEvents;

@@ -9,9 +9,9 @@
 
 #include "arch/IArchNetwork.h"
 #include "base/Event.h"
+#include "base/mt/CondVar.h"
+#include "base/mt/Mutex.h"
 #include "io/StreamBuffer.h"
-#include "mt/CondVar.h"
-#include "mt/Mutex.h"
 #include "net/IDataSocket.h"
 
 class Mutex;
@@ -128,6 +128,7 @@ protected:
   }
 
   void sendEvent(EventTypes);
+  void sendConnectionFailedEvent(const char *);
   void discardWrittenData(int bytesWrote);
 
   //! Input buffer high-water mark.  While the buffer is at or above this the
@@ -146,7 +147,6 @@ protected:
 private:
   void init();
 
-  void sendConnectionFailedEvent(const char *);
   void onConnected();
   void onInputShutdown();
   void onOutputShutdown();

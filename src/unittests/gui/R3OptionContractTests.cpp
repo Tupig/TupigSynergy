@@ -2,6 +2,7 @@
  * SPDX-FileCopyrightText: (C) 2026 TuPig Synergy Contributors
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
+#include "app/gui/SettingsScope.h"
 #include "common/Constants.h"
 #include "common/I18N.h"
 #include "common/RuntimeContext.h"
@@ -16,7 +17,6 @@
 #include "gui/dialogs/ScreenSettingsDialog.h"
 #include "gui/dialogs/SettingsDialog.h"
 #include "gui/widgets/KeySequenceWidget.h"
-#include "synergy/gui/SettingsScope.h"
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QComboBox>

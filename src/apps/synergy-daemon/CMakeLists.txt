@@ -25,7 +25,6 @@ if(WIN32)
     arch
     base
     io
-    mt
     net
     platform
     app

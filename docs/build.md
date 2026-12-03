@@ -6,6 +6,9 @@
 
 ## English
 
+On macOS, the manifest baseline and the native CI package use Qt 6.11.3. It checks the Cocoa event type before reading mouse-click properties, preventing the macOS 27 status-menu exception. The Windows CI Qt version is independent.
+
+
 ### Fixed-version GitHub delivery and translation maintenance
 
 `cmake/Version.cmake` is the committed version authority, matching
@@ -145,9 +148,12 @@ the owning library under `src/unittests`.
 - `ServerInput.cpp`, `ServerSwitching.cpp` and `ServerClipboard.cpp` separate server input dispatch,
   screen transitions and clipboard/file transfer from client lifecycle management.
 - `gui/mainwindow/` owns connection and configuration actions; `gui/config/` types use `synergy::gui`.
+- `src/lib/app/` is the application library (CMake target `app`); its `gui/` sub-directory is the
+  TuPig overlay (settings hooks, branded widgets) built as `synergy-gui` and linked into the upstream
+  `gui` target. See `src/lib/app/README.md` for the split rationale.
 - Platform screen implementations are split into event, input and display/session responsibilities
   within their existing `platform/<os>/` directory. Key lookup tables remain separate from dispatch code.
-- `synergy/protocol/ProtocolTypes.h` remains the include entry point; control, input and data message
+- `app/protocol/ProtocolTypes.h` remains the include entry point; control, input and data message
   declarations live in domain headers. Their wire names, versions and serialized field order are unchanged.
 
 CMake lists every translation unit explicitly. A source split must preserve platform guards and compile
@@ -266,8 +272,8 @@ Apply at <https://signpath.org/> for the public repository
    Trusted Build System GitHub.com to the project.
 2. Create signing policy `release-signing` for the `main` branch and release tags.
 3. Add two artifact configurations, using these slugs and the XML in this repository:
-   `windows-executables` from `.signpath/windows-executables.xml`, and `windows-msi`
-   from `.signpath/windows-msi.xml`.
+   `windows-executables` from `deploy/windows/signpath/windows-executables.xml`, and `windows-msi`
+   from `deploy/windows/signpath/windows-msi.xml`.
 4. Store the API token as the secret above, and store the organization id and project
    slug as the two variables. Do not commit any of those values.
 
@@ -457,11 +463,11 @@ The default whitelist is `utf-8`, which means UTF-8 without a BOM. An ASCII file
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `roots` | `src`, `cmake`, `scripts`, `deploy`, `.github`, `translations` | Directories scanned from the repository root |
+| `roots` | `.` | Start scanning at the repository root |
 | `extensions` | C/C++, Qt, CMake, scripts, YAML, JSON, XML | Suffixes that count as source |
 | `names` | `CMakeLists.txt` | Extra file names, regardless of suffix |
 | `allowed` | `utf-8` | Whitelist. Also accepts `ascii` and `utf-8-bom` |
-| `exclude_dirs` | `vendor`, `build`, `.git`, `dist`, `node_modules`, `downloads`, `vcpkg_installed`, `generated`, `autogen`, `CMakeFiles` | Directory names skipped at any depth |
+| `exclude_dirs` | `vendor`, `build`, `.git`, `dist`, `node_modules`, `downloads`, `logs`, `vcpkg_installed`, `generated`, `autogen`, `CMakeFiles` | Directory names skipped at any depth |
 | `on_violation` | `fail` | `fail` exits 1. `warn` prints and exits 0 |
 
 A failing line looks like this. The path and the detected encoding are on the same line:
@@ -498,6 +504,8 @@ The prebuilt Windows/macOS CI Qt provider carries an exact-version source-notice
 
 Windows packages keep application DLLs and required VC redistributables beside the executables, with Qt plugins selected through package-local `qt.conf`. The portable archive omits the service daemon; the MSI keeps it. Distribute complete packages rather than a GUI executable detached from its runtime files. The current Windows CI Qt deployment selects its Schannel TLS plugin, whose TLS provider is the Windows OS; the application's directly linked OpenSSL runtime is still included. The optional Qt OpenSSL plugin is not forced into the package. PE dependency checks and startup on current CI runners do not establish minimum-Windows-version compatibility.
 
+The MSI places executables and their DLLs under `bin/` and keeps `plugins/`, `translations/`, and `licenses/` alongside it. Run `bin/uninstall.exe` to open Windows Installer removal for that installation. User settings and logs are retained. The portable archive keeps its existing layout with `settings/` beside the executable.
+
 macOS deploys the GUI and `synergy-core`, fixes third-party load commands inside the app, removes build-machine RPATHs, and signs after dependency fixups and resource installation. The verifier copies the DMG's app into a temporary directory, audits all Mach-O files and plugins, starts GUI `QApplication`/Cocoa through `--help`, and connects a real core client to a private TLS loopback server with a disposable identity and trust store. It requires a TLS handshake, client certificate and the core's peer-fingerprint acceptance before stopping without a Synergy greeting. Actual loaded images must remain inside the package or system directories. This is package TLS/startup evidence, not main-window, TCC permission or input-sharing acceptance. Translation catalogues live only in `Contents/Resources/translations`.
 
 The prebuilt Qt 6 OpenSSL plugin resolves OpenSSL ABI 3 dynamically, so import-table scans alone cannot close its dependencies. macOS packaging explicitly copies that runtime and its provider notices into the app when needed; CI installs `openssl@3` for this purpose as part of its prebuilt-Qt dependency exception. Homebrew discovery is restricted to GitHub Actions; local manifest builds use their selected SDK and fail if it lacks a required runtime. The installed app does not depend on Homebrew. A separately statically linked core OpenSSL does not satisfy this plugin runtime. CI runner success also does not establish compatibility with the minimum macOS deployment target; current provider objects may require a newer OS.
@@ -513,6 +521,9 @@ Run package checks with `scripts\ci\verify-package-windows.bat build <x64-or-arm
 ---
 
 ## 中文
+
+macOS 的清单基线和原生 CI 安装包使用 Qt 6.11.3。这个版本会先核对 Cocoa 事件类型再读取鼠标点击属性，修正 macOS 27 状态栏菜单异常。Windows CI 的 Qt 版本独立固定。
+
 
 Windows 最高压缩打包要求 CPack 4.3 或更高版本；现有配置与构建要求保持不变。
 打包前记录 `cmake --version` 与 `cpack --version`，旧 CPack 明确失败关闭，7Z 请求 level 9，
@@ -635,7 +646,7 @@ macOS 与 Linux 的 vcpkg overlay 使用平台系统运行库（`VCPKG_CRT_LINKA
   从客户端生命周期管理中分离。
 - `gui/mainwindow/` 负责连接与配置操作；`gui/config/` 的类型统一放在 `synergy::gui` 命名空间。
 - 平台屏幕实现仍位于 `platform/<os>/`，按事件、输入、显示或会话职责拆分；按键查找表与事件派发代码分离。
-- `synergy/protocol/ProtocolTypes.h` 保持为包含入口，控制、输入与数据消息的声明按领域拆分。
+- `app/protocol/ProtocolTypes.h` 保持为包含入口，控制、输入与数据消息的声明按领域拆分。
   协议名称、版本和序列化字段顺序保持不变。
 
 CMake 显式列出每个编译单元。拆分源码时必须保留平台条件并验证 Windows、macOS 与 Linux 构建；
@@ -733,7 +744,7 @@ Release CI 通过 [SignPath Foundation](https://signpath.org/) 签名 `synergy_<
 
 1. 在本仓库安装 SignPath GitHub App，并把预置的 Trusted Build System GitHub.com 关联到该项目。
 2. 创建签名策略 `release-signing`，范围是 `main` 分支和 Release 标签。
-3. 按仓库里的 XML 添加两份构件配置，slug 必须一致：`windows-executables` 对应 `.signpath/windows-executables.xml`，`windows-msi` 对应 `.signpath/windows-msi.xml`。
+3. 按仓库里的 XML 添加两份构件配置，slug 必须一致：`windows-executables` 对应 `deploy/windows/signpath/windows-executables.xml`，`windows-msi` 对应 `deploy/windows/signpath/windows-msi.xml`。
 4. 把 API 令牌存成上面的 secret，把组织 id 和项目 slug 存成那两个变量。这三项都不要提交进仓库。
 
 缺任何一项必填值时，作业记下签名已跳过，并上传未签名包。三项都在、SignPath 返回文件之后 `signtool verify` 失败，则作业失败。
@@ -889,11 +900,11 @@ CI 作业 `lint-encoding` 在版本计划之后、编译和打包之前运行 `p
 
 | 键 | 默认 | 含义 |
 |----|------|------|
-| `roots` | `src`、`cmake`、`scripts`、`deploy`、`.github`、`translations` | 从仓库根开始扫描的目录 |
+| `roots` | `.` | 从仓库根目录开始扫描 |
 | `extensions` | C/C++、Qt、CMake、脚本、YAML、JSON、XML | 算作源码的后缀 |
 | `names` | `CMakeLists.txt` | 不论后缀都纳入的文件名 |
 | `allowed` | `utf-8` | 白名单。也可写 `ascii` 和 `utf-8-bom` |
-| `exclude_dirs` | `vendor`、`build`、`.git`、`dist`、`node_modules`、`downloads`、`vcpkg_installed`、`generated`、`autogen`、`CMakeFiles` | 任意层级都跳过的目录名 |
+| `exclude_dirs` | `vendor`、`build`、`.git`、`dist`、`node_modules`、`downloads`、`logs`、`vcpkg_installed`、`generated`、`autogen`、`CMakeFiles` | 任意层级都跳过的目录名 |
 | `on_violation` | `fail` | `fail` 以 1 退出。`warn` 只打印并以 0 退出 |
 
 失败时路径和检测到的编码在同一行：
@@ -929,6 +940,8 @@ encoding FAIL count=1 checked=669 allowed=utf-8 mode=fail
 Windows/macOS CI 的预编译 Qt 提供方另附 `qtbase`、`qtsvg` 对应精确版本的源码许可材料。收集器核对 Qt 官方源码归档 SHA256，并记录选定 SDK 提供方哈希、完整许可文本、归属声明及来源记录。CI 在配置前记录原始清单摘要；配置和打包阶段都拒绝之后的清单或许可内容改动。源码归档留在 CI 缓存，本地 manifest 构建继续使用 vcpkg 的许可材料。
 
 Windows 包把应用 DLL 和必需的 VC 可再分发运行库放在可执行文件旁，通过包内 `qt.conf` 定位 Qt 插件。便携包省略服务 daemon，MSI 保留。交付完整软件包，不把 GUI 可执行文件与运行依赖拆开分发。 当前 Windows CI 的 Qt 部署选择 Schannel TLS 插件，其 TLS 提供方属于 Windows 系统；应用直接链接的 OpenSSL 运行库仍随包携带。不强行加入可选的 Qt OpenSSL 插件。PE 依赖检查及当前 CI 系统启动通过，不能证明最低 Windows 版本兼容性。
+
+MSI 把程序和随程序加载的 DLL 放在 `bin/`，其旁分别放置 `plugins/`、`translations/` 和 `licenses/`。运行 `bin/uninstall.exe` 可打开这份安装的 Windows Installer 卸载界面，用户配置和日志会保留。便携包沿用原有布局，`settings/` 与程序仍在同一级。
 
 macOS 同时部署 GUI 与 `synergy-core`，将第三方加载路径改为 app 内部位置，去除构建机 RPATH，并在依赖修复及资源安装后签名。验证器把 DMG 中的 app 复制到临时目录，检查所有 Mach-O 文件和插件，通过 `--help` 启动 GUI 的 `QApplication`/Cocoa，并让真实 core 客户端使用一次性身份和信任库连接私有 TLS 回环服务。必须完成 TLS 握手、客户端证书检查以及 core 对服务端指纹的接受，随后停止且不发送 Synergy 问候消息。实际加载的库必须位于包内或系统目录。这是包 TLS/启动证据，不是主窗口、TCC 权限或输入共享功能验收。翻译文件只放在 `Contents/Resources/translations`。
 

@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+cmake_minimum_required(VERSION 3.21)
+
+if(NOT DEFINED ROOT OR NOT IS_DIRECTORY "${ROOT}" OR NOT DEFINED OUTPUT OR NOT IS_ABSOLUTE "${OUTPUT}")
+  message(FATAL_ERROR "ROOT directory and absolute OUTPUT are required")
+endif()
+
+file(GLOB_RECURSE _entries LIST_DIRECTORIES true RELATIVE "${ROOT}" "${ROOT}/*")
+list(SORT _entries COMPARE NATURAL)
+set(_manifest "")
+foreach(_relative IN LISTS _entries)
+  set(_path "${ROOT}/${_relative}")
+  if(IS_SYMLINK "${_path}")
+    message(FATAL_ERROR "unexpected symlink in payload: ${_relative}")
+  endif()
+  if(NOT IS_DIRECTORY "${_path}")
+    file(SHA256 "${_path}" _hash)
+    string(APPEND _manifest "${_relative}|${_hash}\n")
+  endif()
+endforeach()
+file(WRITE "${OUTPUT}" "${_manifest}")

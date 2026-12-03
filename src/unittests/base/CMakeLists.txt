@@ -48,8 +48,25 @@ create_test(
 create_test(
   NAME EventQueueTests
   DEPENDS base
-  LIBS arch mt ${extra_libs}
+  LIBS arch ${extra_libs}
   SOURCE EventQueueTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/base"
 )
+
+# mt 测试随 mt 库并入 base（lib 在 base/mt/），测试目录也跟过去。
+if(WIN32)
+  set(mt_extra_libs version)
+else()
+  set(mt_extra_libs)
+endif()
+
+foreach(mt_test MutexTests CondVarTests ThreadTests)
+  create_test(
+    NAME ${mt_test}
+    DEPENDS base
+    LIBS arch base ${mt_extra_libs}
+    SOURCE mt/${mt_test}.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/base"
+  )
+endforeach()
 

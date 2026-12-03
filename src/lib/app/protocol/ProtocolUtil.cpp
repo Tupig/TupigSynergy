@@ -1,0 +1,606 @@
+/*
+ * Synergy -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+ * SPDX-FileCopyrightText: (C) 2012 - 2016 Symless Ltd.
+ * SPDX-FileCopyrightText: (C) 2002 Chris Schoeneman
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
+ */
+
+#include "ProtocolUtil.h"
+#include "ProtocolTypes.h"
+#include "SynergyException.h"
+#include "base/Log.h"
+#include "io/IStream.h"
+#include <array>
+#include <memory>
+
+#include <cstring>
+#include <vector>
+
+//
+// ProtocolUtil
+//
+
+namespace {
+
+void writeInt(uint32_t Value, uint32_t Length, std::vector<uint8_t> &Buffer)
+{
+  switch (Length) {
+  case 1:
+    Buffer.push_back(static_cast<uint8_t>(Value & 0xffU));
+    break;
+  case 4:
+    Buffer.push_back(static_cast<uint8_t>((Value >> 24U) & 0xffU));
+    Buffer.push_back(static_cast<uint8_t>((Value >> 16U) & 0xffU));
+    Buffer.push_back(static_cast<uint8_t>((Value >> 8U) & 0xffU));
+    Buffer.push_back(static_cast<uint8_t>(Value & 0xffU));
+    break;
+  case 2:
+    Buffer.push_back(static_cast<uint8_t>((Value >> 8U) & 0xffU));
+    Buffer.push_back(static_cast<uint8_t>(Value & 0xffU));
+    break;
+  default:
+    throw SynergyException("Invalid integer format length");
+    return;
+  }
+}
+
+template <typename T> void writeVectorInt(const std::vector<T> *VectorData, std::vector<uint8_t> &Buffer)
+{
+  if (VectorData) {
+    const std::vector<T> &Vector = *VectorData;
+    writeInt((uint32_t)Vector.size(), sizeof(uint32_t), Buffer);
+    for (size_t i = 0; i < Vector.size(); ++i) {
+      writeInt(Vector[i], sizeof(T), Buffer);
+    }
+  }
+}
+
+void writeString(const std::string *StringData, std::vector<uint8_t> &Buffer)
+{
+  const uint32_t len = (StringData != nullptr) ? (uint32_t)StringData->size() : 0;
+  writeInt(len, sizeof(len), Buffer);
+  if (len != 0) {
+    Buffer.insert(Buffer.end(), StringData->begin(), StringData->end());
+  }
+}
+
+} // namespace
+
+void ProtocolUtil::writef(synergy::IStream *stream, const char *fmt, ...)
+{
+  assert(stream != nullptr);
+  assert(fmt != nullptr);
+  LOG_VERBOSE("writef(%s)", fmt);
+
+  va_list args;
+  va_start(args, fmt);
+  auto size = getLength(fmt, args);
+  va_end(args);
+  va_start(args, fmt);
+  vwritef(stream, fmt, size, args);
+  va_end(args);
+}
+
+bool ProtocolUtil::readf(synergy::IStream *stream, const char *fmt, ...)
+{
+  bool result = false;
+
+  if (stream && fmt) {
+    LOG_VERBOSE("readf(%s)", fmt);
+    va_list args;
+    va_start(args, fmt);
+    try {
+      vreadf(stream, fmt, args);
+      result = true;
+    } catch (IOException &) {
+      result = false;
+    } catch (const std::bad_alloc &) {
+      result = false;
+    }
+    va_end(args);
+  }
+
+  return result;
+}
+
+void ProtocolUtil::vwritef(synergy::IStream *stream, const char *fmt, uint32_t size, va_list args)
+{
+  assert(stream != nullptr);
+  assert(fmt != nullptr);
+
+  // done if nothing to write
+  if (size == 0) {
+    return;
+  }
+
+  // fill buffer; reuse a thread-local buffer because protocol writes are on
+  // the input hot path and a fresh vector costs a heap allocation per message
+  static thread_local std::vector<uint8_t> Buffer;
+  Buffer.clear();
+  writef(Buffer, fmt, args);
+
+  try {
+    // write buffer
+    stream->write(Buffer.data(), size);
+    LOG_VERBOSE("wrote %d bytes", size);
+  } catch (const BaseException &exception) {
+    LOG_VERBOSE("exception <%s> during wrote %d bytes into stream", exception.what(), size);
+    throw;
+  }
+}
+
+void ProtocolUtil::vreadf(synergy::IStream *stream, const char *fmt, va_list args)
+{
+  assert(stream != nullptr);
+  assert(fmt != nullptr);
+
+  // begin scanning
+  while (*fmt) {
+    if (*fmt == '%') {
+      // format specifier.  determine argument size.
+      ++fmt;
+      auto len = eatLength(&fmt);
+      switch (*fmt) {
+      case 'i': {
+        void *destination = va_arg(args, void *);
+        switch (len) {
+        case 1:
+          // 1 byte integer
+          *static_cast<uint8_t *>(destination) = read1ByteInt(stream);
+          break;
+        case 2:
+          // 2 byte integer
+          *static_cast<uint16_t *>(destination) = read2BytesInt(stream);
+          break;
+        case 4:
+          // 4 byte integer
+          *static_cast<uint32_t *>(destination) = read4BytesInt(stream);
+          break;
+        default: {
+          // the length is wrong — throw instead of assert to avoid crash in Release builds
+          LOG_ERR("read: length to be read is wrong: '%d' should be 1,2, or 4", len);
+          throw BadClientException("Invalid protocol integer format length");
+        }
+        }
+        break;
+      }
+
+      case 'I': {
+        void *destination = va_arg(args, void *);
+        switch (len) {
+        case 1:
+          // 1 byte integer
+          readVector1ByteInt(stream, *static_cast<std::vector<uint8_t> *>(destination));
+          break;
+        case 2:
+          // 2 byte integer
+          readVector2BytesInt(stream, *static_cast<std::vector<uint16_t> *>(destination));
+          break;
+        case 4:
+          // 4 byte integer
+          readVector4BytesInt(stream, *static_cast<std::vector<uint32_t> *>(destination));
+          break;
+        default: {
+          // the length is wrong — throw instead of assert
+          LOG_ERR("read: length to be read is wrong: '%d' should be 1,2, or 4", len);
+          throw BadClientException("Invalid protocol integer vector format length");
+        }
+        }
+        break;
+      }
+
+      case 's': {
+        std::string *destination = va_arg(args, std::string *);
+
+        if (len > PROTOCOL_MAX_STRING_LENGTH) {
+          LOG_ERR("read: string length exceeds maximum allowed size: %u", len);
+          throw BadClientException("Too long message received");
+        }
+
+        readBytes(stream, len, destination);
+        break;
+      }
+
+      case '%': {
+        if (len != 0) {
+          LOG_ERR("read: %% format specifier with unexpected length: '%d'", len);
+          throw BadClientException("Invalid %% format specifier length");
+        }
+        char literal;
+        read(stream, &literal, 1);
+        if (literal != '%') {
+          throw XIOReadMismatch();
+        }
+        break;
+      }
+
+      default:
+        LOG_ERR("read: invalid format specifier: '%c'", *fmt);
+        throw BadClientException("Invalid protocol format specifier");
+      }
+
+      // next format character
+      ++fmt;
+    } else {
+      // read next character
+      char buffer[1];
+      read(stream, buffer, 1);
+
+      // verify match
+      if (buffer[0] != *fmt) {
+        LOG_VERBOSE("readf: format mismatch: %c vs %c", *fmt, buffer[0]);
+        throw XIOReadMismatch();
+      }
+
+      // next format character
+      ++fmt;
+    }
+  }
+}
+
+uint32_t ProtocolUtil::getLength(const char *fmt, va_list args)
+{
+  uint32_t n = 0;
+  while (*fmt) {
+    if (*fmt == '%') {
+      // format specifier.  determine argument size.
+      ++fmt;
+      auto len = eatLength(&fmt);
+      switch (*fmt) {
+      case 'i':
+        if (len != 1 && len != 2 && len != 4) {
+          LOG_ERR("getLength: invalid integer format length: '%d'", len);
+          throw SynergyException("Invalid protocol integer format length");
+        }
+        (void)va_arg(args, uint32_t);
+        break;
+
+      case 'I':
+        if (len != 1 && len != 2 && len != 4) {
+          LOG_ERR("getLength: invalid integer vector format length: '%d'", len);
+          throw SynergyException("Invalid protocol integer vector format length");
+        }
+        switch (len) {
+        case 1:
+          len = (uint32_t)(va_arg(args, std::vector<uint8_t> *))->size() + 4;
+          break;
+
+        case 2:
+          len = 2 * (uint32_t)(va_arg(args, std::vector<uint16_t> *))->size() + 4;
+          break;
+
+        case 4:
+          len = 4 * (uint32_t)(va_arg(args, std::vector<uint32_t> *))->size() + 4;
+          break;
+
+        default:
+          LOG_ERR("format specifier %%I%d has invalid length", len);
+          break;
+        }
+        break;
+
+      case 's':
+        if (len != 0) {
+          LOG_ERR("getLength: string format specifier with unexpected length: '%d'", len);
+          throw SynergyException("Invalid protocol string format length");
+        }
+        len = (uint32_t)(va_arg(args, std::string *))->size() + 4;
+        break;
+
+      case 'S':
+        if (len != 0) {
+          LOG_ERR("getLength: raw string format specifier with unexpected length: '%d'", len);
+          throw SynergyException("Invalid protocol raw string format length");
+        }
+        len = va_arg(args, uint32_t) + 4;
+        break;
+
+      case '%':
+        if (len != 0) {
+          LOG_ERR("getLength: %% format specifier with unexpected length: '%d'", len);
+          throw SynergyException("Invalid protocol %% format specifier length");
+        }
+        len = 1;
+        break;
+
+      default:
+        LOG_ERR("getLength: invalid format specifier: '%c'", *fmt);
+        throw SynergyException("Invalid protocol format specifier");
+      }
+
+      // accumulate size
+      n += len;
+      ++fmt;
+    } else {
+      // regular character
+      ++n;
+      ++fmt;
+    }
+  }
+  return n;
+}
+
+void ProtocolUtil::writef(std::vector<uint8_t> &buffer, const char *fmt, va_list args)
+{
+  while (*fmt) {
+    if (*fmt == '%') {
+      // format specifier.  determine argument size.
+      ++fmt;
+      auto len = eatLength(&fmt);
+      switch (*fmt) {
+      case 'i': {
+        const uint32_t v = va_arg(args, uint32_t);
+        writeInt(v, len, buffer);
+        break;
+      }
+
+      case 'I': {
+        switch (len) {
+        case 1: {
+          // 1 byte integers
+          const std::vector<uint8_t> *list = va_arg(args, const std::vector<uint8_t> *);
+          writeVectorInt(list, buffer);
+          break;
+        }
+
+        case 2: {
+          // 2 byte integers
+          const std::vector<uint16_t> *list = va_arg(args, const std::vector<uint16_t> *);
+          writeVectorInt(list, buffer);
+          break;
+        }
+
+        case 4: {
+          // 4 byte integers
+          const std::vector<uint32_t> *list = va_arg(args, const std::vector<uint32_t> *);
+          writeVectorInt(list, buffer);
+          break;
+        }
+
+        default:
+          LOG_ERR("writef: invalid integer vector format length: '%d'", len);
+          throw SynergyException("Invalid protocol integer vector format length");
+        }
+        break;
+      }
+
+      case 's': {
+        if (len != 0) {
+          LOG_ERR("writef: string format specifier with unexpected length: '%d'", len);
+          throw SynergyException("Invalid protocol string format length");
+        }
+        const std::string *src = va_arg(args, std::string *);
+        writeString(src, buffer);
+        break;
+      }
+
+      case 'S': {
+        if (len != 0) {
+          LOG_ERR("writef: raw string format specifier with unexpected length: '%d'", len);
+          throw SynergyException("Invalid protocol raw string format length");
+        }
+        const uint32_t strLen = va_arg(args, uint32_t);
+        const uint8_t *src = va_arg(args, uint8_t *);
+        writeInt(strLen, sizeof(strLen), buffer);
+        buffer.insert(buffer.end(), src, src + strLen);
+        break;
+      }
+
+      case '%':
+        if (len != 0) {
+          LOG_ERR("writef: %% format specifier with unexpected length: '%d'", len);
+          throw SynergyException("Invalid protocol %% format specifier length");
+        }
+        buffer.push_back('%');
+        break;
+
+      default:
+        LOG_ERR("writef: invalid format specifier: '%c'", *fmt);
+        throw SynergyException("Invalid protocol format specifier");
+      }
+
+      // next format character
+      ++fmt;
+    } else {
+      // copy regular character
+      buffer.push_back(*fmt++);
+    }
+  }
+}
+
+uint32_t ProtocolUtil::eatLength(const char **pfmt)
+{
+  const char *fmt = *pfmt;
+  uint32_t n = 0;
+  for (;;) {
+    uint32_t d;
+    switch (*fmt) {
+    case '0':
+      d = 0;
+      break;
+    case '1':
+      d = 1;
+      break;
+    case '2':
+      d = 2;
+      break;
+    case '3':
+      d = 3;
+      break;
+    case '4':
+      d = 4;
+      break;
+    case '5':
+      d = 5;
+      break;
+    case '6':
+      d = 6;
+      break;
+    case '7':
+      d = 7;
+      break;
+    case '8':
+      d = 8;
+      break;
+    case '9':
+      d = 9;
+      break;
+    default:
+      *pfmt = fmt;
+      return n;
+    }
+    n = 10 * n + d;
+    ++fmt;
+  }
+}
+
+void ProtocolUtil::read(synergy::IStream *stream, void *vbuffer, uint32_t count)
+{
+  assert(stream != nullptr);
+  assert(vbuffer != nullptr);
+
+  auto *buffer = static_cast<uint8_t *>(vbuffer);
+  while (count > 0) {
+    // read more
+    uint32_t n = stream->read(buffer, count);
+
+    // bail if stream has hungup
+    if (n == 0) {
+      LOG_VERBOSE("unexpected disconnect in readf(), %d bytes left", count);
+      throw IOEndOfStreamException();
+    }
+
+    // prepare for next read
+    buffer += n;
+    count -= n;
+  }
+}
+
+uint8_t ProtocolUtil::read1ByteInt(synergy::IStream *stream)
+{
+  const uint32_t BufferSize = 1;
+  std::array<uint8_t, 1> buffer = {};
+  read(stream, buffer.data(), BufferSize);
+
+  uint8_t Result = buffer[0];
+  LOG_VERBOSE("readf: read 1 byte integer: %d (0x%x)", Result, Result);
+
+  return Result;
+}
+
+uint16_t ProtocolUtil::read2BytesInt(synergy::IStream *stream)
+{
+  const uint32_t BufferSize = 2;
+  std::array<uint8_t, BufferSize> buffer = {};
+  read(stream, buffer.data(), BufferSize);
+
+  auto Result = static_cast<uint16_t>((static_cast<uint16_t>(buffer[0]) << 8) | static_cast<uint16_t>(buffer[1]));
+  LOG_VERBOSE("readf: read 2 byte integer: %d (0x%x)", Result, Result);
+
+  return Result;
+}
+
+uint32_t ProtocolUtil::read4BytesInt(synergy::IStream *stream)
+{
+  const int BufferSize = 4;
+  std::array<uint8_t, BufferSize> buffer = {};
+  read(stream, buffer.data(), BufferSize);
+
+  uint32_t Result = (static_cast<uint32_t>(buffer[0]) << 24) | (static_cast<uint32_t>(buffer[1]) << 16) |
+                    (static_cast<uint32_t>(buffer[2]) << 8) | (static_cast<uint32_t>(buffer[3]));
+
+  LOG_VERBOSE("readf: read 4 byte integer: %d (0x%x)", Result, Result);
+
+  return Result;
+}
+
+void ProtocolUtil::readVector1ByteInt(synergy::IStream *stream, std::vector<uint8_t> &destination)
+{
+  auto size = readVectorSize(stream);
+  for (auto i = 0u; i < size; ++i) {
+    destination.push_back(read1ByteInt(stream));
+  }
+}
+
+void ProtocolUtil::readVector2BytesInt(synergy::IStream *stream, std::vector<uint16_t> &destination)
+{
+  auto size = readVectorSize(stream);
+  for (auto i = 0u; i < size; ++i) {
+    destination.push_back(read2BytesInt(stream));
+  }
+}
+
+void ProtocolUtil::readVector4BytesInt(synergy::IStream *stream, std::vector<uint32_t> &destination)
+{
+  auto size = readVectorSize(stream);
+  for (auto i = 0u; i < size; ++i) {
+    destination.push_back(read4BytesInt(stream));
+  }
+}
+
+uint32_t ProtocolUtil::readVectorSize(synergy::IStream *stream)
+{
+  auto size = read4BytesInt(stream);
+
+  if (size > PROTOCOL_MAX_LIST_LENGTH) {
+    LOG_ERR("readVectorSize: vector length exceeds maximum allowed size: %u", size);
+    throw BadClientException("Too long message received");
+  }
+
+  return size;
+}
+
+void ProtocolUtil::readBytes(synergy::IStream *stream, uint32_t len, std::string *destination)
+{
+  // read the string length
+  uint8_t buffer[128];
+
+  // when string length is 0, this implies that the size of the string is
+  // variable and will be embedded in the stream.
+  if (len == 0) {
+    len = read4BytesInt(stream);
+    if (len > PROTOCOL_MAX_STRING_LENGTH) {
+      LOG_ERR("read: string length exceeds maximum allowed size: %u", len);
+      throw BadClientException("Too long message received");
+    }
+  }
+
+  // use a fixed size buffer if its big enough
+  const bool useFixed = (len <= sizeof(buffer));
+
+  // allocate a buffer to read the data
+  std::unique_ptr<uint8_t[]> heapBuffer;
+  uint8_t *sBuffer = buffer;
+  if (!useFixed) {
+    try {
+      heapBuffer.reset(new uint8_t[len]);
+      sBuffer = heapBuffer.get();
+    } catch (std::bad_alloc &exception) {
+      // Added try catch due to GHSA-chfm-333q-gfpp
+      LOG_ERR("bad alloc, unable to allocate memory %d bytes", len);
+      LOG_DEBUG("bad_alloc detected: is there enough memory?");
+      throw exception;
+    }
+  }
+
+  // read the data
+  read(stream, sBuffer, len);
+
+  LOG_VERBOSE("readf: read %d byte string", len);
+
+  // save the data
+
+  if (destination) {
+    destination->assign((const char *)sBuffer, len);
+  }
+}
+
+//
+// XIOReadMismatch
+//
+
+QString XIOReadMismatch::getWhat() const throw()
+{
+  return format("XIOReadMismatch", "ProtocolUtil::readf() mismatch");
+}

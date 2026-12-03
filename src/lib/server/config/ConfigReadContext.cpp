@@ -18,8 +18,12 @@
 #include "server/Server.h"
 
 #include <assert.h>
+#include <cctype>
+#include <cerrno>
+#include <cmath>
 #include <cstdlib>
 #include <istream>
+#include <limits>
 #include <ostream>
 
 using namespace synergy::string;
@@ -54,7 +58,9 @@ bool ConfigReadContext::readLine(std::string &line)
       line.erase(i);
     }
     i = line.find_last_not_of(" \r\t");
-    if (i != std::string::npos) {
+    if (i == std::string::npos) {
+      line.clear();
+    } else {
       line.erase(i + 1);
     }
 
@@ -62,8 +68,11 @@ bool ConfigReadContext::readLine(std::string &line)
     if (!line.empty()) {
       // make sure there are no invalid characters
       for (i = 0; i < line.length(); ++i) {
-        if (!isgraph(line[i]) && line[i] != ' ' && line[i] != '\t') {
-          throw ServerConfigReadException(*this, "invalid character %{1}", synergy::string::sprintf("%#2x", line[i]));
+        const auto ch = static_cast<unsigned char>(line[i]);
+        if (!std::isgraph(ch) && ch != ' ' && ch != '\t') {
+          throw ServerConfigReadException(
+              *this, "invalid character %{1}", synergy::string::sprintf("%#2x", static_cast<unsigned int>(ch))
+          );
         }
       }
 
@@ -99,19 +108,18 @@ OptionValue ConfigReadContext::parseBoolean(const std::string &arg) const
 
 OptionValue ConfigReadContext::parseInt(const std::string &arg) const
 {
-  const char *s = arg.c_str();
+  const char *start = arg.c_str();
   char *end;
-  long tmp = strtol(s, &end, 10);
-  if (*end != '\0') {
-    // invalid characters
+  errno = 0;
+  const long long value = std::strtoll(start, &end, 10);
+  if (end == start || end != start + arg.size()) {
     throw ServerConfigReadException(*this, "invalid integer argument \"%{1}\"", arg);
   }
-  auto value = static_cast<OptionValue>(tmp);
-  if (value != tmp) {
-    // out of range
+  if (errno == ERANGE || value < std::numeric_limits<OptionValue>::min() ||
+      value > std::numeric_limits<OptionValue>::max()) {
     throw ServerConfigReadException(*this, "integer argument \"%{1}\" out of range", arg);
   }
-  return value;
+  return static_cast<OptionValue>(value);
 }
 
 OptionValue ConfigReadContext::parseModifierKey(const std::string &arg) const
@@ -220,12 +228,14 @@ Config::Interval ConfigReadContext::parseInterval(const ArgList &args) const
   }
 
   char *end;
-  double startValue = strtod(args[0].c_str(), &end);
-  if (end[0] != '\0') {
+  const char *startBound = args[0].c_str();
+  const double startValue = std::strtod(startBound, &end);
+  if (end != startBound + args[0].size() || !std::isfinite(startValue)) {
     throw ServerConfigReadException(*this, "invalid interval \"%{1}\"", concatArgs(args));
   }
-  double endValue = strtod(args[1].c_str(), &end);
-  if (end[0] != '\0') {
+  const char *endBound = args[1].c_str();
+  const double endValue = std::strtod(endBound, &end);
+  if (end != endBound + args[1].size() || !std::isfinite(endValue)) {
     throw ServerConfigReadException(*this, "invalid interval \"%{1}\"", concatArgs(args));
   }
 
@@ -274,6 +284,9 @@ void ConfigReadContext::parseNameWithArgs(
     return;
   }
   if (line[i] != '(') {
+    if (needDelim && delim.find(line[i]) == std::string::npos) {
+      throw ServerConfigReadException(*this, std::string("expected ") + delim[0]);
+    }
     // no arguments
     index = i;
     return;
@@ -290,13 +303,12 @@ void ConfigReadContext::parseNameWithArgs(
     i = j;
 
     // trim whitespace
-    j = arg.find_first_not_of(" \t");
-    if (j != std::string::npos) {
-      arg.erase(0, j);
-    }
-    j = arg.find_last_not_of(" \t");
-    if (j != std::string::npos) {
-      arg.erase(j + 1);
+    const auto first = arg.find_first_not_of(" \t");
+    if (first == std::string::npos) {
+      arg.clear();
+    } else {
+      arg.erase(arg.find_last_not_of(" \t") + 1);
+      arg.erase(0, first);
     }
 
     // save arg

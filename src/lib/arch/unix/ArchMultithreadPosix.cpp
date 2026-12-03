@@ -11,8 +11,10 @@
 #include "arch/ArchException.h"
 
 #include <cerrno>
+#include <chrono>
 #include <signal.h>
 #include <sys/time.h>
+#include <thread>
 #include <time.h>
 
 #define SIGWAKEUP SIGUSR1
@@ -410,7 +412,8 @@ bool ArchMultithreadPosix::wait(ArchThread target, double timeout)
 
   try {
     // do first test regardless of timeout
-    testCancelThreadImpl(self);
+    if (self != nullptr)
+      testCancelThreadImpl(self);
     if (isExitedThread(target)) {
       closeThread(target);
       return true;
@@ -420,11 +423,13 @@ bool ArchMultithreadPosix::wait(ArchThread target, double timeout)
     if (timeout != 0.0) {
       const double start = Arch::time();
       do {
-        // wait a little
-        Arch::sleep(0.05);
-
-        // repeat test
-        testCancelThreadImpl(self);
+        if (self != nullptr) {
+          Arch::sleep(0.05);
+          testCancelThreadImpl(self);
+        } else {
+          // Arch::sleep checks cancellation, which foreign callers cannot have.
+          std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
         if (isExitedThread(target)) {
           closeThread(target);
           return true;

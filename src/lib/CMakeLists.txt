@@ -7,17 +7,21 @@ add_subdirectory(arch)
 add_subdirectory(base)
 add_subdirectory(client)
 add_subdirectory(common)
-add_subdirectory(synergy)
+# app/ builds the application library (CMake target `app`), not a project-named
+# catch-all. It also carries the TuPig overlay under app/gui/. See app/README.md.
+add_subdirectory(app)
+# mt/ is folded into base/ (mt/ -> base/mt/); io/ stays separate because it
+# depends on base/BaseException while base/arch already depend on common, so
+# merging io/ into common/ would create a dependency cycle.
 add_subdirectory(io)
-add_subdirectory(mt)
 add_subdirectory(net)
 add_subdirectory(platform)
 add_subdirectory(server)
 if(BUILD_GUI)
   add_subdirectory(gui)
   # Synergy GUI overlay wiring: the synergy-gui sublibrary (built by the
-  # add_subdirectory(synergy) above, from its gui/ subdirectory) provides
-  # synergy/hooks/gui_hook.h behind the SYNERGY_EXTRA_HEADER guard. The gui
+  # add_subdirectory(app) above, from its gui/ subdirectory) provides
+  # app/hooks/gui_hook.h behind the SYNERGY_EXTRA_HEADER guard. The gui
   # target only exists from here on, so the define, the src/lib include root
   # and the link edge are attached now.
   target_compile_definitions(gui PRIVATE SYNERGY_EXTRA_HEADER)

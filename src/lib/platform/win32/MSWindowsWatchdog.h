@@ -8,7 +8,7 @@
 
 #include "MSWindowsProcess.h"
 #include "MSWindowsSession.h"
-#include "mt/Thread.h"
+#include "base/mt/Thread.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>

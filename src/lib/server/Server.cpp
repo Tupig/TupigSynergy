@@ -16,6 +16,8 @@
 #include "Screen.h"
 #include "StreamChunker.h"
 #include "SynergyException.h"
+#include "app/protocol/FileChunk.h"
+#include "app/protocol/FileTransferOutbound.h"
 #include "base/IEventQueue.h"
 #include "base/Log.h"
 #include "ipc/CoreIpc.h"
@@ -24,8 +26,6 @@
 #include "server/ClientProxy.h"
 #include "server/ClientProxyUnknown.h"
 #include "server/PrimaryClient.h"
-#include "synergy/protocol/FileChunk.h"
-#include "synergy/protocol/FileTransferOutbound.h"
 
 #include <QString>
 #include <QStringList>
@@ -82,7 +82,7 @@ Server::Server(
   }
 
   // install event handlers
-  m_events->addHandler(EventTypes::Timer, this, [this](const auto &) { handleSwitchWaitTimeout(); });
+  m_events->addHandler(EventTypes::Timer, this, [this](const auto &event) { handleSwitchWaitTimeout(event); });
   m_events->addHandler(EventTypes::KeyStateKeyDown, m_inputFilter, [this](const auto &e) { handleKeyDownEvent(e); });
   m_events->addHandler(EventTypes::KeyStateKeyUp, m_inputFilter, [this](const auto &e) { handleKeyUpEvent(e); });
   m_events->addHandler(EventTypes::KeyStateKeyRepeat, m_inputFilter, [this](const auto &e) {
@@ -501,8 +501,12 @@ void Server::handleShapeChanged(BaseClientProxy *client)
   }
 }
 
-void Server::handleSwitchWaitTimeout()
+void Server::handleSwitchWaitTimeout(const Event &event)
 {
+  const auto *timeout = static_cast<const IEventQueue::TimerEvent *>(event.getData());
+  if (!m_switchWaitTimer || !timeout || timeout->m_timer != m_switchWaitTimer)
+    return;
+
   // the target client may have disconnected, or the switch may have been
   // stopped, while this one-shot timer was in flight
   if (m_switchScreen == nullptr) {
@@ -510,9 +514,9 @@ void Server::handleSwitchWaitTimeout()
     return;
   }
 
-  // ignore if mouse is locked to screen
-  if (isLockedToScreen()) {
-    LOG_VERBOSE("locked to screen");
+  // The mouse lock and held modifiers can change while the timer is pending.
+  if (isLockedToScreen() || !hasRequiredSwitchModifiers()) {
+    LOG_VERBOSE(QT_TRANSLATE_NOOP("EngineLogMessages", "Delayed screen switch conditions changed."));
     stopSwitch();
     return;
   }

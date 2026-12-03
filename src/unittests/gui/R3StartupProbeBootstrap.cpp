@@ -6,6 +6,8 @@
 #ifdef SYNERGY_R4_VISUAL_PROBE
 #include "R4VisualContractTests.h"
 #endif
+#include "app/gui/SettingsMigration.h"
+#include "app/gui/TestSettings.h"
 #include "common/Constants.h"
 #include "common/RuntimeContext.h"
 #include "common/Settings.h"
@@ -13,8 +15,6 @@
 #include "gui/Diagnostic.h"
 #include "gui/MainWindow.h"
 #include "gui/widgets/PageHost.h"
-#include "synergy/gui/SettingsMigration.h"
-#include "synergy/gui/TestSettings.h"
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QDir>

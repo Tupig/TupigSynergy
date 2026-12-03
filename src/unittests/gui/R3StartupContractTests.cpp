@@ -2,9 +2,9 @@
  * SPDX-FileCopyrightText: (C) 2026 TuPig Synergy Contributors
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
+#include "app/gui/SettingsMigration.h"
 #include "common/Constants.h"
 #include "common/ExitCodes.h"
-#include "synergy/gui/SettingsMigration.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
