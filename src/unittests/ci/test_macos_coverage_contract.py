@@ -37,7 +37,9 @@ class MacosCoverageContract(unittest.TestCase):
         for artifact in ("coverage-zero.lcov", "coverage-executed.lcov", "uncovered-lines.json", "objects.json", "raw-sha256.json", "coverage-summary.json"):
             self.assertIn(artifact, collector)
         self.assertIn("__llvm_covmap", collector)
-        self.assertIn("--empty-profile", collector)
+        self.assertIn("empty_profile_sentinel", collector)
+        self.assertIn("__tupig_coverage_empty_sentinel_not_a_product_symbol__", collector)
+        self.assertNotIn('command.append("--empty-profile")', collector)
         self.assertIn("objects_from_build_tree", collector)
         self.assertIn('run("git", "-C", str(root), "status"', collector)
         self.assertIn("src/apps", collector)

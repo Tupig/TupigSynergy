@@ -76,6 +76,15 @@ def zero_profile(profdata, raw, output):
     return profile, len(zero)
 
 
+def empty_profile_sentinel(profdata, output):
+    symbol = "__tupig_coverage_empty_sentinel_not_a_product_symbol__"
+    text = output / "empty-sentinel.proftext"
+    text.write_text(f"{symbol}\n# Func Hash:\n0\n# Num Counters:\n1\n# Counter Values:\n0\n", encoding="ascii")
+    profile = output / "empty-sentinel.profdata"
+    run(profdata, "merge", "-o", str(profile), str(text))
+    return profile, symbol
+
+
 def source_by_object(root, build):
     commands = json.loads((build / "compile_commands.json").read_text(encoding="utf-8"))
     sources = {}
@@ -159,6 +168,7 @@ def main():
     merged = coverage / "merged.profdata"
     run(args.profdata, "merge", "-sparse", "-o", str(merged), *(str(path) for path in raw))
     zero, shapes = zero_profile(args.profdata, raw, coverage)
+    empty, empty_symbol = empty_profile_sentinel(args.profdata, coverage)
     object_dir = coverage / "object-lcov"
     object_dir.mkdir(exist_ok=True)
     aggregate_empty, aggregate_zero, aggregate_executed, per_object = {}, {}, {}, []
@@ -175,12 +185,9 @@ def main():
             per_object.append(result)
             continue
         result["mapping_state"] = "mapped"
-        for label, profile in (("empty", None), ("zero", zero), ("executed", merged)):
+        for label, profile in (("empty", empty), ("zero", zero), ("executed", merged)):
             command = [args.cov, "export", "--format=lcov", f"-object={object_path}"]
-            if profile is None:
-                command.append("--empty-profile")
-            else:
-                command.append(f"-instr-profile={profile}")
+            command.append(f"-instr-profile={profile}")
             completed = subprocess.run(command, capture_output=True, text=True, timeout=120)
             (directory / f"{label}.lcov").write_text(completed.stdout, encoding="utf-8")
             (directory / f"{label}.stderr.txt").write_text(completed.stderr, encoding="utf-8")
@@ -214,6 +221,7 @@ def main():
                "objects": len(per_object), "objects_with_mapping": len(per_object) - len(unmapped),
                "objects_without_mapping": unmapped, "raw_profiles": len(raw), "profile_sha256": digest(merged),
                "zero_profile_sha256": digest(zero), "zero_profile_shapes": shapes,
+               "empty_profile_sentinel": empty_symbol, "empty_profile_sha256": digest(empty),
                "lines_including_execution_only": totals(denominator), "macos_platform_lines": totals(mac),
                "execution_only_lines": len(set(aggregate_executed) - set(aggregate_empty) - set(aggregate_zero)),
                "scope": "Every .o below build/src/apps and build/src/lib is inspected with llvm-objdump. Objects without __llvm_covmap are listed explicitly. For mapped objects, the first-party denominator is the union of empty-profile, shaped-zero-profile and executed LLVM LCOV records; generated, third-party and test-only source locations are excluded only while interpreting LCOV source paths.",
