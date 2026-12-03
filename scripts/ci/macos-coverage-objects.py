@@ -76,35 +76,52 @@ def zero_profile(profdata, raw, output):
     return profile, len(zero)
 
 
-def objects_from_commands(root, build, sources):
+def source_by_object(root, build):
     commands = json.loads((build / "compile_commands.json").read_text(encoding="utf-8"))
-    objects = {}
-    extensions = {".c", ".cc", ".cpp", ".cxx", ".m", ".mm"}
+    sources = {}
     for entry in commands:
-        source = Path(entry["file"]).resolve()
-        if source.suffix.lower() not in extensions:
-            continue
-        try:
-            relative = source.relative_to(root).as_posix()
-        except ValueError:
-            continue
-        if relative not in sources:
-            continue
         output = entry.get("output")
         if not output:
-            raise ValueError(f"compile command has no object output: {relative}")
+            continue
         object_path = Path(output)
         if not object_path.is_absolute():
             object_path = (Path(entry.get("directory", build)) / object_path).resolve()
-        if not object_path.is_file():
-            raise ValueError(f"compiled product object is missing: {object_path}")
-        prior = objects.get(object_path)
-        if prior and prior != relative:
+        source = Path(entry["file"])
+        if not source.is_absolute():
+            source = Path(entry.get("directory", build)) / source
+        source = source.resolve()
+        try:
+            label = source.relative_to(root).as_posix()
+        except ValueError:
+            try:
+                label = "<generated>/" + source.relative_to(build).as_posix()
+            except ValueError:
+                label = "<external>"
+        prior = sources.get(object_path)
+        if prior and prior != label:
             raise ValueError(f"one object maps to multiple sources: {object_path}")
-        objects[object_path] = relative
+        sources[object_path] = label
+    return sources
+
+
+def objects_from_build_tree(build, source_labels):
+    objects = {}
+    for domain in ("src/apps", "src/lib"):
+        directory = build / domain
+        if not directory.is_dir():
+            raise ValueError(f"missing production build directory: {directory}")
+        for object_path in directory.rglob("*.o"):
+            if object_path.is_file() and not object_path.is_symlink():
+                resolved = object_path.resolve()
+                objects[resolved] = source_labels.get(resolved, "<not-in-compile-commands>")
     if not objects:
         raise ValueError("no first-party production objects found")
     return objects
+
+
+def has_mapping_section(objdump, object_path):
+    sections = run(objdump, "--section-headers", str(object_path)).stdout
+    return "__llvm_covmap" in sections, sections
 
 
 def junit_counts(path):
@@ -126,6 +143,7 @@ def main():
         parser.add_argument("--" + name, type=lambda value: Path(value).resolve(), required=True)
     parser.add_argument("--profdata", required=True)
     parser.add_argument("--cov", required=True)
+    parser.add_argument("--objdump", required=True)
     args = parser.parse_args()
     root, build, coverage = args.root, args.build, args.coverage
     if not (root / ".git").exists() or not (coverage / "ctest.xml").is_file():
@@ -134,7 +152,7 @@ def main():
         raise ValueError("coverage checkout has tracked modifications")
     head, tree = run("git", "-C", str(root), "rev-parse", "HEAD", "HEAD^{tree}").stdout.splitlines()
     sources = set(run("git", "-C", str(root), "ls-tree", "-r", "--name-only", head, "src/apps", "src/lib").stdout.splitlines())
-    objects = objects_from_commands(root, build, sources)
+    objects = objects_from_build_tree(build, source_by_object(root, build))
     raw = sorted((coverage / "profiles").glob("*.profraw"))
     if not raw or any(path.stat().st_size == 0 for path in raw):
         raise ValueError("nonempty raw profiles are required")
@@ -143,14 +161,26 @@ def main():
     zero, shapes = zero_profile(args.profdata, raw, coverage)
     object_dir = coverage / "object-lcov"
     object_dir.mkdir(exist_ok=True)
-    aggregate_zero, aggregate_executed, per_object = {}, {}, []
+    aggregate_empty, aggregate_zero, aggregate_executed, per_object = {}, {}, {}, []
     for index, (object_path, source) in enumerate(sorted(objects.items(), key=lambda value: str(value[0]))):
         name = f"{index:04d}-{hashlib.sha256(str(object_path).encode()).hexdigest()[:16]}"
         directory = object_dir / name
         directory.mkdir()
-        result = {"source": source, "object": str(object_path.relative_to(build)), "sha256": digest(object_path)}
-        for label, profile in (("zero", zero), ("executed", merged)):
-            command = [args.cov, "export", "--format=lcov", f"-object={object_path}", f"-instr-profile={profile}"]
+        mapped, section_headers = has_mapping_section(args.objdump, object_path)
+        (directory / "section-headers.txt").write_text(section_headers, encoding="utf-8")
+        result = {"source": source, "object": str(object_path.relative_to(build)), "sha256": digest(object_path),
+                  "has_llvm_covmap": mapped}
+        if not mapped:
+            result["mapping_state"] = "no-executable-mapping-section"
+            per_object.append(result)
+            continue
+        result["mapping_state"] = "mapped"
+        for label, profile in (("empty", None), ("zero", zero), ("executed", merged)):
+            command = [args.cov, "export", "--format=lcov", f"-object={object_path}"]
+            if profile is None:
+                command.append("--empty-profile")
+            else:
+                command.append(f"-instr-profile={profile}")
             completed = subprocess.run(command, capture_output=True, text=True, timeout=120)
             (directory / f"{label}.lcov").write_text(completed.stdout, encoding="utf-8")
             (directory / f"{label}.stderr.txt").write_text(completed.stderr, encoding="utf-8")
@@ -158,11 +188,11 @@ def main():
                 raise ValueError(f"llvm-cov {label} failed for {object_path}: {completed.stderr}")
             mapped = parse_lcov(completed.stdout, root, sources)
             result[label + "_line_records"] = len(mapped)
-            target = aggregate_zero if label == "zero" else aggregate_executed
+            target = {"empty": aggregate_empty, "zero": aggregate_zero, "executed": aggregate_executed}[label]
             for key, count in mapped.items():
                 target[key] = max(target.get(key, 0), count)
         per_object.append(result)
-    denominator = set(aggregate_zero) | set(aggregate_executed)
+    denominator = set(aggregate_empty) | set(aggregate_zero) | set(aggregate_executed)
     if not denominator:
         raise ValueError("no mapped first-party executable source lines")
     hit = {key for key, count in aggregate_executed.items() if count > 0}
@@ -179,12 +209,14 @@ def main():
     (coverage / "raw-sha256.json").write_text(json.dumps(raw_hashes, indent=2) + "\n", encoding="utf-8")
     mac = {key for key in denominator if key[0].startswith("src/lib/platform/macos/")}
     totals = lambda keys: {"covered": len(keys & hit), "total": len(keys), "percent": 100 * len(keys & hit) / len(keys), "additional_for_98pct": max(0, (98 * len(keys) + 99) // 100 - len(keys & hit))}
+    unmapped = [item for item in per_object if not item["has_llvm_covmap"]]
     summary = {"source": head, "tree": tree, "ctest": junit_counts(coverage / "ctest.xml"),
-               "objects": len(per_object), "raw_profiles": len(raw), "profile_sha256": digest(merged),
+               "objects": len(per_object), "objects_with_mapping": len(per_object) - len(unmapped),
+               "objects_without_mapping": unmapped, "raw_profiles": len(raw), "profile_sha256": digest(merged),
                "zero_profile_sha256": digest(zero), "zero_profile_shapes": shapes,
                "lines_including_execution_only": totals(denominator), "macos_platform_lines": totals(mac),
-               "execution_only_lines": len(set(aggregate_executed) - set(aggregate_zero)),
-               "scope": "All native mapped first-party src/lib and src/apps lines in production C/C++/Objective-C/Objective-C++ compile commands. Generated code, third-party paths and test-only source are excluded by source identity; missing profiles remain zero.",
+               "execution_only_lines": len(set(aggregate_executed) - set(aggregate_empty) - set(aggregate_zero)),
+               "scope": "Every .o below build/src/apps and build/src/lib is inspected with llvm-objdump. Objects without __llvm_covmap are listed explicitly. For mapped objects, the first-party denominator is the union of empty-profile, shaped-zero-profile and executed LLVM LCOV records; generated, third-party and test-only source locations are excluded only while interpreting LCOV source paths.",
                "artifacts": {name: digest(coverage / name) for name in ("coverage-zero.lcov", "coverage-executed.lcov", "objects.json", "uncovered-lines.json", "raw-sha256.json", "entry-tests.json")}}
     (coverage / "coverage-summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     with gzip.open(coverage / "object-maps.jsonl.gz", "wt", encoding="utf-8", compresslevel=9) as stream:

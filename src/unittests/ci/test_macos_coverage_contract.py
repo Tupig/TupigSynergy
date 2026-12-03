@@ -29,6 +29,9 @@ class MacosCoverageContract(unittest.TestCase):
         collector = (ROOT / "scripts/ci/macos-coverage-objects.py").read_text()
         for artifact in ("coverage-zero.lcov", "coverage-executed.lcov", "uncovered-lines.json", "objects.json", "raw-sha256.json", "coverage-summary.json"):
             self.assertIn(artifact, collector)
+        self.assertIn("__llvm_covmap", collector)
+        self.assertIn("--empty-profile", collector)
+        self.assertIn("objects_from_build_tree", collector)
         self.assertIn('run("git", "-C", str(root), "status"', collector)
         self.assertIn("src/apps", collector)
         self.assertIn("src/lib", collector)

@@ -9,9 +9,10 @@ mkdir -p "$coverage_dir/profiles"
 
 profdata=$(xcrun --find llvm-profdata)
 cov=$(xcrun --find llvm-cov)
+objdump=$(xcrun --find llvm-objdump)
 clang=$(xcrun --find clang)
 cxx=$(xcrun --find clang++)
-for tool in "$profdata" "$cov" "$clang" "$cxx"; do
+for tool in "$profdata" "$cov" "$objdump" "$clang" "$cxx"; do
   test -x "$tool"
 done
 
@@ -21,6 +22,7 @@ done
   "$clang" --version
   "$profdata" --version
   "$cov" --version
+  "$objdump" --version
   xcodebuild -version
 } > "$coverage_dir/toolchain-and-checkout.txt"
 
@@ -71,4 +73,4 @@ cmake -DCOVERAGE_BUILD="$PWD/$build_dir" -DCOVERAGE_OUTPUT="$PWD/$coverage_dir" 
 
 python3 scripts/ci/macos-coverage-objects.py \
   --root "$PWD" --build "$PWD/$build_dir" --coverage "$PWD/$coverage_dir" \
-  --profdata "$profdata" --cov "$cov" > "$coverage_dir/measure.log" 2>&1
+  --profdata "$profdata" --cov "$cov" --objdump "$objdump" > "$coverage_dir/measure.log" 2>&1
