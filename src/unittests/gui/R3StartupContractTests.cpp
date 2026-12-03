@@ -182,33 +182,38 @@ private Q_SLOTS:
     process.setProcessEnvironment(environment);
     process.start(QStringLiteral(R3_STARTUP_PROBE_PATH), {});
     QVERIFY2(process.waitForStarted(10000), qPrintable(process.errorString()));
-    if (!process.waitForFinished(20000)) {
+    const bool finished = process.waitForFinished(20000);
+    if (!finished) {
       process.kill();
       process.waitForFinished(5000);
-      // COMPLETE-R1 mechanical diagnostic supplement: preserve the failed
-      // disposable fixture receipt before QTemporaryDir cleanup; assertions stay.
-      const auto timeoutStderr = process.readAllStandardError();
-      const auto timeoutStdout = process.readAllStandardOutput();
-      const auto evidence = qEnvironmentVariable("SYNERGY_R3_EVIDENCE_DIR");
-      if (!evidence.isEmpty() && QDir().mkpath(evidence)) {
-        QFile receipt(root + "/receipt.json");
-        QFile output(QDir(evidence).filePath(fixture + "-timeout-receipt.json"));
-        if (receipt.open(QIODevice::ReadOnly) && output.open(QIODevice::WriteOnly))
-          output.write(receipt.readAll());
-        QFile stderrOutput(QDir(evidence).filePath(fixture + "-timeout-stderr.log"));
-        if (stderrOutput.open(QIODevice::WriteOnly))
-          stderrOutput.write(timeoutStderr);
-        QFile stdoutOutput(QDir(evidence).filePath(fixture + "-timeout-stdout.log"));
-        if (stdoutOutput.open(QIODevice::WriteOnly))
-          stdoutOutput.write(timeoutStdout);
-      }
-
-      QFAIL(qPrintable(
-          "Real-main probe timed out; unexpected dialogs are never approved. stderr=" + QString::fromUtf8(timeoutStderr)
-      ));
     }
     const auto stderrBytes = process.readAllStandardError();
-    QCOMPARE(process.exitStatus(), QProcess::NormalExit);
+    if (!finished || process.exitStatus() != QProcess::NormalExit) {
+      const auto suffix = finished ? QStringLiteral("-crash") : QStringLiteral("-timeout");
+      const auto evidence = qEnvironmentVariable("SYNERGY_R3_EVIDENCE_DIR");
+      if (!evidence.isEmpty() && QDir().mkpath(evidence)) {
+        const QDir evidenceDir(evidence);
+        QFile receipt(root + "/receipt.json");
+        QFile output(evidenceDir.filePath(fixture + suffix + "-receipt.json"));
+        if (receipt.open(QIODevice::ReadOnly) && output.open(QIODevice::WriteOnly))
+          output.write(receipt.readAll());
+        QFile stderrOutput(evidenceDir.filePath(fixture + suffix + "-stderr.log"));
+        if (stderrOutput.open(QIODevice::WriteOnly))
+          stderrOutput.write(stderrBytes);
+        if (!finished) {
+          QFile stdoutOutput(evidenceDir.filePath(fixture + suffix + "-stdout.log"));
+          if (stdoutOutput.open(QIODevice::WriteOnly))
+            stdoutOutput.write(process.readAllStandardOutput());
+        }
+      }
+
+      const auto stderrText = QString::fromUtf8(stderrBytes);
+      if (!finished)
+        QFAIL(qPrintable("Real-main probe timed out; unexpected dialogs are never approved. stderr=" + stderrText));
+      QFAIL(qPrintable(
+          QStringLiteral("Real-main probe crashed (exit code %1). stderr=%2").arg(process.exitCode()).arg(stderrText)
+      ));
+    }
     QVERIFY2(process.exitCode() == 0, stderrBytes.constData());
     QFile receiptFile(root + "/receipt.json");
     QVERIFY(receiptFile.open(QIODevice::ReadOnly));
