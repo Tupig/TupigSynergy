@@ -70,7 +70,7 @@ if(WIN32)
     ../synergy-daemon/synergy-daemon.cpp
   )
   target_compile_definitions(${target} PRIVATE SYNERGY_UNIFIED_WINDOWS_MAIN)
-  target_link_libraries(${target} arch base client io mt net platform server app ${libs})
+  target_link_libraries(${target} arch base client io net platform server app ${libs})
 endif()
 # On Apple the .app folder must be named "TuPig Synergy.app" (install/CPack
 # paths use CMAKE_PROJECT_PROPER_NAME); override set_output_name's synergy.
