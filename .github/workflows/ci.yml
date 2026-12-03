@@ -274,7 +274,7 @@ jobs:
         timeout-minutes: 3
         run: python -B -m unittest -v src.unittests.ci.test_r3_workflow_contract.GitHubDeliverySuccessorContract.test_standalone_version_uses_checkout_root
 
-      # Stage: compile. GUI must be synergy_<X.Y.Z>.exe; core and daemon stay unversioned.
+      # Stage: compile. Windows packages one stable synergy.exe for GUI, core and service roles.
       - name: Configure
         shell: bash
         env:
@@ -408,39 +408,23 @@ jobs:
             test "$status" -eq 0 || exit "$status"
           done
 
-      # Iron rule: the GUI file is synergy_<X.Y.Z>.exe. X.Y.Z is get-version's
-      # base, which SaveVersion.cmake reads from Version.cmake. core and daemon
-      # stay unversioned so the GUI can still launch them.
-      - name: Require synergy_<version>.exe
-        id: gui-exe
+      - name: Require unified Windows entry
+        id: app-exe
         shell: bash
         run: |
           set -euo pipefail
-          base="${{ needs.get-version.outputs.base }}"
-          ver="${{ needs.get-version.outputs.version }}"
-          # Release builds must land exactly on the base version; snapshot and
-          # dev builds carry a suffix (X.Y.Z[-STAGE]-snapshot+rN) and only have
-          # to stay derived from it, which also matches the GUI exe name rule.
-          if [ "${{ env.SYNERGY_VERSION_RELEASE }}" = "true" ] && [ "$ver" != "$base" ]; then
-            echo "::error::release version must be ${base}, got ${ver}"
-            exit 1
-          fi
-          if [ "${{ env.SYNERGY_VERSION_RELEASE }}" != "true" ] && [[ "$ver" != "$base"* ]]; then
-            echo "::error::version ${ver} does not start with base ${base}"
-            exit 1
-          fi
-          count=$(find build/bin -type f -name "synergy_${base}.exe" | wc -l)
-          if [ "$count" -ne 1 ]; then
-            echo "::error::expected exactly one synergy_${base}.exe, found ${count}"
+          exe=build/bin/synergy.exe
+          test -f "$exe" || {
+            echo "::error::expected unified Windows entry at $exe"
             find build/bin -type f -name '*.exe' || true
             exit 1
-          fi
-          exe=$(find build/bin -type f -name "synergy_${base}.exe")
-          dir=$(dirname "$exe")
-          test -f "$dir/synergy-core.exe"
-          test -f "$dir/synergy-daemon.exe"
+          }
+          test -f build/bin/uninstall.exe
+          test ! -e build/bin/synergy-core.exe
+          test ! -e build/bin/synergy-daemon.exe
+          test -z "$(find build/bin -maxdepth 1 -type f -name 'synergy_*.exe' -print -quit)"
           echo "path=$exe" >> "$GITHUB_OUTPUT"
-          echo "GUI exe: $exe"
+          echo "Unified entry: $exe"
 
       # Stage: sign executables before WiX embeds them. Skipped until the
       # SignPath Foundation project is approved and the Actions secret and
@@ -485,12 +469,12 @@ jobs:
         shell: cmd
         run: scripts\ci\ci-windows-signing.bat restore
 
-      - name: Upload synergy_<version>.exe
+      - name: Upload synergy.exe
         if: ${{ needs.get-version.outputs.publish_release == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: synergy_${{ needs.get-version.outputs.base }}.exe
-          path: ${{ steps.gui-exe.outputs.path }}
+          name: synergy.exe
+          path: ${{ steps.app-exe.outputs.path }}
           if-no-files-found: error
 
       - name: Package

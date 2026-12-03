@@ -96,17 +96,21 @@ echo Candidate MSI returned %installer_result%.
 >"%evidence%\candidate-msi-exit-code.txt" echo %installer_result%
 if not "%installer_result%"=="0" goto :failed
 set "stage=payload"
-for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe uninstall.exe) do (
+for %%F in (synergy.exe uninstall.exe) do (
     if not exist "%install_root%\bin\%%F" (
         echo ERROR: missing installed bin\%%F
         goto :failed
     )
 )
-for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe uninstall.exe) do (
+for %%F in (synergy.exe uninstall.exe) do (
     if exist "%install_root%\%%F" (
         echo ERROR: unexpected executable at install root: %%F
         goto :failed
     )
+)
+for %%F in (synergy-core.exe synergy-daemon.exe) do if exist "%install_root%\bin\%%F" (
+    echo ERROR: legacy role image remains in bin\%%F
+    goto :failed
 )
 if not exist "%install_root%\licenses\LICENSE" (
     echo ERROR: missing installed licenses\LICENSE
@@ -114,7 +118,8 @@ if not exist "%install_root%\licenses\LICENSE" (
 )
 set "stage=service"
 "%system_bin%\sc.exe" qc "%service_name%" > "%evidence%\service.txt" || goto :failed
-"%system_bin%\find.exe" /i "%install_root%\bin\synergy-daemon.exe" "%evidence%\service.txt" >nul || goto :failed
+"%system_bin%\find.exe" /i "%install_root%\bin\synergy.exe" "%evidence%\service.txt" >nul || goto :failed
+"%system_bin%\find.exe" /i "--service" "%evidence%\service.txt" >nul || goto :failed
 call :await_running_service "%evidence%\service-state.txt" || goto :failed
 set "stage=log"
 if not exist "%install_root%\logs\service" goto :failed
@@ -163,8 +168,6 @@ set /a remove_wait=0
 "%system_bin%\sc.exe" query "%service_name%" > "%evidence%\service-removed.txt" 2>&1
 if not "%ERRORLEVEL%"=="1060" goto :quiet_removal_wait
 if exist "%install_root%\bin\synergy.exe" goto :quiet_removal_wait
-if exist "%install_root%\bin\synergy-core.exe" goto :quiet_removal_wait
-if exist "%install_root%\bin\synergy-daemon.exe" goto :quiet_removal_wait
 if exist "%install_root%\bin\uninstall.exe" goto :quiet_removal_wait
 if exist "%install_root%\bin\Qt6Core.dll" goto :quiet_removal_wait
 if exist "%install_root%\plugins\platforms\qwindows.dll" goto :quiet_removal_wait

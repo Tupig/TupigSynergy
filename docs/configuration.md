@@ -383,15 +383,16 @@ synergy-core server
 synergy-core client --settings "$HOME/.config/TuPig Synergy/TuPig Synergy.conf"
 ```
 
-The Windows GUI file is `synergy_<X.Y.Z>.exe`, with `X.Y.Z` from
-`cmake/Version.cmake` (currently 1.21.2). `--reset` restores settings to
+Windows uses the stable `synergy.exe`: it starts the GUI by default, the core
+with `--core`, and the service with `--service`. `--reset` restores settings to
 their defaults.
 
 ```bat
-synergy_1.21.2.exe --version
-synergy_1.21.2.exe --reset
-synergy-daemon.exe --version
-synergy-daemon.exe --foreground
+synergy.exe --version
+synergy.exe --reset
+synergy.exe --core --version
+synergy.exe --service --version
+synergy.exe --service --foreground
 ```
 
 Linux runs `./build/bin/synergy`. macOS runs `build/bin/TuPig Synergy.app`.
@@ -771,13 +772,14 @@ synergy-core server
 synergy-core client --settings "$HOME/.config/TuPig Synergy/TuPig Synergy.conf"
 ```
 
-Windows GUI 文件是 `synergy_<X.Y.Z>.exe`，`X.Y.Z` 来自 `cmake/Version.cmake`（当前 1.21.2）。`--reset` 把设置恢复为默认值。
+Windows 使用稳定的 `synergy.exe`：默认启动界面，`--core` 启动核心，`--service` 启动服务。`--reset` 把设置恢复为默认值。
 
 ```bat
-synergy_1.21.2.exe --version
-synergy_1.21.2.exe --reset
-synergy-daemon.exe --version
-synergy-daemon.exe --foreground
+synergy.exe --version
+synergy.exe --reset
+synergy.exe --core --version
+synergy.exe --service --version
+synergy.exe --service --foreground
 ```
 
 Linux 运行 `./build/bin/synergy`。macOS 运行 `build/bin/TuPig Synergy.app`。这两个平台都没有 `synergy-daemon`。

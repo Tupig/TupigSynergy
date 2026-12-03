@@ -13,6 +13,7 @@
 #include "base/LogOutputters.h"
 #include "common/ExitCodes.h"
 #include "common/RelativePath.h"
+#include "common/RuntimeLogPaths.h"
 #include "common/Settings.h"
 #include "ipc/DaemonIpcServer.h"
 
@@ -305,6 +306,9 @@ int DaemonApp::mainLoop()
 
 QString DaemonApp::logFilename()
 {
+  if (synergy::usesManagedRuntimeLogs()) {
+    return synergy::managedRuntimeLogDirectory(synergy::RuntimeLogRole::Daemon);
+  }
   return Settings::value(Settings::Daemon::LogFile).toString();
 }
 
@@ -324,8 +328,16 @@ void DaemonApp::initLogging()
   }
 #endif
 
-  m_fileLogOutputter = new FileLogOutputter(logFilename()); // NOSONAR - Adopted by `Log`
-  CLOG->insert(m_fileLogOutputter);
+  const auto file = logFilename();
+  if (file.isEmpty()) {
+    LOG_WARN(QT_TRANSLATE_NOOP("EngineLogMessages", "could not prepare the service log directory"));
+  }
+
+  m_fileLogOutputter = new FileLogOutputter(
+      file, synergy::usesManagedRuntimeLogs() ? FileLogOutputter::Mode::SegmentedDirectory
+                                              : FileLogOutputter::Mode::SingleFile
+  ); // NOSONAR - Adopted by `Log`
+  CLOG->insert(m_fileLogOutputter, true);
 }
 
 void DaemonApp::showConsole()

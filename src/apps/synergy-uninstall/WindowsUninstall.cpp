@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <msi.h>
+#include <shellapi.h>
 
 #include <array>
 #include <optional>
@@ -22,6 +23,27 @@ const wchar_t *localized(const wchar_t *zh, const wchar_t *en)
 void showError(const wchar_t *message)
 {
   MessageBoxW(nullptr, message, kTitle, MB_OK | MB_ICONERROR);
+}
+
+enum class Invocation
+{
+  Interactive,
+  Quiet,
+  Invalid
+};
+
+Invocation invocation()
+{
+  int argumentCount = 0;
+  auto *arguments = CommandLineToArgvW(GetCommandLineW(), &argumentCount);
+  if (arguments == nullptr) {
+    return Invocation::Invalid;
+  }
+
+  const bool quiet = argumentCount == 2 && CompareStringOrdinal(arguments[1], -1, L"/quiet", -1, TRUE) == CSTR_EQUAL;
+  const auto result = argumentCount == 1 ? Invocation::Interactive : quiet ? Invocation::Quiet : Invocation::Invalid;
+  LocalFree(arguments);
+  return result;
 }
 
 std::wstring executableDirectory()
@@ -126,13 +148,23 @@ bool startUninstall(const std::wstring &product, bool removeData)
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 {
+  const auto mode = invocation();
+  if (mode == Invocation::Invalid) {
+    return 1;
+  }
   const auto product = installedProduct(canonicalDirectory(executableDirectory()));
   if (!product) {
-    showError(localized(
-        L"没有找到与此目录匹配的 TuPig Synergy 安装。请通过 Windows 的「已安装的应用」卸载。",
-        L"No registered TuPig Synergy installation matches this folder. Uninstall from Windows Installed Apps."
-    ));
+    if (mode == Invocation::Interactive) {
+      showError(localized(
+          L"没有找到与此目录匹配的 TuPig Synergy 安装。请通过 Windows 的「已安装的应用」卸载。",
+          L"No registered TuPig Synergy installation matches this folder. Uninstall from Windows Installed Apps."
+      ));
+    }
     return 1;
+  }
+
+  if (mode == Invocation::Quiet) {
+    return startUninstall(*product, false) ? 0 : 1;
   }
 
   const int choice = MessageBoxW(

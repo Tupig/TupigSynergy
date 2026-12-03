@@ -9,8 +9,9 @@
 
 #include "LogLevel.h"
 #include "NetworkProtocol.h"
+#include "RuntimeLogPaths.h"
+#include "app/protocol/ProtocolTypes.h"
 #include "net/TlsPolicy.h"
-#include "synergy/protocol/ProtocolTypes.h"
 
 #include <QCoreApplication>
 #include <QDebug>
@@ -294,6 +295,15 @@ QString Settings::cleanComputerName(const QString &name)
 
 QVariant Settings::defaultValue(const QString &key)
 {
+  if ((key == Log::File || key == Log::ToFile || key == Log::Level || key == Log::GuiDebug || key == Daemon::LogLevel) &&
+      !synergy::runtime::isIsolatedRuntime() && synergy::usesManagedRuntimeLogs()) {
+    if (key == Log::File)
+      return synergy::managedRuntimeLogDirectory(synergy::RuntimeLogRole::Core);
+    if (key == Log::ToFile || key == Log::GuiDebug)
+      return true;
+    return LogLevel::toOption(LogLevel::Level::Debug);
+  }
+
   if (m_defaultFalseValues.contains(key))
     return false;
 
@@ -503,6 +513,10 @@ QString Settings::logLevelText()
 
 void Settings::setValue(const QString &key, const QVariant &value)
 {
+  if ((key == Log::File || key == Log::ToFile) && !synergy::runtime::isIsolatedRuntime() &&
+      synergy::usesManagedRuntimeLogs()) {
+    return;
+  }
 #ifdef Q_OS_WIN
   if (isWindowsServiceCore() || ((key == Log::File || key == Daemon::LogFile) && isWindowsInstalledLayout()))
     return;
@@ -540,6 +554,10 @@ QVariant Settings::value(const QString &key)
       return defaultValue(key);
   }
 #endif
+  if ((key == Log::File || key == Log::ToFile) && !synergy::runtime::isIsolatedRuntime() &&
+      synergy::usesManagedRuntimeLogs()) {
+    return defaultValue(key);
+  }
   // QSettings can reopen its backing file when another process changes it.
   // Keep the managed input stable for each actual read by the service core.
 #ifdef Q_OS_WIN
