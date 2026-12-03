@@ -7,6 +7,12 @@ build_dir=${1:-build-coverage}
 coverage_dir="$build_dir/coverage"
 mkdir -p "$coverage_dir/profiles"
 
+active_developer_dir=$(xcode-select -p)
+if test "$active_developer_dir" != "${DEVELOPER_DIR:?}"; then
+  echo "selected developer directory differs from DEVELOPER_DIR: $active_developer_dir" >&2
+  exit 1
+fi
+
 profdata=$(xcrun --find llvm-profdata)
 cov=$(xcrun --find llvm-cov)
 objdump=$(xcrun --find llvm-objdump)
@@ -14,11 +20,26 @@ clang=$(xcrun --find clang)
 cxx=$(xcrun --find clang++)
 for tool in "$profdata" "$cov" "$objdump" "$clang" "$cxx"; do
   test -x "$tool"
+  case "$tool" in
+    "$active_developer_dir"/*) ;;
+    *)
+      echo "coverage tool is outside selected developer directory: $tool" >&2
+      exit 1
+      ;;
+  esac
 done
+if ! "$cov" export --help 2>&1 | grep -F -- "--empty-profile" > /dev/null; then
+  echo "selected llvm-cov lacks required --empty-profile support" >&2
+  exit 1
+fi
 
 {
   git rev-parse HEAD HEAD^{tree}
   git status --porcelain=v1 --untracked-files=no
+  printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR"
+  printf 'xcode-select=%s\n' "$active_developer_dir"
+  printf 'clang=%s\nclang++=%s\nllvm-profdata=%s\nllvm-cov=%s\nllvm-objdump=%s\n' \
+    "$clang" "$cxx" "$profdata" "$cov" "$objdump"
   "$clang" --version
   "$profdata" --version
   "$cov" --version

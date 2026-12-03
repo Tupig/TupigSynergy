@@ -12,6 +12,7 @@ class MacosCoverageContract(unittest.TestCase):
         self.assertIn("pull_request:", workflow)
         self.assertIn("paths:", workflow)
         self.assertIn("runs-on: macos-15", workflow)
+        self.assertIn("DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer", workflow)
         self.assertIn("name: macos-arm64-native-coverage", workflow)
         self.assertIn("retention-days: 90", workflow)
         for path in ("profiles/*.profraw", "*.profdata", "*.lcov", "*.json", "object-lcov/", "object-maps.jsonl.gz"):
@@ -25,6 +26,9 @@ class MacosCoverageContract(unittest.TestCase):
         self.assertIn("-DCMAKE_OBJC_FLAGS=\"$flags\"", script)
         self.assertIn("-DCMAKE_OBJCXX_FLAGS=\"$flags\"", script)
         self.assertIn('DYLD_FRAMEWORK_PATH="${QT_ROOT_DIR:?}/lib', script)
+        self.assertIn('xcode-select -p', script)
+        self.assertIn('"$cov" export --help', script)
+        self.assertIn("--empty-profile", script)
 
     def test_collector_emits_zero_and_executed_source_object_evidence(self):
         collector = (ROOT / "scripts/ci/macos-coverage-objects.py").read_text()

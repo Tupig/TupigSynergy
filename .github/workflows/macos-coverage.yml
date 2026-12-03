@@ -23,6 +23,8 @@ jobs:
   macos-coverage:
     runs-on: macos-15
     timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
     permissions:
       contents: read
     steps:
