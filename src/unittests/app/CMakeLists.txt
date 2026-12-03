@@ -150,6 +150,18 @@ create_test(
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/app"
 )
 
+# Exercises command-line parsing only; it never starts the core executable or
+# selects a settings file.
+create_test(
+  NAME CoreArgParserTests
+  DEPENDS app
+  LIBS arch base io ${extra_libs}
+  SOURCE CoreArgParserTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/app"
+)
+target_sources(CoreArgParserTests PRIVATE ${CMAKE_SOURCE_DIR}/src/apps/synergy-core/CoreArgParser.cpp)
+target_include_directories(CoreArgParserTests PRIVATE ${CMAKE_SOURCE_DIR}/src/apps/synergy-core)
+
 if(BUILD_X11_SUPPORT)
   create_test(
     NAME X11LayoutParserTests
