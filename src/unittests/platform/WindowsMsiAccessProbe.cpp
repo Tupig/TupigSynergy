@@ -85,9 +85,14 @@ bool probe(const Path &root, bool hasPlugins)
   const auto gui = bin / L"synergy.exe";
   const auto logs = root / L"logs";
   const auto service = logs / L"service";
+  const auto user = root / L"user";
+  const auto accounts = user / L"accounts";
+  const auto defaults = user / L"defaults";
   bool passed = expectAccess("bin read", bin, FILE_LIST_DIRECTORY, true);
   passed &= expectAccess("GUI execute", gui, FILE_EXECUTE, true);
   passed &= expectAccess("account log subdirectory creation", logs / L"accounts", FILE_ADD_SUBDIRECTORY, true);
+  passed &= expectAccess("account settings subdirectory creation", accounts, FILE_ADD_SUBDIRECTORY, true);
+  passed &= expectAccess("default settings read", defaults, FILE_LIST_DIRECTORY, true);
   passed &= expectAccess("service log read", service, FILE_LIST_DIRECTORY, true);
   passed &= expectAccess("install parent delete-child", root.parent_path(), FILE_DELETE_CHILD, false);
 
@@ -96,6 +101,8 @@ bool probe(const Path &root, bool hasPlugins)
         DWORD{WRITE_OWNER}}) {
     passed &= expectAccess("install root", root, access, false);
     passed &= expectAccess("bin", bin, access, false);
+    passed &= expectAccess("user root", user, access, false);
+    passed &= expectAccess("default settings", defaults, access, false);
     passed &= expectAccess("service logs", service, access, false);
     if (hasPlugins)
       passed &= expectAccess("plugins", root / L"plugins", access, false);

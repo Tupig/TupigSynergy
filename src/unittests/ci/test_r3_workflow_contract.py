@@ -1468,6 +1468,54 @@ class GitHubDeliverySuccessorContract(unittest.TestCase):
                 result = gate_case(event, package, platform, flags, statuses(flags))
                 self.assertNotEqual(result.returncode, 0, "final gate trusted a wrong or malformed plan")
 
+    def test_msi_managed_user_tree_and_isolated_smoke_profile_contract(self):
+        runtime_directories = (ROOT / "deploy/windows/wix-runtime-directories.wxs.in").read_text()
+        verifier = (ROOT / "scripts/ci/verify-package-windows.cmake").read_text()
+        msi_tables = (ROOT / "scripts/ci/verify-msi-install-root.cmake").read_text()
+        lifecycle = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_text()
+        access_probe = (ROOT / "src/unittests/platform/WindowsMsiAccessProbe.cpp").read_text()
+
+        # The installed marker switches Windows settings to these managed paths.
+        # They must exist before an unprivileged GUI, service, or service child
+        # tries to open its configuration, state, or staged service input.
+        for directory in (
+                'Id="SynergyUser" Name="user"',
+                'Id="SynergyUserAccounts" Name="accounts"',
+                'Id="SynergyUserShared" Name="shared"',
+                'Id="SynergyServiceInput" Name="service-input"',
+                'Id="SynergyUserService" Name="service"',
+                'Id="SynergyUserDefaults" Name="defaults"'):
+            self.assertIn(directory, runtime_directories)
+        for component in (
+                'Id="SynergyUserAccountsPermissions" Directory="SynergyUserAccounts"',
+                'Id="SynergyServiceInputPermissions" Directory="SynergyServiceInput"',
+                'Id="SynergyUserServicePermissions" Directory="SynergyUserService"',
+                'Id="SynergyUserDefaultsPermissions" Directory="SynergyUserDefaults"'):
+            self.assertIn(component, runtime_directories)
+
+        expected_smoke_directories = (
+            '"${PACKAGE_ROOT}/user/accounts"',
+            '"${PACKAGE_ROOT}/user/shared/service-input"',
+            '"${PACKAGE_ROOT}/user/service"',
+            '"${PACKAGE_ROOT}/user/defaults"',
+        )
+        for directory in expected_smoke_directories:
+            self.assertIn(directory, verifier)
+        self.assertIn('if(PACKAGE_KIND STREQUAL "msi")', verifier)
+        self.assertIn('set(ENV{QT_FORCE_STDERR_LOGGING} "1")', verifier)
+        self.assertIn('set(ENV{QT_DEBUG_PLUGINS} "1")', verifier)
+        self.assertIn('MSI_RUNTIME_CONTRACT missing Directory/${directory}', msi_tables)
+        self.assertIn('MSI_RUNTIME_CONTRACT missing CreateFolder/${directory}', msi_tables)
+        self.assertIn('MSI_RUNTIME_CONTRACT missing MsiLockPermissionsEx/${directory}', msi_tables)
+        for directory in (
+                "SynergyUser", "SynergyUserAccounts", "SynergyUserShared", "SynergyServiceInput",
+                "SynergyUserService", "SynergyUserDefaults"):
+            self.assertIn('_runtime_directory(' + directory, msi_tables)
+        for directory in ("user", "user\\accounts", "user\\shared", "user\\shared\\service-input",
+                          "user\\service", "user\\defaults"):
+            self.assertIn('"%install_root%\\' + directory + '"', lifecycle)
+        self.assertIn('account settings subdirectory creation', access_probe)
+
     def test_actual_diagnostic_validation_precedes_reads_writes_and_failure_upload(self):
         self.assertTrue(DIAGNOSTIC_HELPER.is_file(), "required internal diagnostic path validator is missing")
         DIAGNOSTIC_HELPER.read_bytes().decode("ascii")

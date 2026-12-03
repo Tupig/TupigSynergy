@@ -645,6 +645,12 @@ if(RUN_SMOKE)
   # GUI startup never reads the real user's legacy registry settings.
   set(_profile "${PACKAGE_ROOT}/verification-profile")
   file(MAKE_DIRECTORY "${_profile}/AppData/Roaming/TuPig Synergy" "${_profile}/state" "${_bin}/settings")
+  if(PACKAGE_KIND STREQUAL "msi")
+    # This emulates only MSI CreateFolder rows in the disposable extraction.
+    # verify-msi-install-root.cmake independently proves the actual MSI rows.
+    file(MAKE_DIRECTORY "${PACKAGE_ROOT}/user/accounts" "${PACKAGE_ROOT}/user/shared/service-input"
+      "${PACKAGE_ROOT}/user/service" "${PACKAGE_ROOT}/user/defaults")
+  endif()
   file(WRITE "${_profile}/AppData/Roaming/TuPig Synergy/TuPig Synergy.extra.conf"
     "[migration]\nschemaVersion=2147483647\nnotifiedFor=2147483647\n[scope]\npreferSystem=false\n")
   file(WRITE "${_bin}/settings/TuPig Synergy.conf" "[core]\ncomputerName=synthetic-package-check\n")
@@ -659,6 +665,8 @@ if(RUN_SMOKE)
   unset(ENV{QML_IMPORT_PATH})
   unset(ENV{QML2_IMPORT_PATH})
   unset(ENV{QT_QPA_PLATFORM})
+  set(ENV{QT_FORCE_STDERR_LOGGING} "1")
+  set(ENV{QT_DEBUG_PLUGINS} "1")
   execute_process(COMMAND "${_bin}/synergy.exe" --version WORKING_DIRECTORY "${_profile}"
     RESULT_VARIABLE _result OUTPUT_VARIABLE _stdout ERROR_VARIABLE _stderr TIMEOUT 20)
   if(NOT _result EQUAL 0)

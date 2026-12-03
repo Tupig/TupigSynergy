@@ -116,6 +116,13 @@ if not exist "%install_root%\licenses\LICENSE" (
     echo ERROR: missing installed licenses\LICENSE
     goto :failed
 )
+set "stage=runtime_directories"
+call :verify_runtime_directory "%install_root%\user" user || goto :failed
+call :verify_runtime_directory "%install_root%\user\accounts" user-accounts || goto :failed
+call :verify_runtime_directory "%install_root%\user\shared" user-shared || goto :failed
+call :verify_runtime_directory "%install_root%\user\shared\service-input" user-service-input || goto :failed
+call :verify_runtime_directory "%install_root%\user\service" user-service || goto :failed
+call :verify_runtime_directory "%install_root%\user\defaults" user-defaults || goto :failed
 set "stage=service"
 "%system_bin%\sc.exe" qc "%service_name%" > "%evidence%\service.txt" || goto :failed
 "%system_bin%\find.exe" /i "%install_root%\bin\synergy.exe" "%evidence%\service.txt" >nul || goto :failed
@@ -314,6 +321,12 @@ popd
 if not "%acl_result%"=="0" exit /b 1
 cmake "-DACL_PATH=%evidence%\%~2-acl.sddl" "-DPROGRAM_DIRECTORY=%~2" -P "%~dp0verify-msi-runtime-acl.cmake" > "%evidence%\%~2-acl-check.txt" 2>&1
 exit /b %ERRORLEVEL%
+
+:verify_runtime_directory
+if not exist "%~1\." exit /b 1
+"%system_bin%\icacls.exe" "%~1" > "%evidence%\%~2-acl.txt" || exit /b 1
+"%system_bin%\findstr.exe" /i /l /c:"SYSTEM" /c:"BUILTIN\Administrators" "%evidence%\%~2-acl.txt" >nul || exit /b 1
+exit /b 0
 
 :await_running_service
 set /a service_wait=0
