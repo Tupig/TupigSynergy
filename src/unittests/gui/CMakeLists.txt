@@ -229,8 +229,8 @@ endif()
 # Six language/width groups exercise every tab, with time for layout to settle.
 # The individual geometry and interaction deadlines stay in the test cases.
 if(WIN32)
-  # On GitHub's Windows runner the final layout row was still running at 120s.
-  set_tests_properties(MainWindowFlowTests PROPERTIES TIMEOUT 150)
+  # Native Windows CI was still completing test rows at the 150-second limit.
+  set_tests_properties(MainWindowFlowTests PROPERTIES TIMEOUT 180)
 elseif(APPLE)
   set_tests_properties(MainWindowFlowTests PROPERTIES TIMEOUT 120)
 else()
