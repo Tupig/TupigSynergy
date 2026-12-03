@@ -42,10 +42,14 @@ mkdir -p "$probe_dir"
 printf 'int main(void) { return 0; }\n' > "$probe_dir/empty-profile-probe.c"
 "$clang" -isysroot "$sdk" -fprofile-instr-generate -fcoverage-mapping \
   "$probe_dir/empty-profile-probe.c" -o "$probe_dir/empty-profile-probe"
-"$cov" export --format=lcov "-object=$probe_dir/empty-profile-probe" --empty-profile \
+printf '__tupig_coverage_empty_sentinel_not_a_product_symbol__\n# Func Hash:\n0\n# Num Counters:\n1\n# Counter Values:\n0\n' \
+  > "$probe_dir/empty-profile-sentinel.proftext"
+"$profdata" merge -o "$probe_dir/empty-profile-sentinel.profdata" "$probe_dir/empty-profile-sentinel.proftext"
+"$cov" export --format=lcov "-object=$probe_dir/empty-profile-probe" \
+  "-instr-profile=$probe_dir/empty-profile-sentinel.profdata" \
   > "$probe_dir/empty-profile-probe.lcov"
 if ! test -s "$probe_dir/empty-profile-probe.lcov"; then
-  echo "selected llvm-cov could not emit empty-profile LCOV" >&2
+  echo "selected llvm-cov could not emit sentinel empty-profile LCOV" >&2
   exit 1
 fi
 

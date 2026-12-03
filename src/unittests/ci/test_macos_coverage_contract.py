@@ -30,7 +30,9 @@ class MacosCoverageContract(unittest.TestCase):
         self.assertIn('"$cov" export --help-hidden', script)
         self.assertIn('toolchain-probe', script)
         self.assertIn('"$clang" -isysroot "$sdk"', script)
-        self.assertIn("--empty-profile", script)
+        self.assertIn("__tupig_coverage_empty_sentinel_not_a_product_symbol__", script)
+        self.assertIn('"$profdata" merge', script)
+        self.assertNotIn("--empty-profile", script)
 
     def test_collector_emits_zero_and_executed_source_object_evidence(self):
         collector = (ROOT / "scripts/ci/macos-coverage-objects.py").read_text()
