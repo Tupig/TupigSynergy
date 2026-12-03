@@ -6,11 +6,13 @@
 
 #include "Win32DropDataTests.h"
 
+#include "MSWindowsDropSource.h"
+#include "MSWindowsDropTarget.h"
 #include "Win32DropData.h"
+#include "base/FinalAction.h"
 
-#define WIN32_LEAN_AND_MEAN
 #include <ShlObj.h>
-#include <Windows.h>
+#include <shellapi.h>
 
 #include <cstring>
 #include <string>
@@ -250,6 +252,70 @@ void Win32DropDataTests::buildDropFileBlockRoundTrips()
 void Win32DropDataTests::buildDropFileBlockRejectsEmpty()
 {
   QVERIFY(synergy::win32::buildDropFileBlock({}).empty());
+}
+
+void Win32DropDataTests::dropDataObjectTransfersIndependentFileLists()
+{
+  FORMATETC format{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+  STGMEDIUM first{};
+  STGMEDIUM second{};
+  const auto releaseMedia = synergy::finally([&] {
+    if (first.tymed == TYMED_HGLOBAL && second.tymed == TYMED_HGLOBAL && first.hGlobal == second.hGlobal)
+      second = {};
+    ReleaseStgMedium(&first);
+    ReleaseStgMedium(&second);
+  });
+  {
+    MSWindowsDropDataObject source({"C:\\Temp\\\u7167\u7247.png"});
+    QCOMPARE(source.QueryGetData(&format), S_OK);
+    QCOMPARE(source.GetData(&format, &first), S_OK);
+    QCOMPARE(source.GetData(&format, &second), S_OK);
+    QCOMPARE(first.tymed, DWORD{TYMED_HGLOBAL});
+    QCOMPARE(second.tymed, DWORD{TYMED_HGLOBAL});
+    QVERIFY(first.hGlobal != second.hGlobal);
+  }
+
+  constexpr auto countFiles = static_cast<UINT>(-1);
+  const auto firstDrop = reinterpret_cast<HDROP>(first.hGlobal);
+  QCOMPARE(DragQueryFileW(firstDrop, countFiles, nullptr, 0), 1u);
+  ReleaseStgMedium(&first);
+  first = {};
+
+  const auto secondDrop = reinterpret_cast<HDROP>(second.hGlobal);
+  QCOMPARE(DragQueryFileW(secondDrop, countFiles, nullptr, 0), 1u);
+  const QString expected = QStringLiteral("C:\\Temp\\\u7167\u7247.png");
+  std::vector<wchar_t> path(static_cast<size_t>(expected.size()) + 1);
+  const auto length = DragQueryFileW(secondDrop, 0, path.data(), static_cast<UINT>(path.size()));
+  QCOMPARE(static_cast<qsizetype>(length), expected.size());
+  QCOMPARE(QString::fromWCharArray(path.data(), length), expected);
+}
+
+void Win32DropDataTests::dropTargetCapturesFinalPayload()
+{
+  MSWindowsDropDataObject entering({"C:\\Temp\\preview.txt"});
+  MSWindowsDropDataObject dropped({"C:\\Temp\\final.txt", "D:\\other.txt"});
+  MSWindowsDropDataObject empty(std::vector<std::string>{});
+  MSWindowsDropTarget target;
+  DWORD effect = DROPEFFECT_NONE;
+
+  QCOMPARE(target.DragEnter(&entering, 0, {}, &effect), S_OK);
+  QCOMPARE(effect, DWORD{DROPEFFECT_COPY});
+  QVERIFY(target.allowDrop());
+  QCOMPARE(target.draggingPaths(), std::vector<std::string>{"C:\\Temp\\preview.txt"});
+
+  QCOMPARE(target.Drop(&dropped, 0, {}, &effect), S_OK);
+  QCOMPARE(effect, DWORD{DROPEFFECT_COPY});
+  QVERIFY(!target.allowDrop());
+  const std::vector<std::string> finalPaths{"C:\\Temp\\final.txt", "D:\\other.txt"};
+  QCOMPARE(target.draggingPaths(), finalPaths);
+
+  QCOMPARE(target.DragEnter(&empty, 0, {}, &effect), S_OK);
+  QCOMPARE(effect, DWORD{DROPEFFECT_NONE});
+  QVERIFY(!target.allowDrop());
+  QVERIFY(target.draggingPaths().empty());
+  QCOMPARE(target.Drop(&dropped, 0, {}, &effect), S_OK);
+  QCOMPARE(effect, DWORD{DROPEFFECT_NONE});
+  QVERIFY(target.draggingPaths().empty());
 }
 
 QTEST_MAIN(Win32DropDataTests)
