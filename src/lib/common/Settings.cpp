@@ -295,7 +295,8 @@ QString Settings::cleanComputerName(const QString &name)
 
 QVariant Settings::defaultValue(const QString &key)
 {
-  if ((key == Log::File || key == Log::ToFile || key == Log::Level || key == Log::GuiDebug || key == Daemon::LogLevel) &&
+  if ((key == Log::File || key == Log::ToFile || key == Log::Level || key == Log::GuiDebug || key == Daemon::LogLevel
+      ) &&
       !synergy::runtime::isIsolatedRuntime() && synergy::usesManagedRuntimeLogs()) {
     if (key == Log::File)
       return synergy::managedRuntimeLogDirectory(synergy::RuntimeLogRole::Core);
