@@ -14,9 +14,6 @@
 #include "common/ExitCodes.h"
 #include "common/IpcToken.h"
 #include "common/Settings.h"
-#ifdef Q_OS_WIN
-#include "platform/win32/WindowsDataPaths.h"
-#endif
 #include "common/VersionInfo.h"
 #include "ipc/DaemonIpcServer.h"
 
@@ -35,14 +32,9 @@
 
 using namespace synergy::core;
 
-static void handleError(const char *message = "Unrecognized error.");
+void handleError(const char *message = "Unrecognized error.");
 
-#ifdef SYNERGY_UNIFIED_WINDOWS_MAIN
-namespace synergy::windows {
-int runService(int argc, char **argv)
-#else
 int main(int argc, char **argv)
-#endif
 {
 #if defined(Q_OS_WIN)
   ArchMiscWindows::guardRuntimeVersion();
@@ -66,13 +58,10 @@ int main(int argc, char **argv)
   // binary otherwise shows the four-part FILEVERSION resource (1.21.2.<tweak>).
   QCoreApplication::setApplicationVersion(QString::fromUtf8(kDisplayVersion));
 
-  auto arguments = QCoreApplication::arguments();
-#ifdef SYNERGY_UNIFIED_WINDOWS_MAIN
-  arguments.removeAt(1);
-#endif
-  for (const auto &arg : arguments.mid(1)) {
+  for (int i = 1; i < argc; ++i) {
+    const auto arg = QString::fromLocal8Bit(argv[i]);
     if (arg == QLatin1String("--version") || arg == QLatin1String("-v")) {
-      // Match the version reported by the GUI and core roles.
+      // Release builds set this to X.Y.Z. Do not prefix "Daemon" or a dev suffix.
       fputs(kDisplayVersion, stdout);
       fputc('\n', stdout);
       fflush(stdout);
@@ -87,23 +76,13 @@ int main(int argc, char **argv)
   const auto foregroundOption = QCommandLineOption({"f", "foreground"}, "Run in the foreground (show console)");
   parser.addOption(foregroundOption);
 
-  parser.process(arguments);
-
-#ifdef SYNERGY_UNIFIED_WINDOWS_MAIN
-  if (Settings::isPortableMode()) {
-    fputs("The portable application does not run the Windows service.\n", stderr);
-    return s_exitArgs;
-  }
-#endif
+  parser.process(app);
 
   if (parser.isSet(foregroundOption)) {
     daemon.setForeground();
   }
 
   // Depends on whether foreground option was set.
-#ifdef Q_OS_WIN
-  Settings::setWindowsServiceMode();
-#endif
   daemon.initLogging();
 
   // Important: Log the app name and version number to the log file daemon app has initialized
@@ -135,26 +114,23 @@ int main(int argc, char **argv)
       handleError("ipc server failed to listen");
       return s_exitFailed;
     }
-    if (Settings::isWindowsInstalledLayout() &&
-        !synergy::restrictSystemDirectoryPermissions(Settings::windowsServiceInputDirectory(), false)) {
-      handleError("cannot secure the Windows service input directory");
-      return s_exitFailed;
-    }
     daemon.connectIpcServer(ipcServer);
 
     // Token files may be created before anyone is logged on. Only SYSTEM can
-    // see the console user, so refresh access on logon, logout, and user
-    // switches, including logon inside an already active session.
+    // see the console session, so the service refreshes both ACLs when the
+    // active console session changes (logon, logout, switch user) instead of
+    // rewriting the DACLs every second.
     QTimer tokenAccessTimer;
-    QObject::connect(&tokenAccessTimer, &QTimer::timeout, &app, [previousSid = std::wstring{}]() mutable {
-      const auto sid = synergy::platform::windowsConsoleUserSid();
-      if (sid == previousSid) {
+    QObject::connect(&tokenAccessTimer, &QTimer::timeout, &app, [] {
+      static constexpr DWORD kNoConsoleSession = 0xFFFFFFFF;
+      static DWORD lastSessionId = kNoConsoleSession;
+      const DWORD sessionId = WTSGetActiveConsoleSessionId();
+      if (sessionId == lastSessionId) {
         return;
       }
-      previousSid = sid;
-      if (Settings::isWindowsInstalledLayout()) {
-        synergy::restrictSystemDirectoryPermissions(Settings::settingsPath());
-        synergy::restrictSystemDirectoryPermissions(Settings::windowsServiceInputDirectory(), false);
+      lastSessionId = sessionId;
+      if (sessionId == kNoConsoleSession) {
+        return;
       }
       synergy::refreshIpcTokenAccess(QString::fromLatin1(kDaemonIpcName));
       synergy::refreshIpcTokenAccess(QString::fromLatin1(kCoreIpcName));
@@ -180,9 +156,7 @@ int main(int argc, char **argv)
   }
 }
 
-#ifdef SYNERGY_UNIFIED_WINDOWS_MAIN
-} // namespace synergy::windows
-#elif defined(Q_OS_WIN)
+#if defined(Q_OS_WIN)
 // Win32 subsystem entry point (simply forwards to main).
 // We need this because using regular main under the Win32 subsystem results in empty args.
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
@@ -192,7 +166,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
 
 #endif
 
-static void handleError(const char *message)
+void handleError(const char *message)
 {
   // Always print error to stdout in case run as CLI program.
   LOG_ERR("%s", message);

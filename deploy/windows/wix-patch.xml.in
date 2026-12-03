@@ -1,11 +1,10 @@
 <CPackWiXPatch>
-  <CPackWiXFragment Id="CM_CP_bin.@CMAKE_PROJECT_NAME@.exe">
+  <CPackWiXFragment Id="CM_CP_bin.@CMAKE_PROJECT_NAME@_daemon.exe">
     <ServiceInstall
       Id="ServiceInstall"
       Name="@CMAKE_PROJECT_PROPER_NAME@"
       DisplayName="@CMAKE_PROJECT_PROPER_NAME@"
       Description="Runs the Core process on secure desktops (UAC prompts, login screen, etc)."
-      Arguments="--service"
       ErrorControl="normal"
       Start="auto"
       Type="ownProcess">
@@ -18,6 +17,10 @@
       />
     </ServiceInstall>
     <ServiceControl Id="ServiceControl" Name="@CMAKE_PROJECT_PROPER_NAME@" Remove="uninstall" Start="install" Stop="both" Wait="yes"/>
+    <RemoveFile Id="RmOldLog" On="install" Name="@CMAKE_PROJECT_NAME@-daemon.log"/>
+  </CPackWiXFragment>
+
+  <CPackWiXFragment Id="CM_CP_bin.@SYNERGY_GUI_EXE_NAME@.exe">
     <Shortcut
       Id="DesktopShortcut"
       Directory="DesktopFolder"
@@ -25,40 +28,40 @@
       Target="[INSTALL_ROOT]bin\synergy.exe"
       WorkingDirectory="INSTALL_ROOT"
       Advertise="no" />
-    <firewall:FirewallException Id="SharingFirewallException" Name="@CMAKE_PROJECT_PROPER_NAME@" Program="[INSTALL_ROOT]bin\synergy.exe" Scope="any"/>
+  </CPackWiXFragment>
+
+  <CPackWiXFragment Id="CM_CP_bin.@CMAKE_PROJECT_NAME@_core.exe">
+    <firewall:FirewallException Id="ServerFirewallException" Name="@CMAKE_PROJECT_PROPER_NAME@ Server" Program="[INSTALL_ROOT]bin\@CMAKE_PROJECT_NAME@-core.exe" Scope="any"/>
+    <firewall:FirewallException Id="ClientFirewallException" Name="@CMAKE_PROJECT_PROPER_NAME@ Client" Program="[INSTALL_ROOT]bin\@CMAKE_PROJECT_NAME@-core.exe" Scope="any"/>
   </CPackWiXFragment>
 
   <CPackWiXFragment Id="#PRODUCTFEATURE">
-    <ComponentGroupRef Id="SynergyWritableDirectories" />
+    <ComponentGroupRef Id="SynergyLogDirectories" />
+    <ComponentGroupRef Id="SynergyRuntimeDirectories" />
   </CPackWiXFragment>
 
   <CPackWiXFragment Id="#PRODUCT">
-    <util:RestartResource Id="SharingServiceRestartResource" ServiceName="@CMAKE_PROJECT_PROPER_NAME@" />
-    <util:RestartResource Id="SharingExecutableRestartResource" Path="[INSTALL_ROOT]bin\synergy.exe" />
-    <util:RestartResource Id="LegacyGuiRestartResource" Path="[INSTALL_ROOT]synergy.exe" />
-    <util:RestartResource Id="LegacyCoreRestartResource" Path="[INSTALL_ROOT]synergy-core.exe" />
-    <Binary Id="SynergyInstallActions" SourceFile="@CMAKE_BINARY_DIR@/windows-install-tools/synergy-install-actions.dll" />
-    <CustomAction Id="ValidateInstallRoot" BinaryRef="SynergyInstallActions" DllEntry="ValidateInstallRoot"
-      Execute="immediate" Return="check" />
-    <Property Id="SYNERGY_REMOVE_DATA" Secure="yes" />
-    <Property Id="MsiHiddenProperties" Value="RollbackDataRemoval;StageDataRemoval;CommitDataRemoval" />
-    <CustomAction Id="PrepareDataRemoval" BinaryRef="SynergyInstallActions" DllEntry="PrepareDataRemoval"
-      Execute="immediate" Return="check" />
-    <CustomAction Id="RollbackDataRemoval" BinaryRef="SynergyInstallActions" DllEntry="RollbackDataRemoval"
-      Execute="rollback" Impersonate="no" Return="check" HideTarget="yes" />
-    <CustomAction Id="StageDataRemoval" BinaryRef="SynergyInstallActions" DllEntry="StageDataRemoval"
-      Execute="deferred" Impersonate="no" Return="check" HideTarget="yes" />
-    <CustomAction Id="CommitDataRemoval" BinaryRef="SynergyInstallActions" DllEntry="CommitDataRemoval"
-      Execute="commit" Impersonate="no" Return="ignore" HideTarget="yes" />
+    <Property Id="INSTALL_ROOT" Secure="yes" />
+    <Binary Id="SynergyInstallRoot" SourceFile="@SYNERGY_INSTALL_ROOT_HELPER@" />
+    <CustomAction Id="SynergyResolveInstallRoot" BinaryRef="SynergyInstallRoot"
+      DllEntry="SynergyResolveInstallRoot" Execute="immediate" Return="check" />
+    <CustomAction Id="SynergyGuardInstallRoot" BinaryRef="SynergyInstallRoot"
+      DllEntry="SynergyGuardInstallRoot" Execute="immediate" Return="check" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALL_ROOT]" After="CostFinalize" />
+    <InstallUISequence>
+      <Custom Action="SynergyResolveInstallRoot" Sequence="60" />
+    </InstallUISequence>
     <InstallExecuteSequence>
-      <Custom Action="ValidateInstallRoot" Before="InstallValidate" Condition="NOT (REMOVE=&quot;ALL&quot;)" />
-      <Custom Action="PrepareDataRemoval" After="InstallValidate"
-        Condition="(NOT Installed AND WIX_UPGRADE_DETECTED) OR (Installed AND REMOVE=&quot;ALL&quot; AND SYNERGY_REMOVE_DATA=1 AND NOT UPGRADINGPRODUCTCODE)" />
-      <Custom Action="RollbackDataRemoval" After="StopServices" Condition="RollbackDataRemoval" />
-      <Custom Action="StageDataRemoval" After="RollbackDataRemoval" Condition="StageDataRemoval" />
-      <Custom Action="CommitDataRemoval" After="StageDataRemoval" Condition="CommitDataRemoval" />
+      <Custom Action="SynergyResolveInstallRoot" Sequence="60" />
+      <Custom Action="SynergyGuardInstallRoot" Sequence="1050" />
     </InstallExecuteSequence>
+    <util:RestartResource Id="SharingServiceRestartResource" ServiceName="@CMAKE_PROJECT_PROPER_NAME@" />
+    <util:RestartResource Id="LegacyGuiRestartResource" Path="[INSTALL_ROOT]synergy.exe" />
+    <util:RestartResource Id="LegacyCoreRestartResource" Path="[INSTALL_ROOT]@CMAKE_PROJECT_NAME@-core.exe" />
+    <util:RestartResource Id="SharingGuiRestartResource" Path="[INSTALL_ROOT]bin\synergy.exe" />
+    <util:RestartResource Id="SharingCoreRestartResource" Path="[INSTALL_ROOT]bin\@CMAKE_PROJECT_NAME@-core.exe" />
     <UI>
+       <Error Id="25001" Message="!(loc.SynergyRejectInstallRoot)" />
        <Error Id="1610" Message="!(loc.UpdateFilesRequireRestart)" />
        <Error Id="1611" Message="!(loc.UpdateCouldNotCloseApplications)" />
        <Publish Dialog="ExitDialog"

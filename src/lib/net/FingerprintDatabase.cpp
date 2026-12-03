@@ -18,12 +18,6 @@
 #include <QSaveFile>
 #include <QTextStream>
 
-#ifdef Q_OS_WIN
-#include "platform/win32/WindowsDataPaths.h"
-
-#include <optional>
-#endif
-
 void FingerprintDatabase::read(const QString &path)
 {
   QFile file(path);
@@ -132,7 +126,7 @@ bool FingerprintDatabase::isTrusted(const Fingerprint &fingerprint) const
   return m_fingerprints.contains(fingerprint);
 }
 
-bool fingerprintIsTrusted(const Fingerprint &fingerprint, const QString &databasePath, bool protectWindowsServiceInputs)
+bool fingerprintIsTrusted(const Fingerprint &fingerprint, const QString &databasePath)
 {
   if (!fingerprint.isValid())
     return false;
@@ -141,18 +135,6 @@ bool fingerprintIsTrusted(const Fingerprint &fingerprint, const QString &databas
   LOG_DEBUG("peer fingerprint: %s", qPrintable(formatted));
   ipcSendToClient(QStringLiteral("peerFingerprint"), formatted);
 
-#ifdef Q_OS_WIN
-  std::optional<synergy::platform::WindowsServiceInputPin> pinnedInput;
-  if (protectWindowsServiceInputs) {
-    pinnedInput.emplace(databasePath);
-    if (!pinnedInput->isValid()) {
-      LOG_WARN(QT_TRANSLATE_NOOP("EngineLogMessages", "fingerprint does not match trusted fingerprint"));
-      return false;
-    }
-  }
-#else
-  Q_UNUSED(protectWindowsServiceInputs);
-#endif
   FingerprintDatabase db;
   db.read(databasePath);
   if (QFile::exists(databasePath) && db.fingerprints().empty()) {

@@ -22,6 +22,4 @@ struct TlsConfig
   std::string trustedClientsDbPath;
   //! TOFU database of accepted server fingerprints (client side).
   std::string trustedServersDbPath;
-  //! Open managed Windows service files while their paths are pinned.
-  bool protectWindowsServiceInputs = false;
 };

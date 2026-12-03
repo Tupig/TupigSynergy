@@ -6,6 +6,7 @@
 
 #include "QtSocketFactoryTests.h"
 
+#include "app/ipc/CoreIpcServer.h"
 #include "arch/Arch.h"
 #include "base/Event.h"
 #include "base/EventQueue.h"
@@ -66,6 +67,7 @@ void QtSocketFactoryTests::initTestCase()
 #if defined(Q_OS_WIN)
   arch.init();
 #endif
+  static synergy::core::ipc::CoreIpcServer ipc(nullptr);
 
   QVERIFY(m_directory.isValid());
   m_testDir = m_directory.path();
@@ -144,6 +146,8 @@ void QtSocketFactoryTests::legacyNetworkFlagHonorsEnv()
 #if defined(Q_OS_WIN)
 void QtSocketFactoryTests::windowsQueueRetainsEventsDuringQtDispatch()
 {
+  // This case reads native event IDs itself, so it owns the sole Windows buffer.
+  m_events->adoptBuffer(nullptr);
   MSWindowsEventQueueBuffer queue(m_events);
   QVERIFY(queue.addEvent(19));
   QVERIFY(queue.addEvent(23));

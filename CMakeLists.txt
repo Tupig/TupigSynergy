@@ -210,7 +210,7 @@ if(MSVC)
   if(NOT _vcpkg_crt_linkage)
     # Last resort: vcpkg's naming convention. Its "-static" suffix means both
     # static libraries and a static CRT, which is what every triplet in
-    # triplets/overlay uses; anything else is dynamic.
+    # cmake/triplets/overlay uses; anything else is dynamic.
     if(VCPKG_TARGET_TRIPLET MATCHES "-static$")
       set(_vcpkg_crt_linkage "static")
     else()
@@ -416,10 +416,11 @@ endif()
 # Install paths
 include(GNUInstallDirs)
 if(WIN32)
-  set(CMAKE_INSTALL_BINDIR bin)
-  set(CMAKE_INSTALL_LIBDIR bin)
+  set(SYNERGY_WINDOWS_UPGRADE_GUID "027D1C8A-E7A5-4754-BB93-B2D45BFDBDC8")
+  set(CMAKE_INSTALL_BINDIR .)
+  set(CMAKE_INSTALL_LIBDIR .)
   set(CMAKE_INSTALL_DOCDIR docs)
-  set(CMAKE_INSTALL_LICENSE_DIR licenses)
+  set(CMAKE_INSTALL_LICENSE_DIR .)
   set(CMAKE_INSTALL_I18N_DIR translations)
 elseif(BUILD_OSX_BUNDLE)
   set(CMAKE_INSTALL_BINDIR ${CMAKE_PROJECT_PROPER_NAME}.app/Contents/MacOS)
@@ -433,7 +434,7 @@ endif()
 option(BUILD_GUI "Build GUI" ON)
 
 if(BUILD_GUI AND NOT QT_VERSION_MAJOR EQUAL 5)
-  add_subdirectory(translations)
+  add_subdirectory(src/translations)
 endif()
 
 add_subdirectory(src)
@@ -462,9 +463,7 @@ if(BUILD_GUI AND TARGET synergy AND SYNERGY_TRANSLATION_FILES)
 endif()
 
 option(BUILD_INSTALLER "Build installer" ON)
-if(BUILD_INSTALLER AND WIN32 AND NOT BUILD_GUI)
-  message(STATUS "Windows MSI and portable packaging require BUILD_GUI")
-elseif(BUILD_INSTALLER)
+if(BUILD_INSTALLER)
   add_subdirectory(deploy)
 endif()
 

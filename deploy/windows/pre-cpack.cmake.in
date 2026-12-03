@@ -3,47 +3,67 @@
 cmake_minimum_required(VERSION 3.21)
 
 set(_root "${CPACK_TEMPORARY_INSTALL_DIRECTORY}")
-set(_bin "${_root}/bin")
-set(_application "${_bin}/@CMAKE_PROJECT_NAME@.exe")
-if(NOT EXISTS "${_application}" OR NOT EXISTS "${_root}/uninstall.exe")
-  message(FATAL_ERROR "Windows staging requires bin/synergy.exe and uninstall.exe")
-endif()
+set(_bin "${_root}")
 if(CPACK_GENERATOR MATCHES "^(7Z|ZIP)$")
   set(_kind portable)
   # Ship a marker rather than the settings file itself: extracting a new
   # portable build over an existing folder must not overwrite the user's
   # configuration. The application creates the settings file on first run and
   # Settings::isPortableMode() also accepts the marker.
-  file(MAKE_DIRECTORY "${_bin}/settings")
-  file(WRITE "${_bin}/settings/@CMAKE_PROJECT_NAME@.portable"
+  file(MAKE_DIRECTORY "${_root}/settings")
+  file(WRITE "${_root}/settings/@CMAKE_PROJECT_NAME@.portable"
     "Portable mode marker. Keep this file next to the application.\n")
-  file(REMOVE "${_root}/uninstall.exe")
+  file(REMOVE "${_root}/@CMAKE_PROJECT_NAME@-daemon.exe" "${_root}/uninstall.exe")
   file(WRITE "${_root}/README.txt"
 "Portable @CMAKE_PROJECT_PROPER_NAME@: @CMAKE_PROJECT_VERSION@
 
-Open bin/synergy.exe. Keep bin/settings/ to retain portable settings.
-The portable version runs in desktop mode and does not register a service.
+Keep the settings/ folder next to the application to save settings locally.
+The portable version omits the daemon and does not support UAC or login screens.
 ")
 else()
   set(_kind msi)
-  file(WRITE "${_bin}/@CMAKE_PROJECT_NAME@.install" "Installed layout version 1\n")
+  set(_bin "${_root}/bin")
+  file(MAKE_DIRECTORY "${_bin}")
+  file(GLOB _root_binaries "${_root}/*.exe" "${_root}/*.dll")
+  foreach(_file IN LISTS _root_binaries)
+    get_filename_component(_name "${_file}" NAME)
+    file(RENAME "${_file}" "${_bin}/${_name}")
+  endforeach()
+  file(MAKE_DIRECTORY "${_root}/licenses")
+  file(WRITE "${_bin}/synergy.install" "TuPig Synergy MSI installation marker.\n")
+  foreach(_license IN ITEMS LICENSE LICENSE_EXCEPTION Lucide-Feather.txt)
+    file(RENAME "${_root}/${_license}" "${_root}/licenses/${_license}")
+  endforeach()
 endif()
 
 if("@QT_IS_SHARED@")
   if(NOT EXISTS "@DEPLOYQT@")
     message(FATAL_ERROR "Shared Qt packaging requires windeployqt")
   endif()
-  # The GUI, sharing core and service use the same executable and dependency
-  # closure. The native uninstaller does not use Qt.
-  execute_process(COMMAND "@DEPLOYQT@" --no-compiler-runtime --no-quick-import
-    --dir "${_bin}" --plugindir "${_root}/plugins"
-    --translationdir "${_root}/translations" "${_application}"
-    RESULT_VARIABLE _deployed)
-  if(NOT _deployed EQUAL 0)
-    message(FATAL_ERROR "windeployqt could not deploy ${_application}")
+  # Deploy every executable, including core/daemon, and do not prune Qt's
+  # graphics, ICU or plugin runtime dependencies. CRT is handled app-locally.
+  file(GLOB_RECURSE _executables "${_bin}/*.exe")
+  if(NOT _executables)
+    message(FATAL_ERROR "Shared Qt packaging requires staged executables")
+  endif()
+  foreach(_executable IN LISTS _executables)
+    if(_executable STREQUAL "${_bin}/uninstall.exe")
+      continue()
+    endif()
+    execute_process(COMMAND "@DEPLOYQT@" --no-compiler-runtime --no-quick-import
+      --dir "${_bin}" --plugindir "${_root}/plugins" --translationdir "${_root}/translations" "${_executable}"
+      RESULT_VARIABLE _deployed)
+    if(NOT _deployed EQUAL 0)
+      message(FATAL_ERROR "windeployqt could not deploy ${_executable}")
+    endif()
+  endforeach()
+  if(_kind STREQUAL "msi")
+    file(REMOVE "${_root}/qt.conf")
+    file(WRITE "${_bin}/qt.conf" "[Paths]\nPrefix=..\nPlugins=plugins\nTranslations=translations\n")
+  else()
+    file(WRITE "${_bin}/qt.conf" "[Paths]\nPrefix=.\nPlugins=plugins\nTranslations=translations\n")
   endif()
 endif()
-file(WRITE "${_bin}/qt.conf" "[Paths]\nPrefix=..\nPlugins=plugins\nTranslations=translations\n")
 
 # Scan every executable and plugin, including delay-loaded imports. Search only
 # the package and selected dependency locations; the developer PATH is not a
@@ -68,9 +88,6 @@ while(_queue)
     synergy_windows_is_system("${_name}" _system)
     if(_system)
       continue()
-    endif()
-    if(_binary STREQUAL "${_root}/uninstall.exe")
-      message(FATAL_ERROR "Uninstaller must use only Windows system libraries: ${_name}")
     endif()
     if(EXISTS "${_bin}/${_name}")
       list(APPEND _queue "${_bin}/${_name}")

@@ -6,7 +6,6 @@
 
 #include "IpcClient.h"
 
-#include "common/Constants.h"
 #include "common/IpcToken.h"
 #include "common/RuntimeContext.h"
 #include "common/VersionInfo.h"
@@ -57,30 +56,6 @@ bool readTokenUserSid(HANDLE token, std::vector<unsigned char> &buffer)
     return false;
   buffer.resize(needed);
   return GetTokenInformation(token, TokenUser, buffer.data(), static_cast<DWORD>(buffer.size()), &needed) != 0;
-}
-
-bool isRegisteredDaemonPeer(const QLocalSocket *socket)
-{
-  const auto pipe = reinterpret_cast<HANDLE>(static_cast<qintptr>(socket->socketDescriptor()));
-  ULONG pid = 0;
-  if (pipe == nullptr || pipe == INVALID_HANDLE_VALUE || !GetNamedPipeServerProcessId(pipe, &pid) || pid == 0)
-    return false;
-
-  const SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
-  if (manager == nullptr)
-    return false;
-  const auto serviceName = QString::fromUtf8(kAppName).toStdWString();
-  const SC_HANDLE service = OpenServiceW(manager, serviceName.c_str(), SERVICE_QUERY_STATUS);
-  CloseServiceHandle(manager);
-  if (service == nullptr)
-    return false;
-
-  SERVICE_STATUS_PROCESS status{};
-  DWORD needed = 0;
-  const bool found =
-      QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO, reinterpret_cast<LPBYTE>(&status), sizeof(status), &needed);
-  CloseServiceHandle(service);
-  return found && status.dwCurrentState == SERVICE_RUNNING && status.dwProcessId == pid;
 }
 
 //! True when the connected pipe server runs as this process's user, as
@@ -285,14 +260,8 @@ void IpcClient::handleConnected()
   if (m_state != State::Connecting)
     return;
 
-  // The desktop and service now run the same image. Verify the daemon's
-  // process against the Service Control Manager before giving it the token.
-  bool trusted = verifyServerIsTrusted(m_socket, m_serverExecutable);
-#ifdef Q_OS_WIN
-  if (trusted && !synergy::runtime::isIsolatedRuntime() && m_typeName == QStringLiteral("daemon"))
-    trusted = isRegisteredDaemonPeer(m_socket);
-#endif
-  if (!trusted) {
+  // Verify the pipe peer before giving it the token.
+  if (!verifyServerIsTrusted(m_socket, m_serverExecutable)) {
     qWarning().noquote(
     ) << QCoreApplication::translate("GuiLogMessages", "%1 ipc server failed peer verification, refusing to send hello")
              .arg(m_typeName);

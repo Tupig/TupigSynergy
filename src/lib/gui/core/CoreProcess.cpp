@@ -15,8 +15,6 @@
 
 #if defined(Q_OS_MACOS)
 #include "OSXHelpers.h"
-#elif defined(Q_OS_WIN)
-#include "platform/win32/WindowsDataPaths.h"
 #endif
 
 #ifdef Q_OS_LINUX
@@ -32,7 +30,6 @@
 #include <QMetaEnum>
 #include <QMutexLocker>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QUuid>
 
 #include <algorithm>
@@ -53,29 +50,6 @@ constexpr int kServiceIpcRetryMs = 500;
 constexpr int kServiceCancelRetryMs = 2000;
 
 const auto kLineSplitRegex = QRegularExpression("\r|\n|\r\n");
-
-#ifdef Q_OS_WIN
-namespace {
-bool stageServiceFile(const QString &sourcePath, const QString &destination)
-{
-  if (!QFileInfo(sourcePath).isFile())
-    return false;
-  QFile source(sourcePath);
-  QSaveFile snapshot(destination);
-  if (!source.open(QIODevice::ReadOnly) || !snapshot.open(QIODevice::WriteOnly))
-    return false;
-
-  QByteArray buffer(64 * 1024, Qt::Uninitialized);
-  qint64 count = 0;
-  while ((count = source.read(buffer.data(), buffer.size())) > 0) {
-    if (snapshot.write(buffer.constData(), count) != count)
-      return false;
-  }
-  return count == 0 && snapshot.commit() && synergy::platform::windowsServiceInputIsRegularFile(destination) &&
-         synergy::restrictSecretFilePermissions(destination);
-}
-} // namespace
-#endif
 
 QString CoreProcess::processModeToString(const Settings::ProcessMode mode)
 {
@@ -148,11 +122,7 @@ CoreProcess::CoreProcess(const synergy::gui::ServerConfig &serverConfig)
     : m_serverConfig(serverConfig),
       m_daemonIpcClient{new ipc::DaemonIpcClient(this)}
 {
-#ifdef Q_OS_WIN
-  m_appPath = QDir(QCoreApplication::applicationDirPath()).filePath(QString::fromLatin1(kWindowsAppBinName));
-#else
   m_appPath = QStringLiteral("%1/%2").arg(QCoreApplication::applicationDirPath(), kCoreBinName);
-#endif
   if (!QFile::exists(m_appPath)) {
     qCritical().noquote() << tr("core server binary does not exist");
   }
@@ -311,9 +281,6 @@ QStringList CoreProcess::desktopProcessArguments() const
   // CLI tokens are not display text. Pin the core to the GUI's exact selected
   // settings file; the service path forwards its configuration separately.
   return {
-#ifdef Q_OS_WIN
-      QString::fromLatin1(kWindowsCoreArgument),
-#endif
       m_mode == Settings::CoreMode::Server ? QStringLiteral("server") : QStringLiteral("client"),
       QStringLiteral("--settings"), Settings::settingsFile()
   };
@@ -365,27 +332,6 @@ void CoreProcess::startProcessFromDaemon()
   Settings::save(false);
   const auto settingsDir = Settings::settingsPath();
   auto configFile = synergy::relativeToDirectory(settingsDir, Settings::settingsFile());
-#ifdef Q_OS_WIN
-  if (Settings::isWindowsInstalledLayout()) {
-    // The privileged service opens fixed managed inputs only. Read any chosen
-    // external layout or certificate with the normal user's permissions.
-    const auto destination = Settings::windowsServiceConfigFile();
-    const auto inputDir = Settings::windowsServiceInputDirectory();
-    if (!synergy::platform::windowsIsPlainDirectory(inputDir) ||
-        !stageServiceFile(Settings::settingsFile(), destination) ||
-        (m_mode == Settings::Server &&
-         !stageServiceFile(Settings::serverConfigFile(), Settings::windowsServiceLayoutFile())) ||
-        (Settings::value(Settings::Security::TlsEnabled).toBool() &&
-         !stageServiceFile(
-             Settings::value(Settings::Security::Certificate).toString(), Settings::windowsServiceCertificateFile()
-         ))) {
-      qCritical().noquote() << tr("cannot copy settings into %1").arg(settingsDir);
-      failServiceStart();
-      return;
-    }
-    configFile = synergy::relativeToDirectory(settingsDir, destination);
-  }
-#endif
   if (configFile.isEmpty()) {
     const auto source = Settings::settingsFile();
     const auto fileName = QFileInfo(source).fileName();
@@ -659,11 +605,7 @@ void CoreProcess::start(std::optional<ProcessMode> processModeOption)
   qDebug().noquote() << "log level:" << Settings::logLevelText();
 
   if (Settings::value(Settings::Log::ToFile).toBool()) {
-    auto logFile = Settings::value(Settings::Log::File).toString();
-#ifdef Q_OS_WIN
-    if (Settings::isWindowsInstalledLayout() && processMode == ProcessMode::Service)
-      logFile = Settings::value(Settings::Daemon::LogFile).toString();
-#endif
+    const auto logFile = Settings::value(Settings::Log::File).toString();
     QDir(QFileInfo(logFile).absolutePath()).mkpath(".");
     qInfo().noquote() << tr("Log file: %1").arg(logFile);
   }

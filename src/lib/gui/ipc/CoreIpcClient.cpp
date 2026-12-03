@@ -16,15 +16,7 @@
 namespace synergy::gui::ipc {
 
 CoreIpcClient::CoreIpcClient(QObject *parent, const QString &launchId)
-    : IpcClient(
-          parent, kCoreIpcName, QStringLiteral("core"),
-#ifdef Q_OS_WIN
-          QString::fromLatin1(kWindowsAppBinName),
-#else
-          QString::fromLatin1(kCoreBinName),
-#endif
-          launchId
-      )
+    : IpcClient(parent, kCoreIpcName, QStringLiteral("core"), QString::fromLatin1(kCoreBinName), launchId)
 {
   // do nothing
 }

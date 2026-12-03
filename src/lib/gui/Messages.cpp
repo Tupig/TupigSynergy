@@ -267,7 +267,8 @@ bool showDaemonOffline(QWidget *parent)
           "<p>The background service makes %1 work with UAC prompts and the login screen.</p>"
           "<p>If %1 is installed, the service may have stopped. Restart \"%1\" from the "
           "Windows services program, then press Retry.</p>"
-          "<p>If the service is missing, run the %1 installer.</p>"
+          "<p>If the service was never installed, install %1 using its installer, or register "
+          "\"synergy-daemon.exe\" as a Windows service manually.</p>"
           "<p>If you do not want to use the background service, press Disable to stop %1 from "
           "using it.</p>"
       )

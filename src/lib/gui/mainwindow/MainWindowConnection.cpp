@@ -102,11 +102,7 @@ void MainWindow::coreProcessError(CoreProcess::Error error)
     show();
     auto message = tr("The Core executable could not be started.\n"
                       "Please check if you have sufficient permissions to run %1.")
-#ifdef Q_OS_WIN
-                       .arg(kWindowsAppBinName);
-#else
                        .arg(kCoreBinName);
-#endif
 
     if (Settings::value(Settings::Core::CoreMode) == Settings::CoreMode::Server) {
       const auto mode = Settings::value(Settings::Server::ExternalConfig).toBool() ? tr("read") : tr("read and write");

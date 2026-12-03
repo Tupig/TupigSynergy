@@ -145,16 +145,6 @@ public:
   static bool isServerConfigFileReadable();
   static bool isWritable();
   static bool isPortableMode();
-#ifdef Q_OS_WIN
-  static bool isWindowsInstalledLayout();
-  static bool isWindowsServiceCore();
-  static void setWindowsServiceMode();
-  static void setWindowsServiceCoreMode();
-  static QString windowsServiceInputDirectory();
-  static QString windowsServiceConfigFile();
-  static QString windowsServiceLayoutFile();
-  static QString windowsServiceCertificateFile();
-#endif
   static QString settingsFile();
   static QString settingsPath();
   static QString serverConfigFile();

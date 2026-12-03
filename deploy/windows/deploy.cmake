@@ -91,19 +91,44 @@ if(WIX_APP)
   set(CPACK_WIX_VERSION 4)
   set(CPACK_WIX_ARCHITECTURE ${BUILD_ARCHITECTURE})
   list(APPEND CPACK_GENERATOR "WIX")
+
+  # This action runs before the app-local runtime is installed. The packaging
+  # helper has no third-party dependencies and does not change the app CRT.
+  add_library(SynergyInstallRoot MODULE "${MY_DIR}/SynergyInstallRoot.cpp")
+  set_target_properties(SynergyInstallRoot PROPERTIES
+    PREFIX ""
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<0:>"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<0:>"
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_compile_definitions(SynergyInstallRoot PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE
+    "SYNERGY_WINDOWS_UPGRADE_CODE=L\"{${SYNERGY_WINDOWS_UPGRADE_GUID}}\"")
+  target_link_libraries(SynergyInstallRoot PRIVATE msi advapi32)
+
+  add_executable(SynergyMsiSequenceExport "${MY_DIR}/SynergyMsiSequenceExport.cpp")
+  set_target_properties(SynergyMsiSequenceExport PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<0:>"
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_compile_definitions(SynergyMsiSequenceExport PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+  target_link_libraries(SynergyMsiSequenceExport PRIVATE msi)
 endif()
 
 set(CPACK_PACKAGE_NAME "${CMAKE_PROJECT_PROPER_NAME}")
 
-# CPack names the Start Menu shortcut from the executable basename.
+# Menu Entry. Point the Start Menu shortcut at the stable launcher copy so
+# Windows keeps the tray icon visible across versioned updates.
 set(CPACK_WIX_PROGRAM_MENU_FOLDER "${CMAKE_PROJECT_PROPER_NAME}")
 set(CPACK_PACKAGE_EXECUTABLES "synergy" "${CMAKE_PROJECT_PROPER_NAME}")
 
 # Default Install Path
 set(CPACK_PACKAGE_INSTALL_DIRECTORY "${CMAKE_PROJECT_PROPER_NAME}")
 
+# A nonempty ARP option disables CPack's implicit INSTALL_ROOT AppSearch.
+# The WiX patch publishes the final costed root in both installer sequences.
+set(CPACK_WIX_PROPERTY_ARPINSTALLLOCATION "PendingCosting")
+set(SYNERGY_INSTALL_ROOT_HELPER "${CMAKE_CURRENT_BINARY_DIR}/SynergyInstallRoot.dll")
+
 # Wix Specific Values
-set(CPACK_WIX_UPGRADE_GUID "027D1C8A-E7A5-4754-BB93-B2D45BFDBDC8")
+set(CPACK_WIX_UPGRADE_GUID "${SYNERGY_WINDOWS_UPGRADE_GUID}")
 # Chinese-first product: the WiX 5.0.2 UI extension ships WixUI_zh-CN.wxl,
 # but the Firewall and Util extensions do not ship a zh-CN catalogue. Supply
 # their strings from WixExtensions.zh-CN.wxl via -loc; the Windows job uploads
@@ -128,6 +153,22 @@ list(APPEND CPACK_WIX_EXTENSIONS "WixToolset.Util.wixext" "WixToolset.Firewall.w
 # Make sure to also put the xmlns for the ext into the wix block on generated files
 list(APPEND CPACK_WIX_CUSTOM_XMLNS "util=http://wixtoolset.org/schemas/v4/wxs/util" "firewall=http://wixtoolset.org/schemas/v4/wxs/firewall")
 
+# Protect the directories that contain executable code before InstallFiles.
+# The CPack directory IDs correspond to bin and the shared Qt staging tree.
+set(_wix_program_permissions "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)")
+set(_wix_plugin_component "")
+if(QT_IS_SHARED)
+  string(CONFIGURE [=[
+      <Component Id="SynergyPluginsPermissions" Directory="CM_DP_plugins" Guid="96F462C2-AEAE-4C0F-B9E8-011A55E07904" KeyPath="yes">
+        <CreateFolder><PermissionEx Sddl="@_wix_program_permissions@" /></CreateFolder>
+      </Component>
+]=] _wix_plugin_component @ONLY)
+endif()
+configure_file(
+  "${MY_DIR}/wix-runtime-directories.wxs.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/wix-runtime-directories.wxs" @ONLY
+)
+
 # Preserve MSI service and firewall registration.
 configure_file(
   ${MY_DIR}/wix-patch.xml.in
@@ -136,4 +177,7 @@ configure_file(
 
 # This patch sets up firewall rules and the service.
 set(CPACK_WIX_PATCH_FILE "${CMAKE_CURRENT_BINARY_DIR}/wix-patch.xml")
-list(APPEND CPACK_WIX_EXTRA_SOURCES "${MY_DIR}/wix-directories.wxs")
+set(CPACK_WIX_EXTRA_SOURCES
+  "${MY_DIR}/wix-log-directories.wxs"
+  "${CMAKE_CURRENT_BINARY_DIR}/wix-runtime-directories.wxs"
+)

@@ -16,7 +16,7 @@ namespace {
 QString daemonExecutable()
 {
 #ifdef Q_OS_WIN
-  return QString::fromLatin1(kWindowsAppBinName);
+  return QString::fromLatin1(kDaemonBinName) + QStringLiteral(".exe");
 #else
   return QString::fromLatin1(kDaemonBinName);
 #endif

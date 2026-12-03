@@ -42,12 +42,3 @@ create_test(
   SOURCE QSettingsProxyTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/common"
 )
-
-if(WIN32)
-  create_test(
-    NAME WindowsDataPathsTests
-    DEPENDS common
-    SOURCE WindowsDataPathsTests.cpp
-    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/common"
-  )
-endif()
