@@ -3,6 +3,26 @@
 cmake_minimum_required(VERSION 3.21)
 include("${CMAKE_CURRENT_LIST_DIR}/msi64-audit.cmake")
 
+function(_runtime_directory_target_name default_dir out)
+  # Directory.DefaultDir is target[:source], and each directory name may be
+  # short|long. Package extraction uses the long target name as well.
+  string(REGEX REPLACE ":.*$" "" target_name "${default_dir}")
+  string(REGEX REPLACE "^.*\\|" "" target_name "${target_name}")
+  set("${out}" "${target_name}" PARENT_SCOPE)
+endfunction()
+
+if(RUNTIME_DIRECTORY_NAME_CONTRACT)
+  if(NOT DEFINED RUNTIME_DIRECTORY_DEFAULT_DIR OR NOT DEFINED RUNTIME_DIRECTORY_EXPECTED_NAME)
+    message(FATAL_ERROR "RUNTIME_DIRECTORY_NAME_CONTRACT requires DefaultDir and expected name")
+  endif()
+  _runtime_directory_target_name("${RUNTIME_DIRECTORY_DEFAULT_DIR}" observed_target_name)
+  if(NOT observed_target_name STREQUAL RUNTIME_DIRECTORY_EXPECTED_NAME)
+    message(FATAL_ERROR "MSI_RUNTIME_DIRECTORY_NAME invalid DefaultDir target: ${RUNTIME_DIRECTORY_DEFAULT_DIR}")
+  endif()
+  message(STATUS "MSI_RUNTIME_DIRECTORY_NAME target=${observed_target_name}")
+  return()
+endif()
+
 if(NOT IS_ABSOLUTE "${MSI_TABLE_XML}" OR NOT EXISTS "${MSI_TABLE_XML}" OR
     IS_DIRECTORY "${MSI_TABLE_XML}" OR IS_SYMLINK "${MSI_TABLE_XML}")
   message(FATAL_ERROR "MSI_TABLE_XML must be an absolute path to wix-wid.xml")
@@ -78,8 +98,9 @@ function(_runtime_directory directory parent name component)
   endif()
   _root_cell(Directory "${directory}" 2 observed_parent)
   _root_cell(Directory "${directory}" 3 observed_name)
-  if(NOT observed_parent STREQUAL parent OR NOT observed_name STREQUAL name)
-    message(FATAL_ERROR "MSI_RUNTIME_CONTRACT invalid Directory/${directory}")
+  _runtime_directory_target_name("${observed_name}" observed_target_name)
+  if(NOT observed_parent STREQUAL parent OR NOT observed_target_name STREQUAL name)
+    message(FATAL_ERROR "MSI_RUNTIME_CONTRACT invalid Directory/${directory}: parent=${observed_parent} DefaultDir=${observed_name} target=${observed_target_name}")
   endif()
 
   get_property(components GLOBAL PROPERTY _msi64_Component_ids)

@@ -1574,6 +1574,8 @@ class GitHubDeliverySuccessorContract(unittest.TestCase):
         msi_tables = (ROOT / "scripts/ci/verify-msi-install-root.cmake").read_text()
         lifecycle = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_text()
         access_probe = (ROOT / "src/unittests/platform/WindowsMsiAccessProbe.cpp").read_text()
+        native_exporter = (ROOT / "deploy/windows/SynergyMsiSequenceExport.cpp").read_text()
+        workflow = WORKFLOW.read_text()
 
         # The installed marker switches Windows settings to these managed paths.
         # They must exist before an unprivileged GUI, service, or service child
@@ -1624,6 +1626,44 @@ class GitHubDeliverySuccessorContract(unittest.TestCase):
                           "user\\service", "user\\defaults"):
             self.assertIn('"%install_root%\\' + directory + '"', lifecycle)
         self.assertIn('account settings subdirectory creation', access_probe)
+        self.assertIn('L"Directory"', native_exporter)
+        self.assertIn('Directory.idt', workflow)
+
+    def test_windows_msi_runtime_directory_contract_uses_default_dir_target_name(self):
+        """A WiX-generated MSI short/source name must not change the installed runtime path."""
+        cmake = shutil.which("cmake")
+        self.assertTrue(cmake, "Runtime directory contract fixture requires CMake")
+        verifier = ROOT / "scripts/ci/verify-msi-install-root.cmake"
+
+        def invoke(default_dir):
+            return subprocess.run(
+                [
+                    cmake,
+                    "-DRUNTIME_DIRECTORY_NAME_CONTRACT=ON",
+                    "-DRUNTIME_DIRECTORY_DEFAULT_DIR=" + default_dir,
+                    "-DRUNTIME_DIRECTORY_EXPECTED_NAME=service-input",
+                    "-P", str(verifier),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        for default_dir in (
+                "service-input",
+                "SVCINP~1|service-input",
+                "SVCINP~1|service-input:SRCINP~1|service-input"):
+            with self.subTest(default_dir=default_dir):
+                result = invoke(default_dir)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("MSI_RUNTIME_DIRECTORY_NAME target=service-input", result.stdout)
+
+        for default_dir in ("SVCINP~1|other", "other:service-input", "SVCINP~1|:service-input"):
+            with self.subTest(default_dir=default_dir):
+                result = invoke(default_dir)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("invalid DefaultDir target", result.stdout + result.stderr)
 
     def test_actual_diagnostic_validation_precedes_reads_writes_and_failure_upload(self):
         self.assertTrue(DIAGNOSTIC_HELPER.is_file(), "required internal diagnostic path validator is missing")
