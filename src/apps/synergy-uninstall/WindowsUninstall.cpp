@@ -127,7 +127,7 @@ std::optional<std::wstring> installedProduct(const std::wstring &root)
   }
 }
 
-bool startUninstall(const std::wstring &product, bool removeData)
+bool startUninstall(const std::wstring &product, bool quiet, bool removeData)
 {
   std::wstring systemDir(32768, L'\0');
   const UINT length = GetSystemDirectoryW(systemDir.data(), static_cast<UINT>(systemDir.size()));
@@ -137,6 +137,9 @@ bool startUninstall(const std::wstring &product, bool removeData)
   systemDir.resize(length);
   const auto installer = systemDir + L"\\msiexec.exe";
   auto command = L"\"" + installer + L"\" /x " + product;
+  if (quiet) {
+    command += L" /qn /norestart";
+  }
   if (removeData) {
     command += L" SYNERGY_REMOVE_DATA=1";
   }
@@ -174,7 +177,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
   }
 
   if (mode == Invocation::Quiet) {
-    return startUninstall(*product, false) ? 0 : 1;
+    return startUninstall(*product, true, false) ? 0 : 1;
   }
 
   const int choice = MessageBoxW(
@@ -189,7 +192,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
   if (choice != IDYES && choice != IDNO) {
     return 0;
   }
-  if (!startUninstall(*product, choice == IDYES)) {
+  if (!startUninstall(*product, false, choice == IDYES)) {
     showError(localized(L"无法启动 Windows 卸载程序。", L"Windows Installer could not be started."));
     return 1;
   }

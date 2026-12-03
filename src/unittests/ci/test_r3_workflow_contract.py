@@ -1642,6 +1642,20 @@ class GitHubDeliverySuccessorContract(unittest.TestCase):
         self.assertIn('if not "%ERRORLEVEL%"=="1060" goto :quiet_removal_wait', lifecycle)
         self.assertIn('if not exist "%install_root%\\logs\\uninstall-sentinel.txt" goto :failed', lifecycle)
 
+    def test_msi_uninstaller_quiet_mode_starts_a_silent_data_preserving_transaction(self):
+        """The lifecycle probe needs /quiet to complete without MSI UI or a reboot."""
+        uninstaller = (ROOT / "src/apps/synergy-uninstall/WindowsUninstall.cpp").read_text()
+
+        self.assertIn("bool startUninstall(const std::wstring &product, bool quiet, bool removeData)", uninstaller)
+        self.assertIn('command += L" /qn /norestart";', uninstaller)
+        self.assertIn("return startUninstall(*product, true, false) ? 0 : 1;", uninstaller)
+        self.assertIn("startUninstall(*product, false, choice == IDYES)", uninstaller)
+        self.assertLess(
+            uninstaller.index('if (quiet) {'),
+            uninstaller.index('if (removeData) {'),
+            "quiet execution must be separate from the interactive data-removal choice",
+        )
+
     def test_windows_msi_runtime_directory_contract_uses_default_dir_target_name(self):
         """A WiX-generated MSI short/source name must not change the installed runtime path."""
         cmake = shutil.which("cmake")
