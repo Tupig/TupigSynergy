@@ -581,11 +581,15 @@ def verify_version(binary, role, expected, env, root):
                             text=True, timeout=30)
     if result.returncode:
         raise ValueError(role + ' --version failed (exit ' + str(result.returncode) + ')')
-    actual = result.stdout.splitlines()[0] if result.stdout.splitlines() else ''
-    prefix = 'TuPig Synergy: ' if role == 'gui' else 'synergy-core v'
-    expected_line = prefix + expected
-    if actual != expected_line:
-        raise ValueError(role + ' --version mismatch: expected ' + expected_line + ', got ' + actual)
+    if role == 'gui':
+        pattern = r'^TuPig Synergy: ' + re.escape(expected) + r'( \([0-9A-Fa-f]+\))?$'
+    else:
+        pattern = (r'^synergy-core v' + re.escape(expected) +
+                   r'( \([0-9A-Fa-f]+\))?, protocol v[0-9]+\.[0-9]+$')
+    matching = [line for line in result.stdout.splitlines() if re.fullmatch(pattern, line)]
+    actual = matching[0] if matching else (result.stdout.splitlines()[0] if result.stdout.splitlines() else '')
+    if not matching:
+        raise ValueError(role + ' --version mismatch: expected version ' + expected + ', got ' + actual)
     print('VERSION_READBACK role=' + role + ' expected=' + expected + ' actual=' + actual)
 
 

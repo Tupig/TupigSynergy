@@ -23,6 +23,7 @@ runs:
       working-directory: .
       env:
         PACKAGE_EXPECTED_ARCH: ${{ inputs.expected-arch }}
+        PACKAGE_EXPECTED_VERSION: ${{ inputs.expected-version }}
       run: call scripts\ci\verify-package-windows.bat build "%PACKAGE_EXPECTED_ARCH%"
 
     - name: Verify macOS DMG payload

@@ -588,6 +588,7 @@ jobs:
         uses: ./.github/actions/test-package
         with:
           expected-arch: x64
+          expected-version: ${{ needs.get-version.outputs.version }}
 
       - name: Preserve native MSI sequence
         if: ${{ always() }}
