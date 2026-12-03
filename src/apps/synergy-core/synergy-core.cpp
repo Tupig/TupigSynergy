@@ -16,6 +16,7 @@
 #include "common/Constants.h"
 #include "common/ExitCodes.h"
 #include "common/IpcToken.h"
+#include "common/Settings.h"
 #include "ipc/CoreIpcServer.h"
 
 #if defined(Q_OS_WIN)
@@ -80,16 +81,22 @@ App *createApp(const CoreArgParser &parser, EventQueue &events, const QString &p
   return nullptr;
 }
 
+#ifdef SYNERGY_UNIFIED_WINDOWS_MAIN
+namespace synergy::windows {
+int runCore(int argc, char **argv)
+#else
 int main(int argc, char **argv)
+#endif
 {
   QStringList args;
 #if defined(Q_OS_WIN)
-  {
-    // HACK to make sure settings gets the correct qApp path
-    QCoreApplication m(argc, argv);
-    // Qt reads the native Unicode command line on Windows.
-    args = QCoreApplication::arguments();
-  }
+  // Keep this app alive through argument parsing. --settings opens the
+  // selected file and needs the actual binary path to discover the install.
+  auto bootstrapApp = std::make_unique<QCoreApplication>(argc, argv);
+  args = QCoreApplication::arguments();
+#ifdef SYNERGY_UNIFIED_WINDOWS_MAIN
+  args.removeAt(1);
+#endif
 
   ArchMiscWindows::setInstanceWin32(GetModuleHandle(nullptr));
 #else
@@ -162,6 +169,11 @@ int main(int argc, char **argv)
   }
 #endif
 
+#if defined(Q_OS_WIN)
+  if (!parser.serviceLaunchId().isEmpty())
+    Settings::setWindowsServiceCoreMode();
+#endif
+
   if (!parser.parse()) {
     showHelp(parser);
     return s_exitSuccess;
@@ -188,6 +200,9 @@ int main(int argc, char **argv)
   qputenv(foregroundTransform, "1");
 #endif
 
+#if defined(Q_OS_WIN)
+  bootstrapApp.reset();
+#endif
   QApplication app(argc, argv);
 
 #if defined(Q_OS_MACOS)
@@ -251,3 +266,7 @@ int main(int argc, char **argv)
   LOG_DEBUG("core exited, code: %d", exitCode);
   return exitCode;
 }
+
+#ifdef SYNERGY_UNIFIED_WINDOWS_MAIN
+} // namespace synergy::windows
+#endif

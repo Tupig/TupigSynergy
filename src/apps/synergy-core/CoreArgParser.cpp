@@ -15,10 +15,13 @@
 #include <QUuid>
 
 #if defined(Q_OS_WIN)
+#include "platform/win32/WindowsDataPaths.h"
+
+#include <optional>
+
 namespace {
 const auto kServiceLaunchIdOption = QCommandLineOption(QStringLiteral("service-launch-id"), {}, QStringLiteral("id"));
-const auto kServiceLaunchOption = QCommandLineOption(QStringLiteral("service-launch"));
-} // namespace
+}
 #endif
 
 const QString CoreArgParser::s_headerText = QStringLiteral("%1: %2\n").arg(kCoreBinName, kDisplayVersion);
@@ -33,9 +36,6 @@ CoreArgParser::CoreArgParser(const QStringList &args)
   auto launchIdOption = kServiceLaunchIdOption;
   launchIdOption.setFlags(QCommandLineOption::HiddenFromHelp);
   m_parser.addOption(launchIdOption);
-  auto serviceOption = kServiceLaunchOption;
-  serviceOption.setFlags(QCommandLineOption::HiddenFromHelp);
-  m_parser.addOption(serviceOption);
 #endif
   m_parser.setSingleDashWordOptionMode(QCommandLineParser::ParseAsLongOptions);
   m_parser.setOptionsAfterPositionalArgumentsMode(QCommandLineParser::ParseAsOptions);
@@ -60,6 +60,18 @@ bool CoreArgParser::parse()
   if (!m_clientMode && !m_serverMode)
     return false;
 
+#ifdef Q_OS_WIN
+  std::optional<synergy::platform::WindowsServiceInputPin> pinnedInput;
+  if (Settings::isWindowsInstalledLayout() && !serviceLaunchId().isEmpty()) {
+    const auto path = m_parser.value(CoreArgs::configOption);
+    if (path == Settings::windowsServiceConfigFile())
+      pinnedInput.emplace(path);
+    if (!pinnedInput || !pinnedInput->isValid()) {
+      qCritical("Cannot open the managed Windows service configuration.");
+      return false;
+    }
+  }
+#endif
   if (m_parser.isSet(CoreArgs::configOption)) {
     Settings::setSettingsFile(m_parser.value(CoreArgs::configOption));
   }
@@ -119,13 +131,4 @@ QString CoreArgParser::serviceLaunchId() const
     return text;
 #endif
   return {};
-}
-
-bool CoreArgParser::isServiceLaunch() const
-{
-#if defined(Q_OS_WIN)
-  return m_parser.isSet(kServiceLaunchOption) || !serviceLaunchId().isEmpty();
-#else
-  return false;
-#endif
 }

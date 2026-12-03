@@ -62,16 +62,48 @@ MSWindowsProcess::MSWindowsProcess(const std::wstring &command, HANDLE stdOutput
 
 MSWindowsProcess::~MSWindowsProcess()
 {
-  if (m_createProcessResult) {
+  if (m_childJob != nullptr)
+    CloseHandle(m_childJob);
+  if (m_info.hProcess != nullptr)
     CloseHandle(m_info.hProcess);
+  if (m_info.hThread != nullptr)
     CloseHandle(m_info.hThread);
-  }
+}
+
+bool MSWindowsProcess::createChildJob()
+{
+  m_childJob = CreateJobObjectW(nullptr, nullptr);
+  if (m_childJob == nullptr)
+    return false;
+
+  // Closing the watchdog's last job handle also ends its core if the
+  // service itself crashes. The first assigned process establishes the job's
+  // session, so the watchdog can stay in session 0.
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+  return SetInformationJobObject(m_childJob, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) != FALSE;
+}
+
+BOOL MSWindowsProcess::finishChildLaunch(BOOL created)
+{
+  if (!created)
+    return FALSE;
+
+  // The new process stays suspended until it belongs to this job. If job
+  // assignment fails, stop only that child, never other copies of the image.
+  if (AssignProcessToJobObject(m_childJob, m_info.hProcess) && ResumeThread(m_info.hThread) != static_cast<DWORD>(-1))
+    return TRUE;
+
+  const auto error = GetLastError();
+  TerminateProcess(m_info.hProcess, 1);
+  SetLastError(error);
+  return FALSE;
 }
 
 BOOL MSWindowsProcess::startInForeground()
 {
-  // clear, as we're reusing process info struct
-  ZeroMemory(&m_info, sizeof(PROCESS_INFORMATION));
+  if (!createChildJob())
+    return FALSE;
 
   // show the console window when in foreground mode,
   // so we can close it gracefully, but minimize it
@@ -83,13 +115,20 @@ BOOL MSWindowsProcess::startInForeground()
 
   // CreateProcessW writes into the command line. c_str() is const, so copy first.
   std::wstring commandLine = m_command;
-  m_createProcessResult =
-      CreateProcess(nullptr, commandLine.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &m_info);
-  return m_createProcessResult;
+  return finishChildLaunch(CreateProcess(
+      nullptr, commandLine.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED, nullptr, nullptr, &si, &m_info
+  ));
 }
 
 BOOL MSWindowsProcess::startAsUser(HANDLE userToken, LPSECURITY_ATTRIBUTES sa)
 {
+  if (!createChildJob()) {
+    const auto error = GetLastError();
+    CloseHandle(userToken);
+    SetLastError(error);
+    return FALSE;
+  }
+
   STARTUPINFO si;
   setStartupInfo(si);
 
@@ -102,19 +141,18 @@ BOOL MSWindowsProcess::startAsUser(HANDLE userToken, LPSECURITY_ATTRIBUTES sa)
     throw std::runtime_error(windowsErrorToString(error));
   }
 
-  ZeroMemory(&m_info, sizeof(PROCESS_INFORMATION));
-  const DWORD creationFlags = NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT;
+  const DWORD creationFlags = NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED;
   std::wstring commandLine = m_command;
-  m_createProcessResult = CreateProcessAsUser(
+  const BOOL created = finishChildLaunch(CreateProcessAsUser(
       userToken, nullptr, commandLine.data(), sa, nullptr, TRUE, creationFlags, environment, nullptr, &si, &m_info
-  );
-  const DWORD error = m_createProcessResult ? ERROR_SUCCESS : GetLastError();
+  ));
+  const DWORD error = created ? ERROR_SUCCESS : GetLastError();
 
   DestroyEnvironmentBlock(environment);
   CloseHandle(userToken);
   SetLastError(error);
 
-  return m_createProcessResult;
+  return created;
 }
 
 void MSWindowsProcess::setStartupInfo(STARTUPINFO &si)
@@ -175,7 +213,8 @@ void MSWindowsProcess::shutdown(HANDLE handle, DWORD pid, int timeout)
   }
 
   LOG_DEBUG("sending close event to close process gracefully");
-  HANDLE hCloseEvent = OpenEvent(EVENT_MODIFY_STATE, FALSE, kCloseEventName);
+  const auto eventName = kCloseEventName + std::to_wstring(pid);
+  HANDLE hCloseEvent = OpenEventW(EVENT_MODIFY_STATE, FALSE, eventName.c_str());
   if (hCloseEvent != nullptr) { // NOSONAR -- Readability
     SetEvent(hCloseEvent);
     CloseHandle(hCloseEvent);

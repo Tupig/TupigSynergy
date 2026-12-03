@@ -25,10 +25,26 @@
 
 #include <cstring>
 
+#ifdef Q_OS_WIN
+#include "platform/win32/WindowsDataPaths.h"
+
+#include <optional>
+#endif
+
 namespace {
 
-bool loadPemIdentity(QSslConfiguration &config, const QString &path)
+bool loadPemIdentity(QSslConfiguration &config, const QString &path, bool protectWindowsServiceInputs)
 {
+#ifdef Q_OS_WIN
+  std::optional<synergy::platform::WindowsServiceInputPin> pinnedInput;
+  if (protectWindowsServiceInputs) {
+    pinnedInput.emplace(path);
+    if (!pinnedInput->isValid())
+      return false;
+  }
+#else
+  Q_UNUSED(protectWindowsServiceInputs);
+#endif
   QFile file(path);
   if (!file.open(QIODevice::ReadOnly)) {
     LOG_ERR("QtNetworkTransport: cannot open certificate \"%s\"", path.toStdString().c_str());
@@ -195,7 +211,7 @@ bool QtNetworkTransport::applyCertificate(QSslSocket *ssl, bool /*isServer*/)
   }
 
   QSslConfiguration config = ssl->sslConfiguration();
-  if (!loadPemIdentity(config, path)) {
+  if (!loadPemIdentity(config, path, m_tlsConfig.protectWindowsServiceInputs)) {
     return false;
   }
   applyMinimumTlsVersion(config);
@@ -544,7 +560,7 @@ bool QtTransportListenSocket::configureSslServer()
   }
 
   QSslConfiguration config = sslServer->sslConfiguration();
-  if (!loadPemIdentity(config, path)) {
+  if (!loadPemIdentity(config, path, m_tlsConfig.protectWindowsServiceInputs)) {
     return false;
   }
 
@@ -575,7 +591,7 @@ bool QtTransportListenSocket::configureSslServer()
   }
 
   QSslConfiguration config;
-  if (!loadPemIdentity(config, path)) {
+  if (!loadPemIdentity(config, path, m_tlsConfig.protectWindowsServiceInputs)) {
     return false;
   }
 

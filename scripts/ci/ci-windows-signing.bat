@@ -11,7 +11,7 @@ REM  and reviewed locally, which inline YAML cannot.
 REM
 REM  Usage:  scripts\ci\ci-windows-signing.bat <mode>
 REM
-REM    stage        Copy build\bin\*.exe (excluding tests) into the staging dir
+REM    stage        Copy the two installed executables into the staging dir
 REM                 so CI can upload them for SignPath Foundation.
 REM    restore      Copy the signed binaries back over build\bin and verify each
 REM                 signature is valid.
@@ -44,37 +44,19 @@ goto :usage
 
 REM ============================================================================
 :stage
-REM Excludes test executables: they are not shipped and must not consume signing
-REM quota. A missing or empty BIN_DIR is an error, not a silent no-op, because
-REM the release would otherwise ship unsigned binaries.
-if not exist "%BIN_DIR%" (
-    echo [ERROR] %BIN_DIR% does not exist; nothing to sign.
-    exit /b 1
-)
-
-if not exist "%STAGE_IN%"  mkdir "%STAGE_IN%"
+REM Sign only the executables that are packaged for installation.
+if not exist "%STAGE_IN%" mkdir "%STAGE_IN%"
 if not exist "%STAGE_OUT%" mkdir "%STAGE_OUT%"
 
-set "STAGED=0"
-for %%F in ("%BIN_DIR%\*.exe") do (
-    set "NAME=%%~nxF"
-    echo !NAME! | findstr /i "test" >nul
-    if errorlevel 1 (
-        copy /y "%%~fF" "%STAGE_IN%\!NAME!" >nul
-        if errorlevel 1 (
-            echo [ERROR] could not stage %%F
-            exit /b 1
-        )
-        set /a STAGED+=1
+for %%F in (synergy.exe uninstall.exe) do (
+    if not exist "%BIN_DIR%\%%F" (
+        echo [ERROR] Missing executable: %%F
+        exit /b 1
     )
+    copy /y "%BIN_DIR%\%%F" "%STAGE_IN%\%%F" >nul
+    if errorlevel 1 exit /b 1
 )
-
-if !STAGED! EQU 0 (
-    echo [ERROR] no non-test executables found in %BIN_DIR% to sign.
-    exit /b 1
-)
-
-echo [OK] staged !STAGED! executable^(s^) in "%STAGE_IN%"
+echo [OK] staged Windows program and uninstaller
 exit /b 0
 
 REM ============================================================================
@@ -84,39 +66,24 @@ if not exist "%STAGE_OUT%" (
     exit /b 1
 )
 
-REM Check for signed output before demanding signtool: "nothing was signed" is the
-REM more actionable failure, and it is also the one that can happen on a runner
-REM without the Windows SDK.
-set "PENDING=0"
-for %%F in ("%STAGE_OUT%\*.exe") do set /a PENDING+=1
-if !PENDING! EQU 0 (
-    echo [ERROR] no signed executables found in "%STAGE_OUT%".
-    exit /b 1
-)
-
+REM A signed image is required for every packaged executable.
 call :find_signtool
 if errorlevel 1 exit /b 1
 
-set "RESTORED=0"
-for %%F in ("%STAGE_OUT%\*.exe") do (
-    set "NAME=%%~nxF"
-    copy /y "%%~fF" "%BIN_DIR%\!NAME!" >nul
-    if errorlevel 1 (
-        echo [ERROR] could not restore !NAME! into %BIN_DIR%
+for %%F in (synergy.exe uninstall.exe) do (
+    if not exist "%STAGE_OUT%\%%F" (
+        echo [ERROR] Signing produced no %%F
         exit /b 1
     )
-
-    REM /pa = use the default authentication verification policy, /q = quiet.
-    "!SIGNTOOL!" verify /pa /q "%BIN_DIR%\!NAME!"
+    "!SIGNTOOL!" verify /pa /q "%STAGE_OUT%\%%F"
     if errorlevel 1 (
-        echo [ERROR] signature check failed on %BIN_DIR%\!NAME!
+        echo [ERROR] signature check failed on %%F
         exit /b 1
     )
-    echo [OK] !NAME! is validly signed
-    set /a RESTORED+=1
+    copy /y "%STAGE_OUT%\%%F" "%BIN_DIR%\%%F" >nul
+    if errorlevel 1 exit /b 1
 )
-
-echo [OK] restored and verified !RESTORED! executable^(s^)
+echo [OK] restored and verified Windows program and uninstaller
 exit /b 0
 
 REM ============================================================================

@@ -43,12 +43,14 @@ public:
 
 private:
   void setStartupInfo(STARTUPINFO &si);
+  bool createChildJob();
+  BOOL finishChildLaunch(BOOL created);
 
   std::wstring m_command;
   HANDLE m_stdOutput;
   HANDLE m_stdError;
-  PROCESS_INFORMATION m_info;
-  BOOL m_createProcessResult = FALSE;
+  PROCESS_INFORMATION m_info{};
+  HANDLE m_childJob = nullptr;
 };
 
 } // namespace synergy::platform

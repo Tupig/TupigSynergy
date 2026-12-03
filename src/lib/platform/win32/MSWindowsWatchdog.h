@@ -128,7 +128,6 @@ private:
   /**
    * @brief Stops any core processes which were not started by the watchdog.
    */
-  static void shutdownExistingProcesses();
 
 private:
   std::atomic<bool> m_running = true;

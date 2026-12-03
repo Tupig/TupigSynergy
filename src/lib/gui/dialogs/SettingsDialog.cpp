@@ -11,8 +11,6 @@
 #include "SettingsDialogDesign.h"
 #include "common/LogLevel.h"
 #include "common/PlatformInfo.h"
-#include "common/RuntimeContext.h"
-#include "common/RuntimeLogPaths.h"
 #include "gui/StyleUtils.h"
 #include "widgets/PageHost.h"
 
@@ -25,7 +23,7 @@
 #include "net/TlsPolicy.h"
 
 #ifdef SYNERGY_EXTRA_HEADER
-#include "app/hooks/gui_hook.h"
+#include "synergy/hooks/gui_hook.h"
 #endif
 
 #include <QAbstractItemView>
@@ -375,6 +373,10 @@ void SettingsDialog::browseCertificatePath()
 
 void SettingsDialog::browseLogPath()
 {
+#ifdef Q_OS_WIN
+  if (Settings::isWindowsInstalledLayout())
+    return;
+#endif
   QString fileName =
       QFileDialog::getSaveFileName(this, tr("Save log file to..."), ui->lineLogFilename->text(), "Logs (*.log *.txt)");
 
@@ -552,7 +554,7 @@ void SettingsDialog::loadFromConfig()
     m_interfaceSetOnLoad = true;
   }
 
-  qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "Settings loaded");
+  qDebug() << "load from config done";
 
   updateTlsControls();
   updateControls();
@@ -647,11 +649,12 @@ void SettingsDialog::updateControls()
     ui->groupService->setVisible(false);
   }
 
-  const bool managedLogs = !synergy::runtime::isIsolatedRuntime() && synergy::usesManagedRuntimeLogs();
-  ui->cbLogToFile->setEnabled(writable && !managedLogs);
-  ui->lineLogFilename->setReadOnly(managedLogs);
-  ui->btnBrowseLog->setVisible(!managedLogs);
-  ui->widgetLogFilename->setEnabled(logToFile && (writable || managedLogs));
+  ui->widgetLogFilename->setEnabled(writable && logToFile);
+#ifdef Q_OS_WIN
+  const bool installedLayout = Settings::isWindowsInstalledLayout();
+  ui->lineLogFilename->setReadOnly(installedLayout);
+  ui->btnBrowseLog->setVisible(!installedLayout);
+#endif
 
   updateTlsControlsEnabled();
 }

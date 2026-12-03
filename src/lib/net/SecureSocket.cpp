@@ -30,6 +30,12 @@
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 
+#ifdef Q_OS_WIN
+#include "platform/win32/WindowsDataPaths.h"
+
+#include <optional>
+#endif
+
 // SSL_OP_IGNORE_UNEXPECTED_EOF was added in OpenSSL 3.0; older versions behave this way by default.
 #ifndef SSL_OP_IGNORE_UNEXPECTED_EOF
 #define SSL_OP_IGNORE_UNEXPECTED_EOF 0
@@ -379,6 +385,14 @@ bool SecureSocket::loadCertificate(const QString &filename)
 {
   std::scoped_lock ssl_lock{ssl_mutex_};
 
+#ifdef Q_OS_WIN
+  std::optional<synergy::platform::WindowsServiceInputPin> pinnedInput;
+  if (m_tlsConfig.protectWindowsServiceInputs) {
+    pinnedInput.emplace(filename);
+    if (!pinnedInput->isValid())
+      return false;
+  }
+#endif
   if (filename.isEmpty()) {
     SslLogger::logError("tls certificate is not specified");
     return false;
@@ -732,7 +746,7 @@ bool SecureSocket::verifyCertFingerprint(const QString &FingerprintDatabasePath)
   if (!sha256.isValid())
     return false;
 
-  return fingerprintIsTrusted(sha256, FingerprintDatabasePath);
+  return fingerprintIsTrusted(sha256, FingerprintDatabasePath, m_tlsConfig.protectWindowsServiceInputs);
 }
 
 ISocketMultiplexerJob *SecureSocket::serviceConnect(ISocketMultiplexerJob *const, bool, bool, bool)

@@ -24,46 +24,12 @@
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include <shlobj.h>
-#include <tchar.h>
 
 #include <QByteArray>
 #include <QString>
 #include <QStringDecoder>
 
 #include <algorithm>
-
-//
-// Free functions
-//
-
-HANDLE openProcessForKill(const PROCESSENTRY32 &entry)
-{
-  // pid 0 is 'system idle process'
-  if (entry.th32ProcessID == 0)
-    return nullptr;
-
-  if (_wcsicmp(entry.szExeFile, kCoreBinNameW) != 0) {
-    return nullptr;
-  }
-
-  const DWORD desiredAccess = PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE;
-  HANDLE handle = OpenProcess(desiredAccess, FALSE, entry.th32ProcessID);
-  if (handle == nullptr) {
-    LOG_WARN(
-        "could not open process handle for kill, pid=%u, error=%s", entry.th32ProcessID,
-        windowsErrorToString(GetLastError()).c_str()
-    );
-    return nullptr;
-  }
-
-  // only shut down if not current process (daemon is now the same unified binary).
-  if (entry.th32ProcessID == GetCurrentProcessId()) {
-    CloseHandle(handle);
-    return nullptr;
-  }
-
-  return handle;
-}
 
 //
 // MSWindowsWatchdog
@@ -189,16 +155,6 @@ void MSWindowsWatchdog::mainLoop(const void *)
 {
   using enum ProcessState;
 
-  // this can throw when the snapshot/enumeration fails; letting it escape the
-  // thread entry point would call std::terminate and kill the whole daemon
-  try {
-    shutdownExistingProcesses();
-  } catch (std::exception &e) {
-    LOG_ERR("could not shut down existing processes: %s", e.what());
-  } catch (...) {
-    LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "could not shut down existing processes"));
-  }
-
   LOG_DEBUG("starting watchdog main loop");
   while (m_running) {
     LOG_VERBOSE("locking process state mutex in watchdog main loop");
@@ -280,7 +236,6 @@ void MSWindowsWatchdog::mainLoop(const void *)
       } else {
         LOG_WARN(QT_TRANSLATE_NOOP("EngineLogMessages", "no process to stop"));
       }
-      shutdownExistingProcesses();
       m_processState = Idle;
     } break;
     }
@@ -300,8 +255,6 @@ void MSWindowsWatchdog::mainLoop(const void *)
     m_process->shutdown();
     m_process.reset();
   }
-
-  shutdownExistingProcesses();
 }
 
 bool MSWindowsWatchdog::isProcessRunning()
@@ -449,54 +402,6 @@ void MSWindowsWatchdog::outputLoop(const void *)
   // flush a trailing partial line when the loop stops
   if (!pending.isEmpty()) {
     m_fileLogOutputter.write(LogLevel::Level::Print, pending);
-  }
-}
-
-void MSWindowsWatchdog::shutdownExistingProcesses()
-{
-  LOG_DEBUG("shutting down any existing processes");
-
-  const auto kAllProcesses = 0;
-
-  // first we need to take a snapshot of the running processes
-  MSWindowsHandle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, kAllProcesses));
-  if (snapshot.get() == INVALID_HANDLE_VALUE) {
-    LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "could not get process snapshot"));
-    throw std::runtime_error(windowsErrorToString(GetLastError()));
-  }
-
-  PROCESSENTRY32 entry;
-  entry.dwSize = sizeof(PROCESSENTRY32);
-
-  // get the first process, and if we can't do that then it's
-  // unlikely we can go any further
-  BOOL gotEntry = Process32First(snapshot.get(), &entry);
-  if (!gotEntry) {
-    LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "could not get first process entry"));
-    throw std::runtime_error(windowsErrorToString(GetLastError()));
-  }
-
-  // now just iterate until we can find winlogon.exe pid
-  while (gotEntry) {
-
-    if (HANDLE handle = openProcessForKill(entry); handle != nullptr) {
-      LOG_DEBUG("shutting down process, name=%s, pid=%d", entry.szExeFile, entry.th32ProcessID);
-      synergy::platform::MSWindowsProcess::shutdown(handle, entry.th32ProcessID);
-      CloseHandle(handle);
-    }
-
-    // now move on to the next entry (if we're not at the end)
-    gotEntry = Process32Next(snapshot.get(), &entry);
-    if (!gotEntry) {
-
-      DWORD err = GetLastError();
-      if (err != ERROR_NO_MORE_FILES) {
-
-        // only worry about error if it's not the end of the snapshot
-        LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "could not get next process entry"));
-        throw std::runtime_error(windowsErrorToString(GetLastError()));
-      }
-    }
   }
 }
 

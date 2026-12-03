@@ -311,7 +311,9 @@ bool QtDataSocket::verifyFingerprint(const QString &databasePath)
     return false;
   }
 
-  return fingerprintIsTrusted({QCryptographicHash::Sha256, sha256}, databasePath);
+  return fingerprintIsTrusted(
+      {QCryptographicHash::Sha256, sha256}, databasePath, m_tlsConfig.protectWindowsServiceInputs
+  );
 }
 
 void QtDataSocket::sendEvent(synergy::EventTypes type)
