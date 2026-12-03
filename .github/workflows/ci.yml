@@ -588,6 +588,7 @@ jobs:
         uses: ./.github/actions/test-package
         with:
           expected-arch: x64
+          expected-version: ${{ needs.get-version.outputs.version }}
 
       - name: Preserve native MSI sequence
         if: ${{ always() }}
@@ -1007,6 +1008,7 @@ jobs:
         uses: ./.github/actions/test-package
         with:
           expected-arch: arm64
+          expected-version: ${{ needs.get-version.outputs.version }}
 
       - name: Upload package
         # 每次构建都上传产物，便于直接下载 GitHub 构建版本做验收。
