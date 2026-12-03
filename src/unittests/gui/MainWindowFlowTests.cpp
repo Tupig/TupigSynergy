@@ -62,6 +62,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QResizeEvent>
+#include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QScreen>
 #include <QScrollArea>
@@ -103,6 +104,24 @@ bool checkOSXAccessibilityPermission(bool)
 #endif
 
 namespace {
+QString controlledChildProgram()
+{
+#ifdef Q_OS_WIN
+  return QStringLiteral("ping.exe");
+#else
+  return QStringLiteral("/bin/sleep");
+#endif
+}
+
+QStringList controlledChildArguments()
+{
+#ifdef Q_OS_WIN
+  return {QStringLiteral("-n"), QStringLiteral("31"), QStringLiteral("127.0.0.1")};
+#else
+  return {QStringLiteral("30")};
+#endif
+}
+
 class WorkspaceWidthProbe final : public QObject
 {
 public:
@@ -428,6 +447,64 @@ private Q_SLOTS:
     QCOMPARE(window.minimumSize(), QSize(500, 390));
     QTRY_COMPARE(window.width(), 500);
     QVERIFY(window.height() >= 390);
+  }
+  void applicationQuitStopsOnlyOwnedDesktopCore()
+  {
+    QTemporaryDir fixture;
+    QVERIFY(fixture.isValid());
+    const auto originalSettingsFile = Settings::settingsFile();
+    const auto restoreSettingsFile =
+        qScopeGuard([originalSettingsFile] { Settings::setSettingsFile(originalSettingsFile); });
+    const auto fixtureSettingsFile = fixture.filePath(QStringLiteral("dock-quit.conf"));
+    Settings::save(false);
+    QVERIFY(QFile::copy(originalSettingsFile, fixtureSettingsFile));
+    Settings::setSettingsFile(fixtureSettingsFile);
+
+    ControlledHttp server;
+    IsolatedWindow window(server, m_width);
+    auto &core = window.m_coreProcess;
+    core.m_lastProcessMode = Settings::ProcessMode::Desktop;
+    core.m_processState = synergy::core::ProcessState::Started;
+    core.m_process = new QProcess(&core);
+    core.m_process->start(controlledChildProgram(), controlledChildArguments());
+    QVERIFY(core.m_process->waitForStarted(2000));
+
+    QProcess unrelated;
+    unrelated.start(controlledChildProgram(), controlledChildArguments());
+    QVERIFY(unrelated.waitForStarted(2000));
+    const auto stopUnrelated = qScopeGuard([&] {
+      unrelated.terminate();
+      unrelated.waitForFinished(2000);
+    });
+
+    QVERIFY(QMetaObject::invokeMethod(qApp, "aboutToQuit", Qt::DirectConnection));
+    QTRY_COMPARE(core.m_process->state(), QProcess::NotRunning);
+    QCOMPARE(core.processState(), synergy::core::ProcessState::Stopped);
+    QCOMPARE(unrelated.state(), QProcess::Running);
+  }
+  void windowCloseStopsOnlyOwnedDesktopCore()
+  {
+    ControlledHttp server;
+    IsolatedWindow window(server, m_width);
+    auto &core = window.m_coreProcess;
+    core.m_lastProcessMode = Settings::ProcessMode::Desktop;
+    core.m_processState = synergy::core::ProcessState::Started;
+    core.m_process = new QProcess(&core);
+    core.m_process->start(controlledChildProgram(), controlledChildArguments());
+    QVERIFY(core.m_process->waitForStarted(2000));
+
+    QProcess unrelated;
+    unrelated.start(controlledChildProgram(), controlledChildArguments());
+    QVERIFY(unrelated.waitForStarted(2000));
+    const auto stopUnrelated = qScopeGuard([&] {
+      unrelated.terminate();
+      unrelated.waitForFinished(2000);
+    });
+
+    QVERIFY(window.close());
+    QTRY_COMPARE(core.m_process->state(), QProcess::NotRunning);
+    QCOMPARE(core.processState(), synergy::core::ProcessState::Stopped);
+    QCOMPARE(unrelated.state(), QProcess::Running);
   }
   void coreStartFailureDescribesConfigPermissions()
   {
