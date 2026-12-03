@@ -413,16 +413,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          exe=build/bin/synergy.exe
-          test -f "$exe" || {
+          bin=build/bin
+          exe="$bin/synergy.exe"
+          # Development builds retain standalone helpers and test probes. The
+          # extracted-package audit below owns the MSI's two-image contract.
+          echo 'Development executables (not a package inventory):'
+          find "$bin" -maxdepth 1 -type f -name '*.exe' -print | sort || true
+          if [ ! -f "$exe" ]; then
             echo "::error::expected unified Windows entry at $exe"
-            find build/bin -type f -name '*.exe' || true
             exit 1
-          }
-          test -f build/bin/uninstall.exe
-          test ! -e build/bin/synergy-core.exe
-          test ! -e build/bin/synergy-daemon.exe
-          test -z "$(find build/bin -maxdepth 1 -type f -name 'synergy_*.exe' -print -quit)"
+          fi
           echo "path=$exe" >> "$GITHUB_OUTPUT"
           echo "Unified entry: $exe"
 

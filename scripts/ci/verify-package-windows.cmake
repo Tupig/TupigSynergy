@@ -485,6 +485,30 @@ else()
   message(FATAL_ERROR "PACKAGE_KIND must be msi or portable")
 endif()
 
+# The build tree intentionally retains standalone developer targets and test
+# probes. A distributed Windows payload must not inherit those role images:
+# portable delivery has one application image, and MSI adds only its native
+# uninstaller.
+set(_expected_bin_executables synergy.exe)
+if(PACKAGE_KIND STREQUAL "msi")
+  list(APPEND _expected_bin_executables uninstall.exe)
+endif()
+file(GLOB _packaged_bin_executables RELATIVE "${_bin}" "${_bin}/*.exe")
+list(SORT _packaged_bin_executables)
+set(_unexpected_bin_executables)
+foreach(_executable IN LISTS _packaged_bin_executables)
+  if(NOT _executable IN_LIST _expected_bin_executables)
+    list(APPEND _unexpected_bin_executables "${_executable}")
+  endif()
+endforeach()
+if(_unexpected_bin_executables)
+  list(JOIN _expected_bin_executables ", " _expected_bin_executables_text)
+  list(JOIN _unexpected_bin_executables ", " _unexpected_bin_executables_text)
+  message(FATAL_ERROR
+    "Windows ${PACKAGE_KIND} package has unexpected bin executable(s): ${_unexpected_bin_executables_text}; "
+    "expected only: ${_expected_bin_executables_text}")
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/../../deploy/windows/runtime-dependencies.cmake")
 if(NOT EXTRACTION_ROOT)
   set(EXTRACTION_ROOT "${PACKAGE_ROOT}")
