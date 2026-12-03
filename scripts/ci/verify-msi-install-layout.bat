@@ -169,7 +169,9 @@ if not errorlevel 1 goto :failed
 >"%evidence%\uninstall-sentinel-expected.txt" echo sentinel-preserved
 copy /y "%evidence%\uninstall-sentinel-expected.txt" "%install_root%\logs\uninstall-sentinel.txt" >nul || goto :failed
 start "" /wait "%install_root%\bin\uninstall.exe" /quiet
-if errorlevel 1 goto :failed
+set "uninstall_result=%ERRORLEVEL%"
+>"%evidence%\uninstall-launch-exit-code.txt" echo %uninstall_result%
+if not "%uninstall_result%"=="0" goto :failed
 set /a remove_wait=0
 :wait_for_quiet_removal
 "%system_bin%\sc.exe" query "%service_name%" > "%evidence%\service-removed.txt" 2>&1

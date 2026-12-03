@@ -46,7 +46,7 @@ Invocation invocation()
   return result;
 }
 
-std::wstring executableDirectory()
+std::wstring installationRoot()
 {
   std::wstring path(32768, L'\0');
   const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
@@ -54,8 +54,18 @@ std::wstring executableDirectory()
     return {};
   }
   path.resize(length);
-  const auto separator = path.find_last_of(L'\\');
-  return separator == std::wstring::npos ? std::wstring{} : path.substr(0, separator);
+
+  const auto executable = path.find_last_of(L'\\');
+  if (executable == std::wstring::npos) {
+    return {};
+  }
+  path.resize(executable);
+  const auto binaryDirectory = path.find_last_of(L'\\');
+  if (binaryDirectory == std::wstring::npos ||
+      CompareStringOrdinal(path.c_str() + binaryDirectory + 1, -1, L"bin", -1, TRUE) != CSTR_EQUAL) {
+    return {};
+  }
+  return path.substr(0, binaryDirectory);
 }
 
 std::wstring canonicalDirectory(const std::wstring &directory)
@@ -152,7 +162,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
   if (mode == Invocation::Invalid) {
     return 1;
   }
-  const auto product = installedProduct(canonicalDirectory(executableDirectory()));
+  const auto product = installedProduct(canonicalDirectory(installationRoot()));
   if (!product) {
     if (mode == Invocation::Interactive) {
       showError(localized(

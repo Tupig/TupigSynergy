@@ -1629,6 +1629,19 @@ class GitHubDeliverySuccessorContract(unittest.TestCase):
         self.assertIn('L"Directory"', native_exporter)
         self.assertIn('Directory.idt', workflow)
 
+    def test_msi_uninstaller_resolves_the_registered_root_and_guards_native_removal(self):
+        """The installed uninstaller lives in bin while MSI registers its parent root."""
+        uninstaller = (ROOT / "src/apps/synergy-uninstall/WindowsUninstall.cpp").read_text()
+        lifecycle = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_text()
+
+        self.assertIn("std::wstring installationRoot()", uninstaller)
+        self.assertIn('CompareStringOrdinal(path.c_str() + binaryDirectory + 1, -1, L"bin", -1, TRUE)', uninstaller)
+        self.assertIn("installedProduct(canonicalDirectory(installationRoot()))", uninstaller)
+        self.assertIn('>"%evidence%\\uninstall-launch-exit-code.txt" echo %uninstall_result%', lifecycle)
+        self.assertIn(":wait_for_quiet_removal", lifecycle)
+        self.assertIn('if not "%ERRORLEVEL%"=="1060" goto :quiet_removal_wait', lifecycle)
+        self.assertIn('if not exist "%install_root%\\logs\\uninstall-sentinel.txt" goto :failed', lifecycle)
+
     def test_windows_msi_runtime_directory_contract_uses_default_dir_target_name(self):
         """A WiX-generated MSI short/source name must not change the installed runtime path."""
         cmake = shutil.which("cmake")
