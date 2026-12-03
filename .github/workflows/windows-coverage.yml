@@ -3,6 +3,14 @@ permissions:
   contents: read
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/windows-coverage.yml
+      - cmake/Libraries.cmake
+      - scripts/ci/windows-coverage-baseline.bat
+      - scripts/ci/windows-coverage-entry.cmake
+      - scripts/ci/windows-coverage-objects.cmake
 jobs:
   windows-coverage:
     runs-on: windows-2022
