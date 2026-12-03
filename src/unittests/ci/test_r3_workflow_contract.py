@@ -903,6 +903,11 @@ class GitHubDeliverySuccessorContract(unittest.TestCase):
         self.assertIn("-DEXTERNAL_EXPECTED_VERSION=%PACKAGE_EXPECTED_VERSION%", github_call)
         self.assertNotIn("-DEXPECTED_VERSION_FILE=%PACKAGE_VERSION_FILE%", github_call)
 
+        recursive_call = verifier.read_text(encoding="ascii").split(
+            'execute_process(COMMAND "${CMAKE_COMMAND}" "-DPACKAGE_ROOT=${_root}"', 1
+        )[1].split("-P \"${CMAKE_CURRENT_LIST_FILE}\"", 1)[0]
+        self.assertIn('"-DEXTERNAL_EXPECTED_VERSION=${EXTERNAL_EXPECTED_VERSION}"', recursive_call)
+
     def test_windows_package_version_readback_accepts_reported_version_and_rejects_mismatch(self):
         """A packaged GUI/core must report the build's full version, not merely exit successfully."""
         cmake = shutil.which("cmake")
