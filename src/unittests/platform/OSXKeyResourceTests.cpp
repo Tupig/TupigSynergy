@@ -11,6 +11,7 @@
 #include "base/Log.h"
 
 #include <QTest>
+#include <cstddef>
 #include <type_traits>
 
 namespace {
@@ -44,6 +45,64 @@ private Q_SLOTS:
   void missingLayoutIsInvalid()
   {
     const OSXUchrKeyResource resource(nullptr, 0);
+    QVERIFY(!resource.isValid());
+  }
+
+  void parsesInMemoryKeyboardLayout()
+  {
+    struct Layout
+    {
+      UCKeyboardLayout header;
+      UCKeyModifiersToTableNum modifiers;
+      UCKeyToCharTableIndex table;
+      UCKeyOutput outputs[3];
+      UCKeySequenceDataIndex sequenceIndex;
+      UInt16 sequenceEnd;
+      UniChar sequence[2];
+    };
+    constexpr auto sequenceOffset = offsetof(Layout, sequenceIndex);
+    constexpr auto sequenceStart = offsetof(Layout, sequence) - sequenceOffset;
+    static_assert(
+        offsetof(Layout, sequenceEnd) ==
+        sequenceOffset + offsetof(UCKeySequenceDataIndex, charSequenceOffsets) + sizeof(UInt16)
+    );
+
+    Layout layout{};
+    layout.header.keyLayoutHeaderFormat = kUCKeyLayoutHeaderFormat;
+    layout.header.keyLayoutDataVersion = 0x0100;
+    layout.header.keyboardTypeCount = 1;
+    auto &type = layout.header.keyboardTypeList[0];
+    type.keyModifiersToTableNumOffset = offsetof(Layout, modifiers);
+    type.keyToCharTableIndexOffset = offsetof(Layout, table);
+    type.keySequenceDataIndexOffset = sequenceOffset;
+    layout.modifiers.keyModifiersToTableNumFormat = kUCKeyModifiersToTableNumFormat;
+    layout.modifiers.modifiersCount = 1;
+    layout.table.keyToCharTableIndexFormat = kUCKeyToCharTableIndexFormat;
+    layout.table.keyToCharTableSize = 3;
+    layout.table.keyToCharTableCount = 1;
+    layout.table.keyToCharTableOffsets[0] = offsetof(Layout, outputs);
+    layout.outputs[0] = 'a';
+    layout.outputs[1] = kUCKeyOutputSequenceIndexMask;
+    layout.outputs[2] = kUCKeyOutputStateIndexMask;
+    layout.sequenceIndex.keySequenceDataIndexFormat = kUCKeySequenceDataIndexFormat;
+    layout.sequenceIndex.charSequenceCount = 1;
+    layout.sequenceIndex.charSequenceOffsets[0] = sequenceStart;
+    layout.sequenceEnd = sequenceStart + sizeof(layout.sequence);
+    layout.sequence[0] = 'b';
+    layout.sequence[1] = 'c';
+
+    constexpr uint32_t unknownKeyboard = 100;
+    {
+      const OSXUchrKeyResource resource(&layout.header, unknownKeyboard);
+      QVERIFY(resource.isValid());
+      const auto base = resource.getTableForModifier(0);
+      QCOMPARE(resource.getKey(base, 0), KeyID('a'));
+      QCOMPARE(resource.getKey(base, 1), kKeyNone);
+      QCOMPARE(resource.getKey(base, 2), kKeyNone);
+    }
+
+    type.keyboardTypeFirst = type.keyboardTypeLast = 1;
+    const OSXUchrKeyResource resource(&layout.header, unknownKeyboard);
     QVERIFY(!resource.isValid());
   }
 
