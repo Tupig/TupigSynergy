@@ -59,4 +59,5 @@ jobs:
             build-coverage/coverage/object-lcov/
             build-coverage/src/unittests/test-results/MainWindowFlowTests.txt
             build-coverage/src/unittests/test-results/ConfigReadTests.txt
+            build-coverage/src/unittests/test-results/SocketMultiplexerTests.txt
           if-no-files-found: warn
