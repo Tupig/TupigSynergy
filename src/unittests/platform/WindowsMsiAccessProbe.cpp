@@ -9,7 +9,9 @@
 #include <sddl.h>
 
 #include <array>
+#include <cerrno>
 #include <cstdio>
+#include <cwchar>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -26,6 +28,59 @@ bool isInstalledLayout(const Path &root)
     return false;
   const DWORD marker = GetFileAttributesW((root / L"bin" / L"synergy.install").c_str());
   return marker != INVALID_FILE_ATTRIBUTES && !(marker & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
+}
+
+bool rollbackServiceStatus(SERVICE_STATUS_PROCESS &status)
+{
+  const auto manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+  if (!manager)
+    return false;
+  const auto service = OpenServiceW(manager, L"TuPig Synergy", SERVICE_QUERY_STATUS);
+  DWORD size = 0;
+  const bool queried = service && QueryServiceStatusEx(
+                                      service, SC_STATUS_PROCESS_INFO, reinterpret_cast<BYTE *>(&status),
+                                      static_cast<DWORD>(sizeof(status)), &size
+                                  );
+  if (service)
+    CloseServiceHandle(service);
+  CloseServiceHandle(manager);
+  return queried;
+}
+
+bool processExited(const wchar_t *text)
+{
+  const std::wstring_view argument(text);
+  if (argument.empty() || argument.find_first_not_of(L"0123456789") != std::wstring_view::npos)
+    return false;
+  errno = 0;
+  const auto pid = std::wcstoul(text, nullptr, 10);
+  if (errno || pid == 0)
+    return false;
+  const auto process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+  if (!process)
+    return GetLastError() == ERROR_INVALID_PARAMETER;
+  const bool exited = WaitForSingleObject(process, 0) == WAIT_OBJECT_0;
+  CloseHandle(process);
+  return exited;
+}
+
+int rollbackServiceProbe(int argc, wchar_t **argv, const Path &root, std::wstring_view mode)
+{
+  if (!isInstalledLayout(root) || root.filename() != L"TuPig Synergy MSI Partial Stage Rollback Test")
+    return 1;
+  SERVICE_STATUS_PROCESS status{};
+  if (!rollbackServiceStatus(status))
+    return 1;
+  if (mode == L"--rollback-service-stopped") {
+    return argc == 4 && status.dwCurrentState == SERVICE_STOPPED && status.dwProcessId == 0 && processExited(argv[3])
+               ? 0
+               : 1;
+  }
+  if (argc != 3 || status.dwCurrentState != SERVICE_RUNNING || status.dwProcessId == 0)
+    return 1;
+  // The batch caller retains this value privately to check process identity.
+  std::printf("%lu\n", status.dwProcessId);
+  return 0;
 }
 
 bool expectTokenMembership(HANDLE token, const char *label, WELL_KNOWN_SID_TYPE type, bool expected)
@@ -85,9 +140,14 @@ bool probe(const Path &root, bool hasPlugins)
   const auto gui = bin / L"synergy.exe";
   const auto logs = root / L"logs";
   const auto service = logs / L"service";
+  const auto user = root / L"user";
+  const auto accounts = user / L"accounts";
+  const auto defaults = user / L"defaults";
   bool passed = expectAccess("bin read", bin, FILE_LIST_DIRECTORY, true);
   passed &= expectAccess("GUI execute", gui, FILE_EXECUTE, true);
   passed &= expectAccess("account log subdirectory creation", logs / L"accounts", FILE_ADD_SUBDIRECTORY, true);
+  passed &= expectAccess("account settings subdirectory creation", accounts, FILE_ADD_SUBDIRECTORY, true);
+  passed &= expectAccess("default settings read", defaults, FILE_LIST_DIRECTORY, true);
   passed &= expectAccess("service log read", service, FILE_LIST_DIRECTORY, true);
   passed &= expectAccess("install parent delete-child", root.parent_path(), FILE_DELETE_CHILD, false);
 
@@ -96,6 +156,8 @@ bool probe(const Path &root, bool hasPlugins)
         DWORD{WRITE_OWNER}}) {
     passed &= expectAccess("install root", root, access, false);
     passed &= expectAccess("bin", bin, access, false);
+    passed &= expectAccess("user root", user, access, false);
+    passed &= expectAccess("default settings", defaults, access, false);
     passed &= expectAccess("service logs", service, access, false);
     if (hasPlugins)
       passed &= expectAccess("plugins", root / L"plugins", access, false);
@@ -251,8 +313,11 @@ bool probeTranslations(const Path &translations)
 
 int wmain(int argc, wchar_t **argv)
 {
-  const auto root = argc == 3 ? Path(argv[2]).lexically_normal() : Path();
-  if (argc != 3 || std::wstring_view(argv[1]) != L"--disposable" || !isInstalledLayout(root)) {
+  const auto root = argc >= 3 ? Path(argv[2]).lexically_normal() : Path();
+  const auto mode = argc >= 2 ? std::wstring_view(argv[1]) : std::wstring_view();
+  if (mode == L"--rollback-service-pid" || mode == L"--rollback-service-stopped")
+    return rollbackServiceProbe(argc, argv, root, mode);
+  if (argc != 3 || mode != L"--disposable" || !isInstalledLayout(root)) {
     std::fputs("Usage: WindowsMsiAccessProbe --disposable <installed MSI root on a disposable host>\n", stderr);
     return 2;
   }

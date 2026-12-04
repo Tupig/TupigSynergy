@@ -23,6 +23,7 @@
 #include "MSWindowsWatchdog.h"
 #include "Screen.h"
 #include "arch/win32/ArchDaemonWindows.h"
+#include "platform/win32/WindowsDataPaths.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -52,6 +53,14 @@ void DaemonApp::saveLogLevel(const QString &logLevel) const
 
 void DaemonApp::setConfigFile(const QString &configFile)
 {
+#ifdef Q_OS_WIN
+  if (Settings::isWindowsInstalledLayout() &&
+      configFile != synergy::relativeToDirectory(Settings::settingsPath(), Settings::windowsServiceConfigFile())) {
+    LOG_ERR("refusing to load a non-managed service configuration");
+    m_configFile.clear();
+    return;
+  }
+#endif
   if (!synergy::isSafeRelativePath(configFile)) {
     LOG_ERR("config file must be a relative path under the settings directory: %s", qPrintable(configFile));
     m_configFile.clear();
@@ -65,6 +74,10 @@ void DaemonApp::setConfigFile(const QString &configFile)
 void DaemonApp::applyWatchdogCommand(const QString &launchId)
 {
 #if defined(Q_OS_WIN)
+  if (Settings::isWindowsInstalledLayout() && launchId.isEmpty()) {
+    LOG_ERR("cannot apply watchdog command: no launch identifier");
+    return;
+  }
   if (m_configFile.isEmpty()) {
     LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "cannot apply watchdog command: no config file set"));
     return;
@@ -76,6 +89,15 @@ void DaemonApp::applyWatchdogCommand(const QString &launchId)
   if (configPath.isEmpty()) {
     LOG_ERR("cannot apply watchdog command: config file must be a relative path: %s", qPrintable(m_configFile));
     return;
+  }
+  std::unique_ptr<synergy::platform::WindowsServiceInputPin> pinnedInput;
+  if (Settings::isWindowsInstalledLayout()) {
+    if (configPath == Settings::windowsServiceConfigFile())
+      pinnedInput = std::make_unique<synergy::platform::WindowsServiceInputPin>(configPath);
+    if (!pinnedInput || !pinnedInput->isValid()) {
+      LOG_ERR("refusing to load a non-managed service configuration");
+      return;
+    }
   }
 
   if (!synergy::canonicalFileIsInsideDirectory(Settings::settingsPath(), configPath)) {
@@ -99,8 +121,13 @@ void DaemonApp::applyWatchdogCommand(const QString &launchId)
     return;
   }
 
+#ifdef SYNERGY_UNIFIED_WINDOWS_MAIN
+  const auto corePath = QCoreApplication::applicationFilePath();
+  modeArg.prepend(QString::fromLatin1(kWindowsCoreArgument) + QLatin1Char(' '));
+#else
   const auto corePath = QStringLiteral("%1/%2").arg(QCoreApplication::applicationDirPath(), kCoreBinName);
-  auto command = QStringLiteral("\"%1\" %2 --settings \"%3\" --service-launch").arg(corePath, modeArg, configPath);
+#endif
+  auto command = QStringLiteral("\"%1\" %2 --settings \"%3\"").arg(corePath, modeArg, configPath);
   if (!launchId.isEmpty())
     command += QStringLiteral(" --service-launch-id ") + launchId;
 

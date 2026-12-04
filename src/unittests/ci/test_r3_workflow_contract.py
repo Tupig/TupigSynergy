@@ -17,6 +17,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = ROOT / ".github/workflows/ci.yml"
@@ -909,7 +910,7 @@ class GitHubDeliverySuccessorContract(unittest.TestCase):
         self.assertIn('"-DEXTERNAL_EXPECTED_VERSION=${EXTERNAL_EXPECTED_VERSION}"', recursive_call)
 
     def test_windows_package_version_readback_accepts_reported_version_and_rejects_mismatch(self):
-        """A packaged GUI/core must report the build's full version, not merely exit successfully."""
+        """Each packaged Windows role must report the build's full version, not merely exit successfully."""
         cmake = shutil.which("cmake")
         self.assertTrue(cmake, "Package version readback fixture requires CMake")
         verifier = ROOT / "scripts/ci/verify-package-windows.cmake"
@@ -939,6 +940,7 @@ class GitHubDeliverySuccessorContract(unittest.TestCase):
             ("gui", "2.1.24-snapshot+r184", "initial language: en\nTuPig Synergy: 2.1.24-snapshot+r184 (a1b2c3d)\nCopyright\n"),
             ("core", "2.1.24-dev+a1b2c3d", "synergy-core v2.1.24-dev+a1b2c3d, protocol v1.8\nCopyright\n"),
             ("core", "2.1.24-dev+adeac0e3", "synergy-core.exe v2.1.24-dev+adeac0e3, protocol v1.8\n"),
+            ("service", "2.1.24-dev+adeac0e3", "2.1.24-dev+adeac0e3\n"),
         )
         for kind, expected, output in accepted:
             with self.subTest(kind=kind, expected=expected):
@@ -952,6 +954,13 @@ class GitHubDeliverySuccessorContract(unittest.TestCase):
         )
         self.assertNotEqual(mismatch.returncode, 0, mismatch.stdout + mismatch.stderr)
         self.assertIn("version", (mismatch.stdout + mismatch.stderr).lower())
+
+        service_with_unexpected_text = invoke(
+            "service", "2.1.24-dev+adeac0e3", "2.1.24-dev+adeac0e3, protocol v1.8\n",
+        )
+        self.assertNotEqual(service_with_unexpected_text.returncode, 0,
+                            service_with_unexpected_text.stdout + service_with_unexpected_text.stderr)
+        self.assertIn("version", (service_with_unexpected_text.stdout + service_with_unexpected_text.stderr).lower())
 
     def test_standalone_version_uses_checkout_root(self):
         git, cmake, ninja = (shutil.which(tool) for tool in ("git", "cmake", "ninja"))
@@ -1560,6 +1569,130 @@ class GitHubDeliverySuccessorContract(unittest.TestCase):
                 result = gate_case(event, package, platform, flags, statuses(flags))
                 self.assertNotEqual(result.returncode, 0, "final gate trusted a wrong or malformed plan")
 
+    def test_msi_managed_user_tree_and_isolated_smoke_profile_contract(self):
+        runtime_directories = (ROOT / "deploy/windows/wix-runtime-directories.wxs.in").read_text()
+        verifier = (ROOT / "scripts/ci/verify-package-windows.cmake").read_text()
+        msi_tables = (ROOT / "scripts/ci/verify-msi-install-root.cmake").read_text()
+        lifecycle = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_text()
+        access_probe = (ROOT / "src/unittests/platform/WindowsMsiAccessProbe.cpp").read_text()
+        native_exporter = (ROOT / "deploy/windows/SynergyMsiSequenceExport.cpp").read_text()
+        workflow = WORKFLOW.read_text()
+
+        # The installed marker switches Windows settings to these managed paths.
+        # They must exist before an unprivileged GUI, service, or service child
+        # tries to open its configuration, state, or staged service input.
+        for directory in (
+                'Id="SynergyUser" Name="user"',
+                'Id="SynergyUserAccounts" Name="accounts"',
+                'Id="SynergyUserShared" Name="shared"',
+                'Id="SynergyServiceInput" Name="service-input"',
+                'Id="SynergyUserService" Name="service"',
+                'Id="SynergyUserDefaults" Name="defaults"'):
+            self.assertIn(directory, runtime_directories)
+        for component in (
+                'Id="SynergyUserAccountsPermissions" Directory="SynergyUserAccounts"',
+                'Id="SynergyServiceInputPermissions" Directory="SynergyServiceInput"',
+                'Id="SynergyUserServicePermissions" Directory="SynergyUserService"',
+                'Id="SynergyUserDefaultsPermissions" Directory="SynergyUserDefaults"'):
+            self.assertIn(component, runtime_directories)
+
+        expected_smoke_directories = (
+            '"${PACKAGE_ROOT}/user/accounts"',
+            '"${PACKAGE_ROOT}/user/shared/service-input"',
+            '"${PACKAGE_ROOT}/user/service"',
+            '"${PACKAGE_ROOT}/user/defaults"',
+        )
+        for directory in expected_smoke_directories:
+            self.assertIn(directory, verifier)
+        self.assertIn('if(PACKAGE_KIND STREQUAL "msi")', verifier)
+        self.assertIn('set(ENV{QT_FORCE_STDERR_LOGGING} "1")', verifier)
+        self.assertIn('set(ENV{QT_DEBUG_PLUGINS} "1")', verifier)
+        smoke = verifier.split("if(RUN_SMOKE)", 1)[1]
+        self.assertIn('execute_process(COMMAND "${_bin}/synergy.exe" --version', smoke)
+        self.assertIn('synergy_verify_package_version(gui "${EXPECTED_VERSION}" "${_stdout}")', smoke)
+        self.assertIn('execute_process(COMMAND "${_bin}/synergy.exe" --core --version', smoke)
+        self.assertIn('synergy_verify_package_version(core "${EXPECTED_VERSION}" "${_stdout}")', smoke)
+        self.assertIn('execute_process(COMMAND "${_bin}/synergy.exe" --service --version', smoke)
+        self.assertIn('synergy_verify_package_version(service "${EXPECTED_VERSION}" "${_stdout}")', smoke)
+        self.assertNotIn('set(_core "${_bin}/synergy-core.exe")', smoke)
+        self.assertIn('service not started', smoke)
+        self.assertIn('MSI_RUNTIME_CONTRACT missing Directory/${directory}', msi_tables)
+        self.assertIn('MSI_RUNTIME_CONTRACT missing CreateFolder/${directory}', msi_tables)
+        self.assertIn('MSI_RUNTIME_CONTRACT missing MsiLockPermissionsEx/${directory}', msi_tables)
+        for directory in (
+                "SynergyUser", "SynergyUserAccounts", "SynergyUserShared", "SynergyServiceInput",
+                "SynergyUserService", "SynergyUserDefaults"):
+            self.assertIn('_runtime_directory(' + directory, msi_tables)
+        for directory in ("user", "user\\accounts", "user\\shared", "user\\shared\\service-input",
+                          "user\\service", "user\\defaults"):
+            self.assertIn('"%install_root%\\' + directory + '"', lifecycle)
+        self.assertIn('account settings subdirectory creation', access_probe)
+        self.assertIn('L"Directory"', native_exporter)
+        self.assertIn('Directory.idt', workflow)
+
+    def test_msi_uninstaller_resolves_the_registered_root_and_guards_native_removal(self):
+        """The installed uninstaller lives in bin while MSI registers its parent root."""
+        uninstaller = (ROOT / "src/apps/synergy-uninstall/WindowsUninstall.cpp").read_text()
+        lifecycle = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_text()
+
+        self.assertIn("std::wstring installationRoot()", uninstaller)
+        self.assertIn('CompareStringOrdinal(path.c_str() + binaryDirectory + 1, -1, L"bin", -1, TRUE)', uninstaller)
+        self.assertIn("installedProduct(canonicalDirectory(installationRoot()))", uninstaller)
+        self.assertIn('>"%evidence%\\uninstall-launch-exit-code.txt" echo %uninstall_result%', lifecycle)
+        self.assertIn(":wait_for_quiet_removal", lifecycle)
+        self.assertIn('if not "%ERRORLEVEL%"=="1060" goto :quiet_removal_wait', lifecycle)
+        self.assertIn('if not exist "%install_root%\\logs\\uninstall-sentinel.txt" goto :failed', lifecycle)
+
+    def test_msi_uninstaller_quiet_mode_starts_a_silent_data_preserving_transaction(self):
+        """The lifecycle probe needs /quiet to complete without MSI UI or a reboot."""
+        uninstaller = (ROOT / "src/apps/synergy-uninstall/WindowsUninstall.cpp").read_text()
+
+        self.assertIn("bool startUninstall(const std::wstring &product, bool quiet, bool removeData)", uninstaller)
+        self.assertIn('command += L" /qn /norestart";', uninstaller)
+        self.assertIn("return startUninstall(*product, true, false) ? 0 : 1;", uninstaller)
+        self.assertIn("startUninstall(*product, false, choice == IDYES)", uninstaller)
+        self.assertLess(
+            uninstaller.index('if (quiet) {'),
+            uninstaller.index('if (removeData) {'),
+            "quiet execution must be separate from the interactive data-removal choice",
+        )
+
+    def test_windows_msi_runtime_directory_contract_uses_default_dir_target_name(self):
+        """A WiX-generated MSI short/source name must not change the installed runtime path."""
+        cmake = shutil.which("cmake")
+        self.assertTrue(cmake, "Runtime directory contract fixture requires CMake")
+        verifier = ROOT / "scripts/ci/verify-msi-install-root.cmake"
+
+        def invoke(default_dir):
+            return subprocess.run(
+                [
+                    cmake,
+                    "-DRUNTIME_DIRECTORY_NAME_CONTRACT=ON",
+                    "-DRUNTIME_DIRECTORY_DEFAULT_DIR=" + default_dir,
+                    "-DRUNTIME_DIRECTORY_EXPECTED_NAME=service-input",
+                    "-P", str(verifier),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        for default_dir in (
+                "service-input",
+                "SVCINP~1|service-input",
+                "SVCINP~1|service-input:SRCINP~1|service-input"):
+            with self.subTest(default_dir=default_dir):
+                result = invoke(default_dir)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("MSI_RUNTIME_DIRECTORY_NAME target=service-input", result.stdout)
+
+        for default_dir in ("SVCINP~1|other", "other:service-input", "SVCINP~1|:service-input"):
+            with self.subTest(default_dir=default_dir):
+                result = invoke(default_dir)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("invalid DefaultDir target", result.stdout + result.stderr)
+
     def test_actual_diagnostic_validation_precedes_reads_writes_and_failure_upload(self):
         self.assertTrue(DIAGNOSTIC_HELPER.is_file(), "required internal diagnostic path validator is missing")
         DIAGNOSTIC_HELPER.read_bytes().decode("ascii")
@@ -1682,6 +1815,411 @@ class GitHubDeliverySuccessorContract(unittest.TestCase):
                     if unsafe in ("copy-target", "last-copy-target"):
                         self.assertFalse(any(args[0] == "cp" for args in calls), "copy ran before destination validation")
         print("LIMITATION: Windows reparse/junction dynamic coverage and active concurrent replacement are not proven on this host.")
+
+
+class MsiDataRemovalTableContractTests(unittest.TestCase):
+    """Exercise the read-only data-removal MSI-table verifier with isolated tables."""
+
+    def test_data_removal_checks_the_protected_registered_root_instead_of_its_name(self):
+        # The native MSI scenario installs under custom names. This source
+        # contract also protects the identity checks used to select that root.
+        actions = (ROOT / "src/apps/synergy-uninstall/WindowsInstallActions.cpp").read_text()
+        registered_root = actions.split("path registeredRoot", 1)[1].split("bool isRelatedProduct", 1)[0]
+        self.assertNotIn("directory.filename()", registered_root)
+        self.assertIn("return directory.is_absolute() ? directory : path{};", registered_root)
+        selection = actions.split("bool selectedFiles", 1)[1].split("bool plainFilePath", 1)[0]
+        self.assertIn("!target || !samePath(*target, root)", selection)
+        self.assertIn("!trustedInstallRoot(root)", selection)
+        self.assertIn("DataRemovalSelectionFailure::VolumeRoot", selection)
+        self.assertIn("isRelatedProduct(productCode)", selection)
+        self.assertIn("bool allowMissing = false", actions)
+        self.assertIn("GetFinalPathNameByHandleW", actions)
+        self.assertIn("FILE_NAME_NORMALIZED | VOLUME_NAME_DOS", actions)
+        validate_root = actions.split("UINT WINAPI ValidateInstallRoot", 1)[1].split("UINT WINAPI PrepareDataRemoval", 1)[0]
+        self.assertNotIn("named TuPig Synergy", validate_root)
+        self.assertNotIn("名为 TuPig Synergy", validate_root)
+        prepare = actions.split("UINT WINAPI PrepareDataRemoval", 1)[1].split("UINT WINAPI RollbackDataRemoval", 1)[0]
+        for label in ("unrelated-product", "registered-root", "target-mismatch", "volume-root", "unprotected-root"):
+            self.assertIn("DATA_REMOVAL_PREPARE_REJECT:" + label, actions)
+        self.assertNotIn("root.native()", prepare)
+        self.assertNotIn("productCode", prepare)
+
+    def test_data_removal_runtime_diagnostics_are_fixed_and_nonidentifying(self):
+        """Deferred removal reports only fixed failure stages, never selected data."""
+        actions = (ROOT / "src/apps/synergy-uninstall/WindowsInstallActions.cpp").read_text()
+        for stage in (
+                "CadDecode", "BackupCreate", "BackupOpen", "BackupProtection", "SourceParent", "SourceOpen",
+                "SourceIdentity", "TargetParent", "RenameAccess", "RenameInvalid", "RenameOther", "Cleanup",
+        ):
+            self.assertIn("DataRemovalFailure::" + stage, actions)
+        self.assertIn("DATA_REMOVAL_STAGE_REJECT:", actions)
+        self.assertIn("DATA_REMOVAL_ROLLBACK_REJECT:", actions)
+        self.assertIn("DATA_REMOVAL_COMMIT_REJECT:", actions)
+        runtime_diagnostics = actions.split("const wchar_t *dataRemovalFailureReason", 1)[1].split("UINT runRemoval", 1)[0]
+        self.assertIn("MsiRecordSetStringW(record, 0, label.c_str())", runtime_diagnostics)
+        self.assertNotIn("native()", runtime_diagnostics)
+        self.assertNotIn("productCode", runtime_diagnostics)
+        self.assertNotIn("CustomActionData", runtime_diagnostics)
+        self.assertNotIn("GetLastError", runtime_diagnostics)
+
+    def test_data_removal_uses_a_pinned_absolute_win32_rename(self):
+        actions = (ROOT / "src/apps/synergy-uninstall/WindowsInstallActions.cpp").read_text()
+        pinned = actions.split("class PinnedParent", 1)[1].split("bool renameKnownFile", 1)[0]
+        self.assertIn("if (!plainFilePath(item))", pinned)
+        self.assertIn("FILE_SHARE_READ", pinned)
+        self.assertNotIn("FILE_SHARE_DELETE", pinned)
+        self.assertIn("FILE_FLAG_OPEN_REPARSE_POINT", pinned)
+        self.assertIn("FILE_ATTRIBUTE_REPARSE_POINT", pinned)
+        rename = actions.split("bool renameKnownFile", 1)[1].split("struct PendingRemoval", 1)[0]
+        self.assertIn("const PinnedParent from(source);", rename)
+        self.assertIn("const PinnedParent to(target);", rename)
+        self.assertIn("info.nNumberOfLinks != 1", rename)
+        self.assertIn("details->ReplaceIfExists = FALSE;", rename)
+        self.assertIn("details->RootDirectory = nullptr;", rename)
+        self.assertIn("destination.make_preferred().native()", rename)
+        self.assertIn("SetFileInformationByHandle(file.get(), FileRenameInfo", rename)
+
+    def test_wix_embeds_the_existing_data_removal_transaction_and_packages_its_dll(self):
+        patch = (ROOT / "deploy/windows/wix-patch.xml.in").read_text()
+        deployment = (ROOT / "deploy/windows/deploy.cmake").read_text()
+        package = (ROOT / "deploy/CMakeLists.txt").read_text()
+        exporter = (ROOT / "deploy/windows/SynergyMsiSequenceExport.cpp").read_text()
+        package_verifier = (ROOT / "scripts/ci/verify-package-windows.cmake").read_text()
+
+        self.assertIn('<Property Id="SYNERGY_REMOVE_DATA" Secure="yes" />', patch)
+        xml = patch.replace(
+            "<CPackWiXPatch>",
+            '<CPackWiXPatch xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util" '
+            'xmlns:firewall="http://wixtoolset.org/schemas/v4/wxs/firewall">',
+            1,
+        )
+        product = ET.fromstring(xml).find("./CPackWiXFragment[@Id='#PRODUCT']")
+        self.assertIsNotNone(product)
+        self.assertIsNone(product.find("Property[@Id='MsiHiddenProperties']"))
+        deferred = ("RollbackDataRemoval", "StageDataRemoval", "CommitDataRemoval")
+        for action in deferred:
+            self.assertIsNotNone(product.find(f"Property[@Id='{action}'][@Hidden='yes']"))
+        self.assertIn('<Binary Id="SynergyInstallActions" SourceFile="@SYNERGY_INSTALL_ACTIONS_HELPER@" />', patch)
+        for action, phase in (("PrepareDataRemoval", "immediate"), ("RollbackDataRemoval", "rollback"),
+                              ("StageDataRemoval", "deferred"), ("CommitDataRemoval", "commit")):
+            self.assertIn('Id="' + action + '" BinaryRef="SynergyInstallActions"', patch)
+            self.assertIn('DllEntry="' + action + '" Execute="' + phase + '"', patch)
+        for action in ("RollbackDataRemoval", "StageDataRemoval", "CommitDataRemoval"):
+            self.assertIn('DllEntry="' + action + '"', patch)
+            self.assertIn('HideTarget="yes"', patch.split('DllEntry="' + action + '"', 1)[1].split('/>', 1)[0])
+        execute = product.find("InstallExecuteSequence")
+        expected = (
+            ("PrepareDataRemoval", "After", "SynergyGuardInstallRoot",
+             '(WIX_UPGRADE_DETECTED AND NOT REMOVE~="ALL") OR (SYNERGY_REMOVE_DATA="1" AND REMOVE~="ALL")'),
+            ("RollbackDataRemoval", "Before", "StageDataRemoval", "RollbackDataRemoval"),
+            ("StageDataRemoval", "Before", "RemoveFiles", "StageDataRemoval"),
+            ("CommitDataRemoval", "Before", "InstallFinalize", "CommitDataRemoval"),
+        )
+        for action, order, anchor, condition in expected:
+            node = execute.find(f"Custom[@Action='{action}']")
+            self.assertIsNotNone(node)
+            self.assertEqual(node.get(order), anchor)
+            self.assertEqual(node.get("Condition"), condition)
+            self.assertEqual((node.text or "").strip(), "")
+        self.assertIn('set(SYNERGY_INSTALL_ACTIONS_HELPER "${CMAKE_BINARY_DIR}/windows-install-tools/synergy-install-actions.dll")', deployment)
+        self.assertIn('add_dependencies(package synergy-install-actions)', package)
+        for table in ("Property", "Binary", "CustomAction", "InstallExecuteSequence"):
+            self.assertIn('exportTable(database, L"' + table + '"', exporter)
+        for entry in ("PrepareDataRemoval", "RollbackDataRemoval", "StageDataRemoval", "CommitDataRemoval"):
+            self.assertIn(entry, package_verifier)
+
+    def test_native_lifecycle_labels_direct_data_removal_separately_from_launcher_acceptance(self):
+        lifecycle = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_text(encoding="ascii")
+        workflow = WORKFLOW.read_text()
+
+        self.assertIn('"--remove-data-disposable"', lifecycle)
+        self.assertIn('SYNERGY_REMOVE_DATA=1', lifecycle)
+        self.assertIn('pass explicit_maintenance_data_removal', lifecycle)
+        self.assertIn('data-removal-sentinel.txt', lifecycle)
+        self.assertIn('Verify Windows MSI explicit controlled data removal (not launcher Yes)', workflow)
+        self.assertIn('--remove-data-disposable build "%ProgramFiles%\\TuPig Synergy MSI Data Removal Test"', workflow)
+        no_argument_dispatch = lifecycle.split("\n:upgrade_no_argument\n", 1)[1].split("\n:remove_data_arguments\n", 1)[0]
+        self.assertIn("goto :common_arguments", no_argument_dispatch)
+
+    def test_partial_stage_rollback_requires_an_invoked_rollback_entrypoint(self):
+        """A scheduled rollback action is not evidence that deferred rollback ran."""
+        cmake = shutil.which("cmake")
+        self.assertTrue(cmake, "MSI rollback-log fixture requires CMake")
+        verifier = ROOT / "scripts/ci/verify-msi-partial-stage-rollback-log.cmake"
+        self.assertTrue(verifier.is_file(), "partial-stage rollback verifier is missing")
+
+        def verify_log(contents, expected):
+            with tempfile.TemporaryDirectory() as temporary:
+                log = Path(temporary) / "transaction.log"
+                log.write_text(contents, encoding="utf-8")
+                result = subprocess.run(
+                    [cmake, "-DMSI_LOG=" + str(log), "-P", str(verifier)],
+                    text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                )
+                self.assertEqual(result.returncode == 0, expected, result.stdout + result.stderr)
+
+        invoked_rollback = "Invoking remote custom action. DLL: BinaryData, Entrypoint: RollbackDataRemoval\n"
+        stage_rejection = "DATA_REMOVAL_STAGE_REJECT:source-identity\n"
+        verify_log(stage_rejection + invoked_rollback, True)
+        verify_log(stage_rejection + "Action start 12:00:00: RollbackDataRemoval.\n", False)
+        verify_log(invoked_rollback, False)
+        verify_log(stage_rejection + invoked_rollback +
+                   "Invoking remote custom action. DLL: BinaryData, Entrypoint: CommitDataRemoval\n", False)
+
+    def test_partial_stage_rollback_lifecycle_is_isolated_and_byte_checked(self):
+        lifecycle = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_text(encoding="ascii")
+        workflow = WORKFLOW.read_text()
+        rollback_log_verifier = (ROOT / "scripts/ci/verify-msi-partial-stage-rollback-log.cmake").read_text()
+
+        self.assertIn('"--rollback-data-disposable"', lifecycle)
+        self.assertIn("partial_stage_rollback", lifecycle)
+        self.assertIn("mklink /H", lifecycle)
+        self.assertIn("partial-stage-rollback-link", lifecycle)
+        self.assertIn("DATA_REMOVAL_STAGE_REJECT:source-identity", rollback_log_verifier)
+        self.assertIn("Invoking remote custom action", rollback_log_verifier)
+        self.assertIn("Entrypoint: RollbackDataRemoval", rollback_log_verifier)
+        self.assertIn("verify-msi-partial-stage-rollback-log.cmake", lifecycle)
+        self.assertIn('"%system_bin%\\fc.exe" /b', lifecycle)
+        self.assertIn('SYNERGY_REMOVE_DATA=1', lifecycle)
+        self.assertIn("Verify Windows MSI partial-stage rollback restores data", workflow)
+        self.assertIn('--rollback-data-disposable build "%ProgramFiles%\\TuPig Synergy MSI Partial Stage Rollback Test"', workflow)
+        self.assertIn("windows-msi-partial-stage-rollback", workflow)
+        byte_checks = lifecycle.split('set "stage=partial_stage_rollback_bytes"', 1)[1].split(
+            'set "stage=partial_stage_rollback_registered"', 1
+        )[0]
+        for label in ("known_log", "known_settings", "sentinel"):
+            self.assertIn(f'call :check_partial_stage_rollback_file {label} ', byte_checks)
+        self.assertEqual(byte_checks.count('|| set "rollback_bytes_failed=1"'), 3)
+        self.assertIn('if defined rollback_bytes_failed goto :partial_stage_rollback_failed', byte_checks)
+        diagnostic = lifecycle.split("\n:check_partial_stage_rollback_file\n", 1)[1].split("\n:verify_partial_stage", 1)[0]
+        self.assertIn("echo %~1=missing", diagnostic)
+        self.assertIn("echo %~1=different", diagnostic)
+        self.assertIn("echo %~1=match", diagnostic)
+
+    def test_partial_stage_rollback_service_only_control_brackets_writes_and_keeps_msi_separate(self):
+        raw = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_bytes()
+        self.assertTrue(raw.isascii())
+        self.assertNotRegex(raw.replace(b"\r\n", b""), b"[\r\n]")
+        lifecycle = raw.decode("ascii").replace("\r\n", "\n")
+        rollback = lifecycle.split("\n:partial_stage_rollback\n", 1)[1].split(
+            'set "stage=partial_stage_rollback_transaction"', 1
+        )[0]
+        self.assertIn('call :observe_rollback_service_only || goto :partial_stage_rollback_failed', rollback)
+        control = lifecycle.split("\n:observe_rollback_service_only\n", 1)[1].split(
+            "\n:cleanup_partial_stage_rollback\n", 1
+        )[0]
+        phases = [
+            'call :await_rollback_service stopped',
+            'call :observe_rollback_settings old_stopped',
+            'copy /y',
+            'mklink /H',
+            'call :observe_rollback_settings seeded',
+            'call :await_rollback_service running',
+            'call :observe_rollback_settings restarted',
+            'call :await_rollback_service stopped',
+            'call :observe_rollback_settings restopped',
+            'del /f /q',
+            'call :observe_rollback_settings cleaned',
+        ]
+        end = 0
+        for phase in phases:
+            end = control.index(phase, end) + len(phase)
+        self.assertNotIn("msiexec", control.lower())
+        self.assertNotIn("type ", control.lower())
+        main_comparisons = lifecycle.split('set "stage=partial_stage_rollback_bytes"', 1)[1].split(
+            'set "stage=partial_stage_rollback_registered"', 1,
+        )[0]
+        alias_observation = "call :observe_rollback_settings post_rollback"
+        self.assertLess(main_comparisons.index("sentinel"), main_comparisons.index(alias_observation))
+        self.assertLess(main_comparisons.index(alias_observation), main_comparisons.index("if defined rollback_bytes_failed"))
+
+    def test_partial_stage_rollback_uses_private_stable_natural_settings_for_the_transaction(self):
+        lifecycle = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_text(encoding="ascii")
+        transaction = lifecycle.split("\n:partial_stage_rollback\n", 1)[1].split(
+            'set "stage=partial_stage_rollback_registered"', 1
+        )[0]
+        phases = [
+            'call :create_rollback_private_directory',
+            'set "rollback_expected_settings=%rollback_private_dir%\\synthetic.conf"',
+            'echo partial-stage-rollback-known-settings',
+            'call :observe_rollback_service_only',
+            'set "rollback_expected_settings=%rollback_private_dir%\\expected.conf"',
+            'call :prepare_natural_rollback_settings',
+            'call :require_natural_rollback_settings pre_transaction ||',
+            'start "" /wait "%system_bin%\\msiexec.exe"',
+            'if not "%partial_stage_rollback_result%"=="1603"',
+            'verify-msi-partial-stage-rollback-log.cmake',
+            'call :check_partial_stage_rollback_file known_log',
+            'call :check_partial_stage_rollback_file known_settings "%rollback_settings%" "%rollback_expected_settings%"',
+            'call :check_partial_stage_rollback_file sentinel',
+        ]
+        end = 0
+        for phase in phases:
+            end = transaction.index(phase, end) + len(phase)
+        self.assertNotIn('copy /y "%rollback_expected_settings%"', transaction)
+        self.assertNotIn('partial-stage-rollback-known-settings-expected.txt', lifecycle)
+
+        natural = lifecycle.split("\n:prepare_natural_rollback_settings\n", 1)[1].split(
+            "\n:require_natural_rollback_settings\n", 1
+        )[0]
+        end = 0
+        for phase in (
+            'call :await_rollback_service stopped',
+            'copy /b "%rollback_settings%" "%rollback_expected_settings%" >nul 2>&1',
+            'mklink /H "%rollback_link_path%" "%rollback_settings%"',
+            'call :require_natural_rollback_settings natural_frozen',
+            'call :await_rollback_service running',
+            'call :require_natural_rollback_settings natural_running_settled',
+            'call :await_rollback_service stopped',
+            'call :require_natural_rollback_settings natural_restopped',
+            'call :await_rollback_service running',
+            'call :require_natural_rollback_settings natural_transaction_running',
+        ):
+            end = natural.index(phase, end) + len(phase)
+        self.assertNotIn("msiexec", natural.lower())
+        self.assertEqual(natural.count('copy /b "%rollback_settings%"'), 1)
+
+        private = lifecycle.split("\n:create_rollback_private_directory\n", 1)[1].split(
+            "\n:release_rollback_private_directory\n", 1
+        )[0]
+        self.assertIn('%ProgramFiles%\\TuPig Synergy MSI Rollback Private-', private)
+        self.assertIn('/inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"', private)
+        self.assertNotIn("%evidence%", private)
+        stable = lifecycle.split("\n:require_natural_rollback_settings\n", 1)[1].split(
+            "\n:create_rollback_private_directory\n", 1
+        )[0]
+        self.assertIn('call :observe_rollback_settings "%~1" || exit /b 1', stable)
+        self.assertIn('os.path.samestat', stable)
+        self.assertIn('st_nlink == 2', stable)
+        cleanup = lifecycle.split("\n:cleanup_partial_stage_rollback\n", 1)[1].split(
+            "\n:check_partial_stage_rollback_file\n", 1
+        )[0]
+        self.assertIn('call :release_rollback_private_directory', cleanup)
+        self.assertLess(cleanup.index('call :release_rollback_private_directory'), cleanup.index("msiexec.exe"))
+        self.assertIn('call :release_rollback_private_directory || goto :partial_stage_rollback_failed',
+                      lifecycle.split("\n:partial_stage_rollback\n", 1)[1].split("\n:occupancy_trial\n", 1)[0])
+
+    def test_partial_stage_rollback_service_probe_confirms_pid_exit_and_emits_no_private_data(self):
+        source = (ROOT / "src/unittests/platform/WindowsMsiAccessProbe.cpp").read_text()
+        self.assertIn("QueryServiceStatusEx", source)
+        self.assertIn("WaitForSingleObject", source)
+        self.assertIn("status.dwCurrentState", source)
+        self.assertIn("status.dwProcessId", source)
+        lifecycle = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_text(encoding="ascii")
+        report = lifecycle.split("\n:observe_rollback_settings\n", 1)[1].split("\n:cleanup_partial_stage_rollback\n", 1)[0]
+        control = lifecycle.split("\n:observe_rollback_service_only\n", 1)[1].split(
+            "\n:await_rollback_service\n", 1
+        )[0]
+        self.assertIn('partial-stage-rollback-service-control.txt', control)
+        self.assertIn("rollback_control_report", report)
+        self.assertIn('if "%rollback_previous_pid%"=="%rollback_service_pid%" exit /b 1', control)
+        self.assertIn('call :observe_rollback_settings running_settled', control)
+        self.assertIn('"%system_bin%\\fc.exe" /b', report)
+        self.assertIn(">nul 2>&1", report)
+        for result in ("=match", "=different", "=missing", "=unreadable"):
+            self.assertIn(result, report)
+
+    def test_data_removal_table_contract_accepts_exact_flow_and_rejects_bad_stage_condition(self):
+        cmake = shutil.which("cmake")
+        self.assertTrue(cmake, "MSI table fixture requires CMake")
+        verifier = ROOT / "scripts/ci/verify-msi-install-root.cmake"
+
+        def write_table(directory, name, columns, types, rows, codepage=None):
+            metadata = (name, columns[0]) if codepage is None else (codepage, name, columns[0])
+            (directory / (name + ".idt")).write_text(
+                "\t".join(columns) + "\n" + "\t".join(types) + "\n" + "\t".join(metadata) + "\n" +
+                "\n".join("\t".join(row) for row in rows) + "\n",
+                encoding="ascii",
+            )
+
+        def fixture(directory, bad_stage_condition=False, stage_before_upgrade_removal=False, leaked_profile_path=False,
+                    bad_hidden_target=False):
+            directory.mkdir()
+            properties = [("ARPCONTACT", "https://github.com/Tupig/Tupig_synergy/issues"),
+                          ("SecureCustomProperties", "INSTALL_ROOT;SYNERGY_REMOVE_DATA"),
+                          ("MsiHiddenProperties", "CommitDataRemoval;RollbackDataRemoval;StageDataRemoval")]
+            if leaked_profile_path:
+                properties.append(("RollbackDataRemoval", r"C:\\Users\\fixture\\AppData\\Roaming\\TuPig Synergy"))
+            write_table(directory, "Property", ("Property", "Value"), ("s72", "l0"),
+                        properties, codepage="936")
+            write_table(directory, "Binary", ("Name", "Data"), ("s72", "v0"),
+                        (("SynergyInstallActions", "#fixture"),))
+            # Match the schema emitted by WiX for the shipped Windows MSI.
+            write_table(directory, "CustomAction", ("Action", "Type", "Source", "Target", "ExtendedType"),
+                        ("s72", "i2", "S72", "S255", "I4"), (
+                            ("SetARPINSTALLLOCATION", "51", "ARPINSTALLLOCATION", "[INSTALL_ROOT]", ""),
+                            ("PrepareDataRemoval", "1", "SynergyInstallActions", "PrepareDataRemoval", ""),
+                            ("RollbackDataRemoval", "11521", "SynergyInstallActions", "RollbackDataRemoval", ""),
+                            ("StageDataRemoval", "3105" if bad_hidden_target else "11265", "SynergyInstallActions", "StageDataRemoval", ""),
+                            ("CommitDataRemoval", "11777", "SynergyInstallActions", "CommitDataRemoval", ""),
+                        ))
+            stage_condition = 'SYNERGY_REMOVE_DATA="1"' if bad_stage_condition else "StageDataRemoval"
+            write_table(directory, "InstallExecuteSequence", ("Action", "Condition", "Sequence"),
+                        ("s72", "S255", "I2"), (
+                            ("CostFinalize", "", "1000"),
+                            ("SynergyGuardInstallRoot", "", "1050"),
+                            ("PrepareDataRemoval", '(WIX_UPGRADE_DETECTED AND NOT REMOVE~="ALL") OR (SYNERGY_REMOVE_DATA="1" AND REMOVE~="ALL")', "1100"),
+                            ("InstallValidate", "", "1400"),
+                            ("InstallInitialize", "", "1500"),
+                            ("RollbackDataRemoval", "RollbackDataRemoval", "3300"),
+                            ("RemoveExistingProducts", "", "2000"),
+                            ("StageDataRemoval", stage_condition, "1900" if stage_before_upgrade_removal else "3400"),
+                            ("RemoveFiles", "", "3500"),
+                            ("CommitDataRemoval", "CommitDataRemoval", "6500"),
+                            ("InstallFinalize", "", "6600"),
+                        ))
+
+        def verify(directory):
+            return subprocess.run(
+                [cmake, "-DMSI_DATA_REMOVAL_TABLE_DIR=" + str(directory), "-P", str(verifier)],
+                cwd=ROOT, capture_output=True, text=True, timeout=30,
+            )
+
+        with tempfile.TemporaryDirectory(prefix="msi-data-removal-table-contract-") as temporary:
+            root = Path(temporary)
+            positive = root / "positive"
+            bad_condition = root / "bad-condition"
+            bad_order = root / "bad-order"
+            leaked_path = root / "leaked-path"
+            fixture(positive)
+            fixture(bad_condition, bad_stage_condition=True)
+            fixture(bad_order, stage_before_upgrade_removal=True)
+            fixture(leaked_path, leaked_profile_path=True)
+            bad_type = root / "bad-hidden-target"
+            fixture(bad_type, bad_hidden_target=True)
+            accepted = verify(positive)
+            rejected_condition = verify(bad_condition)
+            rejected_order = verify(bad_order)
+            rejected_path = verify(leaked_path)
+            self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+            self.assertNotEqual(rejected_condition.returncode, 0, rejected_condition.stdout + rejected_condition.stderr)
+            self.assertIn("StageDataRemoval", rejected_condition.stdout + rejected_condition.stderr)
+            self.assertNotEqual(rejected_order.returncode, 0, rejected_order.stdout + rejected_order.stderr)
+            self.assertIn("sequence", rejected_order.stdout + rejected_order.stderr)
+            self.assertNotEqual(rejected_path.returncode, 0, rejected_path.stdout + rejected_path.stderr)
+            self.assertIn("absolute path", rejected_path.stdout + rejected_path.stderr)
+            rejected_type = verify(bad_type)
+            self.assertNotEqual(rejected_type.returncode, 0, rejected_type.stdout + rejected_type.stderr)
+            self.assertIn("invalid native CustomAction/StageDataRemoval", rejected_type.stdout + rejected_type.stderr)
+            unmasked = root / "unmasked"
+            shutil.copytree(positive, unmasked)
+            property_table = unmasked / "Property.idt"
+            property_table.write_text(
+                property_table.read_text().replace(";StageDataRemoval", ";StageDataRemovalOther"), encoding="ascii"
+            )
+            rejected_unmasked = verify(unmasked)
+            self.assertNotEqual(rejected_unmasked.returncode, 0)
+            self.assertIn("property is not hidden: StageDataRemoval", " ".join(rejected_unmasked.stderr.split()))
+            bad_metadata = root / "bad-metadata"
+            shutil.copytree(positive, bad_metadata)
+            property_table = bad_metadata / "Property.idt"
+            property_table.write_text(
+                property_table.read_text().replace("936\tProperty\tProperty", "936\tProperty\tOtherKey"),
+                encoding="ascii",
+            )
+            rejected_metadata = verify(bad_metadata)
+            self.assertNotEqual(rejected_metadata.returncode, 0)
+            self.assertIn("invalid native Property metadata", rejected_metadata.stderr)
 
 
 if __name__ == "__main__":
