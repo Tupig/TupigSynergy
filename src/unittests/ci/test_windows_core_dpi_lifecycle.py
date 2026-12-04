@@ -69,6 +69,45 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
         )
         self.assertNotIn("*", public)
 
+    def test_service_recovery_is_a_manual_hosted_snapshot_opt_in_with_only_public_booleans(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        manual = workflow.split("      verify-service-recovery:\n", 1)[1].split(
+            "      verify-msi-occupancy:", 1
+        )[0]
+        self.assertIn("default: false", manual)
+        self.assertIn("type: boolean", manual)
+
+        lifecycle = workflow.split("- name: Verify Windows MSI installation and removal\n", 1)[1].split(
+            "- name: Preserve installed Windows service recovery evidence", 1
+        )[0]
+        for clause in (
+            "github.event_name == 'workflow_dispatch'", "inputs['package-type'] == 'snapshot'",
+            "inputs.platform == 'windows'", "runner.environment == 'github-hosted'",
+            "inputs['verify-service-recovery']", "!inputs['verify-service-filetail']",
+            "!inputs['verify-msi-occupancy']",
+        ):
+            self.assertIn(clause, lifecycle)
+        self.assertIn("VERIFY_SERVICE_RECOVERY", lifecycle)
+        self.assertIn("os.environ['GITHUB_SHA']", lifecycle)
+        self.assertIn("--service-recovery-runtime", lifecycle)
+        self.assertIn("!inputs['verify-service-recovery']", lifecycle)
+
+        upload = workflow.split("- name: Preserve installed Windows service recovery evidence", 1)[1].split(
+            "\n      - name:", 1
+        )[0]
+        self.assertIn("always() && steps.windows_msi_lifecycle.outputs.recovery == 'true'", upload)
+        public = upload.split("path: |", 1)[1].split("if-no-files-found:", 1)[0]
+        self.assertEqual(
+            sorted(line.strip().rsplit("/", 1)[-1] for line in public.splitlines() if line.strip()),
+            ["identities.json", "service-recovery.json", "status.json"],
+        )
+        self.assertNotIn("*", public)
+
+        occupancy = workflow.split("- name: Verify the Chinese Windows MSI occupancy list\n", 1)[1].split(
+            "\n      - name:", 1
+        )[0]
+        self.assertIn("!inputs['verify-service-recovery']", occupancy)
+
     def test_legacy_service_layout_is_created_under_service_root_and_owned_by_cleanup(self):
         driver = (ROOT / "src/unittests/platform/WindowsCoreDpiDriver.cpp").read_text()
         self.assertIn('serviceLayoutPath = shared.filePath(fixtureStem + QStringLiteral("-server.conf"))', driver)
@@ -92,6 +131,44 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
         self.assertIn("const auto serviceLogEvidence = logScan ? logScan->read()", runtime)
         for field in ("log_scan_complete", "log_core_start", "log_dpi_warning"):
             self.assertIn('serviceLogEvidence.value("' + field + '")', runtime)
+
+    def test_service_recovery_is_explicit_redacted_and_uses_only_the_owned_parse_fixture(self):
+        self.set_up_fixture()
+        runner = HELPER.read_text(encoding="utf-8")
+        driver = (ROOT / "src/unittests/platform/WindowsCoreDpiDriver.cpp").read_text(encoding="utf-8")
+        verifier = (ROOT / "scripts/ci/verify-windows-core-dpi.py").read_text(encoding="utf-8")
+
+        self.assertIn('parser.add_argument("--service-recovery", action="store_true")', runner)
+        self.assertIn('role == "service-recovery"', runner)
+        self.assertIn('SERVICE_RECOVERY_FIELDS', runner)
+        self.assertIn('SERVICE_RECOVERY_FIELDS = {', verifier)
+        self.assertIn('verify_service_recovery', verifier)
+        self.assertIn('QStringLiteral("service-recovery")', driver)
+        self.assertIn('QStringLiteral("--require-service-filetail")', driver)
+        self.assertIn('clipboardSharing = maybe', driver)
+        self.assertIn('const bool recovery = args.size() == 5', driver)
+        self.assertIn('rewriteOwnedFixture', driver)
+        self.assertIn('restrictSecretFilePermissions', driver)
+        self.assertIn('removeStagedInput', driver)
+        self.assertIn('idleDaemon(observer, port, image)', driver)
+        batch = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_text(encoding="ascii")
+        self.assertIn('if /i "%~5"=="--service-recovery-runtime"', batch)
+        self.assertIn('set "service_recovery=--service-recovery"', batch)
+        self.assertIn('%service_recovery% || goto :failed', batch)
+        recovery = driver[driver.index('QStringLiteral("service-recovery")'):]
+        for unsafe in ('TerminateProcess', 'taskkill', 'sc stop', 'icacls'):
+            self.assertNotIn(unsafe, recovery)
+
+        expected_fields = {
+            "negative_authenticated_request", "negative_native_child_seen", "negative_native_child_exited",
+            "negative_listener_absent", "negative_gui_stopped", "negative_gui_disconnected",
+            "negative_failure_config_parse", "negative_no_auth_or_acl_failure", "recovery_acl_preserved",
+            "recovery_authenticated_start", "recovery_gui_started", "recovery_gui_listening",
+            "recovery_native_listener_exact", "recovery_filetail_delivery", "recovery_authenticated_stop",
+            "recovery_core_exit_cleanly", "recovery_listener_removed", "service_running_before_after",
+            "service_installed_image", "service_owner_local_system", "owned_inputs_removed",
+        }
+        self.assertEqual(self.runner.VERIFY["SERVICE_RECOVERY_FIELDS"], expected_fields)
 
     def test_package_audit_binds_reconstructed_core_and_msi(self):
         script = (ROOT / "scripts/ci/verify-package-windows.cmake").read_text(encoding="utf-8")
@@ -213,6 +290,33 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
                 self.build, self.package, self.install, self.evidence, require_service_filetail=True,
             ))
         self.assertFalse((self.evidence / "service-filetail.json").exists())
+
+    def test_recovery_opt_in_requires_the_fixed_boolean_fragment_and_publishes_no_raw_output(self):
+        self.set_up_fixture()
+        recovery = dict.fromkeys(self.runner.VERIFY["SERVICE_RECOVERY_FIELDS"], True)
+        calls = []
+
+        def invoke(args, **options):
+            role = args[2]
+            calls.append(role)
+            if role == "service-recovery":
+                self.assertEqual(args[4:], ["--require-service-filetail"])
+                payload = {"role": role, "evidence": recovery}
+            else:
+                self.assertEqual(args[4:], [])
+                payload = json.loads(self.fragment(role))
+            return subprocess.CompletedProcess(args, 0, json.dumps(payload).encode("ascii"), b"private recovery log")
+
+        with patch.object(self.runner.subprocess, "run", side_effect=invoke):
+            self.assertTrue(self.runner.run_fixture(
+                self.build, self.package, self.install, self.evidence, service_recovery=True,
+            ))
+        self.assertEqual(calls, ["desktop", "service", "service-recovery"])
+        report = json.loads((self.evidence / "report.json").read_text(encoding="ascii"))
+        self.assertEqual(report["service_recovery"], recovery)
+        published = (self.evidence / "service-recovery.json").read_text(encoding="ascii")
+        self.assertEqual(json.loads(published), recovery)
+        self.assertNotIn("private recovery log", published)
 
     def test_msi_or_core_mismatch_stops_before_staging(self):
         for changed in ("msi", "core"):

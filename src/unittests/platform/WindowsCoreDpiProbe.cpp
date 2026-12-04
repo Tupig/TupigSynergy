@@ -71,6 +71,60 @@ DWORD registeredDaemon()
   return status.dwProcessId;
 }
 
+bool processRunsAsLocalSystem(DWORD pid)
+{
+  const Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid), CloseHandle);
+  HANDLE rawToken = nullptr;
+  if (!process || !OpenProcessToken(process.get(), TOKEN_QUERY, &rawToken)) {
+    return false;
+  }
+  const Handle token(rawToken, CloseHandle);
+  DWORD size = 0;
+  GetTokenInformation(token.get(), TokenUser, nullptr, 0, &size);
+  if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || size < sizeof(TOKEN_USER)) {
+    return false;
+  }
+  std::vector<std::byte> buffer(size);
+  if (!GetTokenInformation(token.get(), TokenUser, buffer.data(), size, &size)) {
+    return false;
+  }
+  const auto *user = reinterpret_cast<const TOKEN_USER *>(buffer.data());
+  SID_IDENTIFIER_AUTHORITY authority = SECURITY_NT_AUTHORITY;
+  PSID localSystem = nullptr;
+  const bool matches =
+      AllocateAndInitializeSid(&authority, 1, SECURITY_LOCAL_SYSTEM_RID, 0, 0, 0, 0, 0, 0, 0, &localSystem) &&
+      EqualSid(user->User.Sid, localSystem);
+  if (localSystem) {
+    FreeSid(localSystem);
+  }
+  return matches;
+}
+
+bool serviceUsesInstalledImage(const QString &image)
+{
+  const ServiceHandle manager(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT), CloseServiceHandle);
+  const ServiceHandle service(OpenServiceW(manager.get(), L"TuPig Synergy", SERVICE_QUERY_CONFIG), CloseServiceHandle);
+  if (!manager || !service) {
+    return false;
+  }
+  DWORD size = 0;
+  QueryServiceConfigW(service.get(), nullptr, 0, &size);
+  if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || size < sizeof(QUERY_SERVICE_CONFIGW)) {
+    return false;
+  }
+  std::vector<std::byte> buffer(size);
+  auto *config = reinterpret_cast<QUERY_SERVICE_CONFIGW *>(buffer.data());
+  if (!QueryServiceConfigW(service.get(), config, size, &size) || !config->lpBinaryPathName) {
+    return false;
+  }
+  const auto command = QString::fromWCharArray(config->lpBinaryPathName).trimmed();
+  const auto start = command.startsWith('"') ? 1 : 0;
+  const auto end = command.startsWith('"') ? command.indexOf('"', start) : command.indexOf(' ');
+  const auto executable = command.mid(start, end < 0 ? -1 : end - start);
+  return !executable.isEmpty() &&
+         QFileInfo(executable).canonicalPath().compare(QFileInfo(image).canonicalPath(), Qt::CaseInsensitive) == 0;
+}
+
 QString processImage(HANDLE process)
 {
   std::wstring path(32768, L'\0');
@@ -208,6 +262,21 @@ int checkServiceIdle(const QStringList &args)
   return 0;
 }
 
+int checkServiceIdentity(const QStringList &args)
+{
+  bool portOk = false;
+  const auto port = args[3].toUShort(&portOk);
+  const auto image = QFileInfo(args[4]).canonicalFilePath();
+  const auto daemon = registeredDaemon();
+  DWORD listenerPid = 0;
+  if (!portOk || !port || image.isEmpty() || !daemon || daemonCorePid(daemon, image) != DWORD{0} ||
+      listenerState(listenerPid, port) != Listener::Missing || registeredDaemon() != daemon) {
+    return fail("service-identity");
+  }
+  std::printf("%d%d\n", serviceUsesInstalledImage(image), processRunsAsLocalSystem(daemon));
+  return 0;
+}
+
 int sampleServiceStart(const QStringList &args)
 {
   bool parentOk = false;
@@ -240,14 +309,19 @@ int main(int argc, char **argv)
   if (args.size() == 5 && args[1] == QStringLiteral("--disposable") && args[2] == QStringLiteral("--service-idle")) {
     return checkServiceIdle(args);
   }
+  if (args.size() == 5 && args[1] == QStringLiteral("--disposable") &&
+      args[2] == QStringLiteral("--service-identity")) {
+    return checkServiceIdentity(args);
+  }
   if (args.size() == 6 && args[1] == QStringLiteral("--disposable") && args[2] == QStringLiteral("--service-sample")) {
     return sampleServiceStart(args);
   }
   if (args.size() != 7 || args[1] != QStringLiteral("--disposable") ||
-      (args[2] != QStringLiteral("desktop") && args[2] != QStringLiteral("service"))) {
+      (args[2] != QStringLiteral("desktop") && args[2] != QStringLiteral("service") &&
+       args[2] != QStringLiteral("service-recovery"))) {
     return fail("arguments");
   }
-  const bool service = args[2] == QStringLiteral("service");
+  const bool service = args[2] == QStringLiteral("service") || args[2] == QStringLiteral("service-recovery");
   bool pidOk = false;
   bool parentOk = false;
   bool portOk = false;

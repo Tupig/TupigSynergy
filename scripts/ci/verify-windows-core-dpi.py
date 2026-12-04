@@ -13,6 +13,16 @@ SERVICE_FILETAIL_FIELDS = {
     "authenticated_start", "native_listener_exact", "authenticated_stop", "process_exited_cleanly", "listener_removed",
 }
 
+SERVICE_RECOVERY_FIELDS = {
+    "negative_authenticated_request", "negative_native_child_seen", "negative_native_child_exited",
+    "negative_listener_absent", "negative_gui_stopped", "negative_gui_disconnected",
+    "negative_failure_config_parse", "negative_no_auth_or_acl_failure", "recovery_acl_preserved",
+    "recovery_authenticated_start", "recovery_gui_started", "recovery_gui_listening",
+    "recovery_native_listener_exact", "recovery_filetail_delivery", "recovery_authenticated_stop",
+    "recovery_core_exit_cleanly", "recovery_listener_removed", "service_running_before_after",
+    "service_installed_image", "service_owner_local_system", "owned_inputs_removed",
+}
+
 
 def reject_duplicate_keys(items):
     record = dict(items)
@@ -26,10 +36,13 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
-def verify(report, source, package, core, *, require_service_filetail=False):
+def verify(report, source, package, core, *, require_service_filetail=False, require_service_recovery=False):
     for identity, length in ((source, 40), (package, 64), (core, 64)):
         require(isinstance(identity, str) and re.fullmatch(f"[0-9a-f]{{{length}}}", identity), "invalid expected identity")
-    require(isinstance(report, dict) and set(report) == {"source", "package_sha256", "core_sha256", "modes"},
+    fields = {"source", "package_sha256", "core_sha256", "modes"}
+    if require_service_recovery:
+        fields.add("service_recovery")
+    require(isinstance(report, dict) and set(report) == fields,
             "unexpected report fields")
     require((report["source"], report["package_sha256"], report["core_sha256"]) == (source, package, core),
             "report identity mismatch")
@@ -37,6 +50,14 @@ def verify(report, source, package, core, *, require_service_filetail=False):
     require(isinstance(modes, dict) and set(modes) == {"desktop", "service"}, "both modes are required")
     for role, mode in modes.items():
         verify_mode(role, mode, core, require_service_filetail=require_service_filetail)
+    if require_service_recovery:
+        verify_service_recovery(report["service_recovery"])
+
+
+def verify_service_recovery(evidence):
+    require(isinstance(evidence, dict) and set(evidence) == SERVICE_RECOVERY_FIELDS,
+            "service recovery: unexpected evidence fields")
+    require(all(value is True for value in evidence.values()), "service recovery: incomplete evidence")
 
 
 def verify_mode(role, mode, core, *, require_service_filetail=False):
@@ -70,14 +91,19 @@ def verify_mode(role, mode, core, *, require_service_filetail=False):
             f"{role}: clean process and listener exit was not observed")
 
 
-def assemble(desktop, service, source, package, core, *, require_service_filetail=False):
+def assemble(desktop, service, source, package, core, *, require_service_filetail=False, service_recovery=None):
     modes = {}
     for role, fragment in (("desktop", desktop), ("service", service)):
         require(isinstance(fragment, dict) and set(fragment) == {"role", "evidence"} and fragment["role"] == role,
                 f"{role}: wrong role fragment")
         modes[role] = fragment["evidence"]
     report = {"source": source, "package_sha256": package, "core_sha256": core, "modes": modes}
-    verify(report, source, package, core, require_service_filetail=require_service_filetail)
+    if service_recovery is not None:
+        require(isinstance(service_recovery, dict) and set(service_recovery) == {"role", "evidence"}
+                and service_recovery["role"] == "service-recovery", "service recovery: wrong fragment")
+        report["service_recovery"] = service_recovery["evidence"]
+    verify(report, source, package, core, require_service_filetail=require_service_filetail,
+           require_service_recovery=service_recovery is not None)
     return report
 
 
@@ -86,6 +112,7 @@ def main():
     parser.add_argument("report", type=Path)
     parser.add_argument("--service-fragment", type=Path, help="read report as the desktop fragment")
     parser.add_argument("--require-service-filetail", action="store_true")
+    parser.add_argument("--require-service-recovery", action="store_true")
     parser.add_argument("--source", required=True)
     parser.add_argument("--package-sha256", required=True)
     parser.add_argument("--core-sha256", required=True)
@@ -105,7 +132,8 @@ def main():
             print(json.dumps(report, indent=2))
         else:
             verify(report, args.source, args.package_sha256, args.core_sha256,
-                   require_service_filetail=args.require_service_filetail)
+                   require_service_filetail=args.require_service_filetail,
+                   require_service_recovery=args.require_service_recovery)
     except ValueError as error:
         parser.exit(1, f"{error}\n")
     print("PASS: identity-bound desktop and service DPI evidence", file=sys.stderr)

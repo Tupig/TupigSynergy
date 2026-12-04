@@ -22,6 +22,7 @@ DRIVER_FAILURES = {
     "installed-filetail-arming", "installed-filetail-evidence",
     "runtime-evidence", "service-baseline-idle", "service-fixture-cleanup", "service-input-cleanup-unconfirmed",
     "service-input-digest", "service-input-root", "service-layout-stage", "service-stop-unconfirmed-inputs-retained",
+    "service-recovery-negative", "service-recovery-repair", "service-recovery-runtime",
 }
 SERVICE_DIAGNOSTIC_KEYS = {
     "daemon_connection_failed", "process_starting_seen", "process_started_seen",
@@ -154,7 +155,7 @@ def remove_staged_tools(owned):
 
 def observe(driver, role, core_hash, env, *, require_service_filetail=False):
     args = [driver, "--disposable", role, core_hash]
-    if require_service_filetail and role == "service":
+    if require_service_filetail and role in ("service", "service-recovery"):
         args.append("--require-service-filetail")
     result = subprocess.run(
         args, cwd=driver.parent, env=env,
@@ -200,7 +201,20 @@ def parse_service_diagnostics(data):
     return record
 
 
-def run_fixture(build, package, install, evidence, *, require_service_filetail=False):
+def parse_service_recovery_evidence(data):
+    if len(data) > 4096:
+        return None
+    try:
+        evidence = json.loads(data.decode("ascii"), object_pairs_hook=REJECT_DUPLICATE_KEYS)
+    except (ValueError, RecursionError):
+        return None
+    if (isinstance(evidence, dict) and set(evidence) == VERIFY["SERVICE_RECOVERY_FIELDS"]
+            and all(type(value) is bool for value in evidence.values())):
+        return evidence
+    return None
+
+
+def run_fixture(build, package, install, evidence, *, require_service_filetail=False, service_recovery=False):
     checked_path(evidence.parent, stat.S_ISDIR)
     evidence.mkdir()
     owned = []
@@ -225,10 +239,10 @@ def run_fixture(build, package, install, evidence, *, require_service_filetail=F
         for name in TOOLS:
             stage_tool(tools / name, bin_dir / name, owned, hashes[name])
         fragments = {}
-        for role in ("desktop", "service"):
+        for role in ("desktop", "service") + (("service-recovery",) if service_recovery else ()):
             stage = role
             result, stages = observe(bin_dir / TOOLS[0], role, core_hash, env,
-                                     require_service_filetail=require_service_filetail)
+                                     require_service_filetail=require_service_filetail or role == "service-recovery")
             diagnostics["roles"][role] = {"exit_code": result.returncode, "driver_stages": stages}
             if result.returncode:
                 if role == "service" and require_service_filetail:
@@ -239,17 +253,26 @@ def run_fixture(build, package, install, evidence, *, require_service_filetail=F
                     facts = parse_service_diagnostics(result.stdout)
                     if facts is not None:
                         diagnostics["roles"][role]["start_diagnostics"] = facts
+                elif role == "service-recovery":
+                    facts = parse_service_recovery_evidence(result.stdout)
+                    if facts is not None:
+                        diagnostics["roles"][role]["recovery_diagnostics"] = facts
                 raise FixtureFailure("driver-exit")
             fragment = json.loads(result.stdout, object_pairs_hook=REJECT_DUPLICATE_KEYS)
             if not isinstance(fragment, dict) or set(fragment) != {"role", "evidence"} or fragment["role"] != role:
                 raise FixtureFailure("wrong-role-fragment")
-            VERIFY["verify_mode"](role, fragment["evidence"], core_hash,
-                                  require_service_filetail=require_service_filetail)
-            write_record(evidence / f"{role}.json", fragment)
+            if role == "service-recovery":
+                VERIFY["verify_service_recovery"](fragment["evidence"])
+            else:
+                VERIFY["verify_mode"](role, fragment["evidence"], core_hash,
+                                      require_service_filetail=require_service_filetail)
+            if role != "service-recovery":
+                write_record(evidence / f"{role}.json", fragment)
             fragments[role] = fragment
         stage = "assemble"
         report = VERIFY["assemble"](fragments["desktop"], fragments["service"], source, msi_hash, core_hash,
-                                    require_service_filetail=require_service_filetail)
+                                    require_service_filetail=require_service_filetail,
+                                    service_recovery=fragments.get("service-recovery"))
     except FixtureFailure as error:
         diagnostics["failure"] = str(error)
     except subprocess.TimeoutExpired:
@@ -267,6 +290,8 @@ def run_fixture(build, package, install, evidence, *, require_service_filetail=F
     write_record(evidence / "report.json", report)
     if require_service_filetail:
         write_record(evidence / "service-filetail.json", report["modes"]["service"]["service_filetail"])
+    if service_recovery:
+        write_record(evidence / "service-recovery.json", report["service_recovery"])
     return True
 
 
@@ -275,12 +300,14 @@ def main():
     for name in ("build", "package", "install", "evidence"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--require-service-filetail", action="store_true")
+    parser.add_argument("--service-recovery", action="store_true")
     args = parser.parse_args()
     if os.name != "nt" or not all(path.is_absolute() for path in (args.build, args.package, args.install, args.evidence)):
         parser.exit(1, "ERROR: Windows absolute paths required for DPI fixture.\n")
     try:
         passed = run_fixture(args.build, args.package, args.install, args.evidence,
-                             require_service_filetail=args.require_service_filetail)
+                             require_service_filetail=args.require_service_filetail,
+                             service_recovery=args.service_recovery)
     except (OSError, ValueError):
         passed = False
     if not passed:

@@ -34,6 +34,11 @@ on:
         required: false
         default: false
         type: boolean
+      verify-service-recovery:
+        description: "Verify one installed-service config parse failure, in-session repair, recovered start, and normal stop on a GitHub-hosted Windows snapshot. Disable FileTail and MSI occupancy diagnostics."
+        required: false
+        default: false
+        type: boolean
       verify-msi-occupancy:
         description: "Run the disposable Chinese Windows Installer occupancy check for a snapshot."
         required: false
@@ -624,9 +629,17 @@ jobs:
         shell: cmd
         timeout-minutes: 10
         env:
-          VERIFY_SERVICE_FILETAIL: ${{ github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' && inputs.platform == 'windows' && runner.environment == 'github-hosted' && inputs['verify-service-filetail'] && !inputs['verify-msi-occupancy'] }}
+          VERIFY_SERVICE_RECOVERY: ${{ github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' && inputs.platform == 'windows' && runner.environment == 'github-hosted' && inputs['verify-service-recovery'] && !inputs['verify-service-filetail'] && !inputs['verify-msi-occupancy'] }}
+          VERIFY_SERVICE_FILETAIL: ${{ github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' && inputs.platform == 'windows' && runner.environment == 'github-hosted' && inputs['verify-service-filetail'] && !inputs['verify-service-recovery'] && !inputs['verify-msi-occupancy'] }}
         run: |
           @echo off
+          if /i not "%VERIFY_SERVICE_RECOVERY%"=="true" goto :verify_filetail
+          echo recovery=true>>"%GITHUB_OUTPUT%"
+          python -B -c "import os, subprocess, sys; sys.exit(subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() != os.environ['GITHUB_SHA'])" || exit /b 1
+          call scripts\ci\verify-msi-install-layout.bat --disposable build "%ProgramFiles%\TuPig Synergy MSI Test" "%RUNNER_TEMP%\synergy-msi-recovery-evidence" --service-recovery-runtime
+          exit /b %ERRORLEVEL%
+
+          :verify_filetail
           if /i not "%VERIFY_SERVICE_FILETAIL%"=="true" goto :verify_dpi
           echo filetail=true>>"%GITHUB_OUTPUT%"
           python -B -c "import os, subprocess, sys; sys.exit(subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() != os.environ['GITHUB_SHA'])" || exit /b 1
@@ -636,6 +649,18 @@ jobs:
           :verify_dpi
           call scripts\ci\verify-msi-install-layout.bat --disposable build "%ProgramFiles%\TuPig Synergy MSI Test" build\r3-test-evidence\windows-msi-lifecycle --dpi-runtime
           exit /b %ERRORLEVEL%
+
+      - name: Preserve installed Windows service recovery evidence
+        if: ${{ always() && steps.windows_msi_lifecycle.outputs.recovery == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-msi-service-recovery-evidence
+          path: |
+            ${{ runner.temp }}/synergy-msi-recovery-evidence/windows-core-dpi/identities.json
+            ${{ runner.temp }}/synergy-msi-recovery-evidence/windows-core-dpi/service-recovery.json
+            ${{ runner.temp }}/synergy-msi-recovery-evidence/windows-core-dpi/status.json
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Preserve installed Windows service FileTail evidence
         if: ${{ always() && steps.windows_msi_lifecycle.outputs.filetail == 'true' }}
@@ -671,7 +696,7 @@ jobs:
         run: scripts\ci\verify-msi-install-layout.bat --upgrade-no-argument build "%ProgramFiles%\TuPig Synergy MSI No Argument Upgrade Test" "%RUNNER_TEMP%\synergy-msi-no-argument-upgrade-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi"
 
       - name: Verify the Chinese Windows MSI occupancy list
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' && inputs['verify-msi-occupancy'] && steps.windows_legacy_msi.outcome == 'success' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' && inputs['verify-msi-occupancy'] && !inputs['verify-service-recovery'] && steps.windows_legacy_msi.outcome == 'success' }}
         id: windows_occupancy_trial
         shell: cmd
         timeout-minutes: 8

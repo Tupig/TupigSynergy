@@ -24,6 +24,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalSocket>
+#include <QPair>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSettings>
@@ -427,13 +428,31 @@ quint32 idleDaemon(const QString &observer, quint16 port, const QString &image)
   return check.readAllStandardOutput().trimmed().toUInt();
 }
 
+std::optional<QPair<bool, bool>> installedServiceIdentity(const QString &observer, quint16 port, const QString &image)
+{
+  QProcess check;
+  check.start(
+      observer, {QStringLiteral("--disposable"), QStringLiteral("--service-identity"), QString::number(port), image}
+  );
+  if (!check.waitForFinished(2000) || check.exitStatus() != QProcess::NormalExit || check.exitCode() != 0) {
+    return std::nullopt;
+  }
+  const auto bits = check.readAllStandardOutput().trimmed();
+  if (bits.size() != 2 || std::any_of(bits.cbegin(), bits.cend(), [](char bit) { return bit != '0' && bit != '1'; })) {
+    return std::nullopt;
+  }
+  return QPair<bool, bool>{bits[0] == '1', bits[1] == '1'};
+}
+
 bool stageFixture(
     const QString &settingsPath, const QString &layoutPath, const QString &externalLayoutPath, quint16 port,
-    bool service
+    bool service, bool parseInvalid = false
 )
 {
   QFile layout(layoutPath);
-  const QByteArray content = "section: screens\n\tDpiProbe:\nend\nsection: options\n\tclipboardSharing = false\nend\n";
+  const QByteArray content =
+      parseInvalid ? "section: screens\n\tDpiProbe:\nend\nsection: options\n\tclipboardSharing = maybe\nend\n"
+                   : "section: screens\n\tDpiProbe:\nend\nsection: options\n\tclipboardSharing = false\nend\n";
   if (!layout.open(QIODevice::WriteOnly | QIODevice::NewOnly) || layout.write(content) != content.size()) {
     return false;
   }
@@ -459,6 +478,39 @@ bool stageFixture(
   return config.status() == QSettings::NoError;
 }
 
+bool rewriteOwnedFixture(const QString &layoutPath, QList<StagedInput> &staged)
+{
+  const QByteArray repaired = "section: screens\n\tDpiProbe:\nend\nsection: options\n\tclipboardSharing = false\nend\n";
+  QFile layout(layoutPath);
+  if (!layout.open(QIODevice::WriteOnly | QIODevice::Truncate) || layout.write(repaired) != repaired.size()) {
+    return false;
+  }
+  layout.close();
+  const auto repairedDigest = fileDigest(layoutPath);
+  if (repairedDigest.isEmpty()) {
+    return false;
+  }
+  for (auto &input : staged) {
+    if (input.source != layoutPath) {
+      continue;
+    }
+    const QFileInfo target(input.path);
+    if (target.isSymLink() || target.isJunction() || fileDigest(input.path) != input.digest) {
+      return false;
+    }
+    QFile file(input.path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(repaired) != repaired.size()) {
+      return false;
+    }
+    file.close();
+    if (!synergy::restrictSecretFilePermissions(input.path) || fileDigest(input.path) != repairedDigest) {
+      return false;
+    }
+    input.digest = repairedDigest;
+  }
+  return true;
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -467,15 +519,17 @@ int main(int argc, char **argv)
   qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &) {});
   QApplication app(argc, argv);
   const auto args = app.arguments();
-  const bool strict = args.size() == 5 && args[2] == QStringLiteral("service") &&
+  const bool recovery = args.size() == 5 && args[2] == QStringLiteral("service-recovery");
+  const bool strict = args.size() == 5 &&
+                      (args[2] == QStringLiteral("service") || args[2] == QStringLiteral("service-recovery")) &&
                       args[4] == QStringLiteral("--require-service-filetail");
   if ((args.size() != 4 && !strict) || args[1] != QStringLiteral("--disposable") ||
-      (args[2] != QStringLiteral("desktop") && args[2] != QStringLiteral("service")) ||
+      (args[2] != QStringLiteral("desktop") && args[2] != QStringLiteral("service") && !recovery) ||
       QApplication::platformName() != QStringLiteral("windows")) {
     return fail("arguments-or-platform");
   }
 
-  const bool service = args[2] == QStringLiteral("service");
+  const bool service = args[2] == QStringLiteral("service") || recovery;
   const auto mode = service ? Settings::Service : Settings::Desktop;
   const QDir bin(QCoreApplication::applicationDirPath());
   const QFileInfo standalone(bin.filePath(QString::fromLatin1(kCoreBinName)));
@@ -555,7 +609,8 @@ int main(int argc, char **argv)
     }
   }
   if (!stageFixture(
-          settingsPath, layoutPath, serviceLayoutPath.isEmpty() ? layoutPath : serviceLayoutPath, port, service
+          settingsPath, layoutPath, serviceLayoutPath.isEmpty() ? layoutPath : serviceLayoutPath, port, service,
+          recovery
       )) {
     return fail("fixture-settings");
   }
@@ -791,17 +846,16 @@ int main(int argc, char **argv)
   }
 
   core.setMode(Settings::Server);
-  collectDelivery = strict;
+  collectDelivery = strict && !recovery;
   core.start(mode);
-  const bool ready =
-      waitUntil([&] {
-        // Watcher delivery is tested separately from authenticated service startup.
-        const bool startupObserved =
-            service ? nativeChildSeen && nativeListenerSeen && !nativeUnexpectedListenerSeen : coreLog.started;
-        return failed || (core.processState() == ProcessState::Started &&
-                          core.connectionState() == ConnectionState::Listening && startupObserved);
-      }) &&
-      !failed;
+  bool ready = waitUntil([&] {
+                 // Watcher delivery is tested separately from authenticated service startup.
+                 const bool startupObserved =
+                     service ? nativeChildSeen && nativeListenerSeen && !nativeUnexpectedListenerSeen : coreLog.started;
+                 return failed || (core.processState() == ProcessState::Started &&
+                                   core.connectionState() == ConnectionState::Listening && startupObserved);
+               }) &&
+               !failed;
   sampleTimer.stop();
   sample.blockSignals(true);
   if (sample.state() != QProcess::NotRunning) {
@@ -810,6 +864,79 @@ int main(int argc, char **argv)
     sample.waitForFinished(500);
   }
   if (strict) {
+    strictDiagnostics.insert("authenticated_start", processStartedSeen);
+    strictDiagnostics.insert(
+        "native_listener_exact", nativeChildSeen && nativeListenerSeen && !nativeUnexpectedListenerSeen
+    );
+  }
+  QJsonObject recoveryEvidence;
+  if (recovery) {
+    const auto negativeLog = logScan->read();
+    const bool negativeStopped = waitUntil([&] { return core.processState() == ProcessState::Stopped; }, 7000) &&
+                                 core.connectionState() == ConnectionState::Disconnected;
+    const bool negativeIdle = idleDaemon(observer, port, image) == daemonPid;
+    const bool onlyParseFailure =
+        negativeLog.value("log_scan_complete").toBool() && negativeLog.value("log_command_dispatched").toBool() &&
+        negativeLog.value("log_core_config_parse_failed").toBool() &&
+        !negativeLog.value("log_core_config_open_failed").toBool() &&
+        !negativeLog.value("log_core_config_path_missing").toBool() &&
+        !negativeLog.value("log_watchdog_request_rejected").toBool() &&
+        !negativeLog.value("log_token_lookup_failed").toBool() &&
+        !negativeLog.value("log_token_duplicate_failed").toBool() &&
+        !negativeLog.value("log_create_process_as_user_failed").toBool() &&
+        !negativeLog.value("log_watchdog_outer_exception").toBool() && !negativeLog.value("log_dpi_warning").toBool();
+    recoveryEvidence = {
+        {"negative_authenticated_request", processStartingSeen && nativeChildSeen},
+        {"negative_native_child_seen", nativeChildSeen},
+        {"negative_native_child_exited", negativeStopped && negativeIdle},
+        {"negative_listener_absent", !nativeListenerSeen && !nativeUnexpectedListenerSeen && negativeIdle},
+        {"negative_gui_stopped", core.processState() == ProcessState::Stopped},
+        {"negative_gui_disconnected", core.connectionState() == ConnectionState::Disconnected},
+        {"negative_failure_config_parse", onlyParseFailure},
+        {"negative_no_auth_or_acl_failure", !daemonConnectionFailed && !nativeSampleFailed},
+    };
+    if (ready || !failed ||
+        std::any_of(recoveryEvidence.constBegin(), recoveryEvidence.constEnd(), [](const auto &flag) {
+          return !flag.toBool();
+        })) {
+      return fail("service-recovery-negative");
+    }
+    if (!rewriteOwnedFixture(layoutPath, staged)) {
+      return fail("service-recovery-repair");
+    }
+    recoveryEvidence.insert("recovery_acl_preserved", true);
+    logScan.emplace(reportedLogPath, QDir::cleanPath(bin.filePath(QStringLiteral("../logs/service"))), true);
+    if (!logScan->baselineAvailable()) {
+      return fail("service-recovery-repair");
+    }
+    failed = false;
+    daemonConnectionFailed = false;
+    processStartingSeen = false;
+    processStartedSeen = false;
+    connectionListeningSeen = false;
+    startedAndListeningSeen = false;
+    nativeSampleSeen = false;
+    nativeSampleFailed = false;
+    nativeChildSeen = false;
+    nativeListenerSeen = false;
+    nativeUnexpectedListenerSeen = false;
+    sample.blockSignals(false);
+    sampleTimer.start(250);
+    collectDelivery = true;
+    core.start(mode);
+    ready = waitUntil([&] {
+              return failed || (core.processState() == ProcessState::Started &&
+                                core.connectionState() == ConnectionState::Listening && nativeChildSeen &&
+                                nativeListenerSeen && !nativeUnexpectedListenerSeen);
+            }) &&
+            !failed;
+    sampleTimer.stop();
+    sample.blockSignals(true);
+    if (sample.state() != QProcess::NotRunning) {
+      nativeSampleFailed = true;
+      sample.kill();
+      sample.waitForFinished(500);
+    }
     strictDiagnostics.insert("authenticated_start", processStartedSeen);
     strictDiagnostics.insert(
         "native_listener_exact", nativeChildSeen && nativeListenerSeen && !nativeUnexpectedListenerSeen
@@ -895,7 +1022,8 @@ int main(int argc, char **argv)
     return fail("correlated-core-stop");
   }
   ended = true;
-  if (!cleanupServiceInputs()) {
+  const bool ownedInputsRemoved = cleanupServiceInputs();
+  if (!ownedInputsRemoved) {
     fixture.setAutoRemove(false);
     return fail("service-fixture-cleanup");
   }
@@ -915,6 +1043,38 @@ int main(int argc, char **argv)
   if (!observed.isObject() || observed.object().value(QStringLiteral("image_sha256")).toString() != args[3] ||
       !cleanStartup) {
     return fail("runtime-evidence");
+  }
+  if (recovery) {
+    const bool daemonStillIdle = idleDaemon(observer, port, image) == daemonPid;
+    const auto serviceIdentity = installedServiceIdentity(observer, port, image);
+    recoveryEvidence.insert("recovery_authenticated_start", processStartedSeen);
+    recoveryEvidence.insert("recovery_gui_started", processStartedSeen);
+    recoveryEvidence.insert("recovery_gui_listening", connectionListeningSeen);
+    recoveryEvidence.insert(
+        "recovery_native_listener_exact", nativeChildSeen && nativeListenerSeen && !nativeUnexpectedListenerSeen
+    );
+    recoveryEvidence.insert(
+        "recovery_filetail_delivery",
+        std::all_of(
+            strictDiagnostics.constBegin(), strictDiagnostics.constEnd(), [](const auto &flag) { return flag.toBool(); }
+        )
+    );
+    recoveryEvidence.insert("recovery_authenticated_stop", !stopAccepted.isEmpty());
+    recoveryEvidence.insert("recovery_core_exit_cleanly", observed.object().value("exit_code").toInt(-1) == 0);
+    recoveryEvidence.insert("recovery_listener_removed", observed.object().value("listener_removed").toBool());
+    recoveryEvidence.insert("service_running_before_after", daemonPid != 0 && daemonStillIdle);
+    recoveryEvidence.insert("service_installed_image", serviceIdentity && serviceIdentity->first);
+    recoveryEvidence.insert("service_owner_local_system", serviceIdentity && serviceIdentity->second);
+    recoveryEvidence.insert("owned_inputs_removed", ownedInputsRemoved);
+    if (std::any_of(recoveryEvidence.constBegin(), recoveryEvidence.constEnd(), [](const auto &flag) {
+          return !flag.toBool();
+        })) {
+      return fail("service-recovery-runtime");
+    }
+    emitStrictFailure = false;
+    const QJsonObject response{{"role", args[2]}, {"evidence", recoveryEvidence}};
+    std::puts(QJsonDocument(response).toJson(QJsonDocument::Compact).constData());
+    return 0;
   }
   QJsonObject evidence{
       {"probe", observed.object()}, {"authenticated_start", true}, {"authenticated_stop", true},

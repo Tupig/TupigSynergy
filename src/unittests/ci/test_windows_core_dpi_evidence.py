@@ -83,6 +83,17 @@ class WindowsCoreDpiEvidenceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     PROBE.verify(report, "1" * 40, "2" * 64, "3" * 64)
 
+    def test_recovery_evidence_has_an_exact_boolean_allowlist(self):
+        report = make_evidence()
+        report["service_recovery"] = dict.fromkeys(PROBE.SERVICE_RECOVERY_FIELDS, True)
+        PROBE.verify(report, "1" * 40, "2" * 64, "3" * 64, require_service_recovery=True)
+        for field, value in (("service_owner_local_system", False), ("private_path", True)):
+            with self.subTest(field=field):
+                candidate = copy.deepcopy(report)
+                candidate["service_recovery"][field] = value
+                with self.assertRaises(ValueError):
+                    PROBE.verify(candidate, "1" * 40, "2" * 64, "3" * 64, require_service_recovery=True)
+
 
 if __name__ == "__main__":
     unittest.main()

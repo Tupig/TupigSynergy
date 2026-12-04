@@ -9,6 +9,7 @@ set "candidate_started="
 set "candidate_no_argument="
 set "dpi_runtime="
 set "filetail_runtime="
+set "service_recovery="
 set "occupancy_ui="
 if /i "%~1"=="--upgrade-disposable" goto :upgrade_arguments
 if /i "%~1"=="--upgrade-no-argument" goto :upgrade_no_argument
@@ -19,6 +20,10 @@ if /i "%~5"=="--dpi-runtime" set "dpi_runtime=1"
 if /i "%~5"=="--service-filetail-runtime" (
   set "dpi_runtime=1"
   set "filetail_runtime=--require-service-filetail"
+)
+if /i "%~5"=="--service-recovery-runtime" (
+  set "dpi_runtime=1"
+  set "service_recovery=--service-recovery"
 )
 if not "%~5"=="" if not defined dpi_runtime goto :usage
 goto :common_arguments
@@ -179,9 +184,10 @@ set "stage=registry"
 
 if not defined dpi_runtime goto :removal
 if defined filetail_runtime if not "%standard_account_result%"=="0" goto :failed
+if defined service_recovery if not "%standard_account_result%"=="0" goto :failed
 if not "%standard_account_result%"=="0" goto :removal
 set "stage=dpi_runtime"
-python -B "%~dp0run-windows-core-dpi.py" "%package_dir%" "%package%" "%install_root%" "%evidence%\windows-core-dpi" %filetail_runtime% || goto :failed
+python -B "%~dp0run-windows-core-dpi.py" "%package_dir%" "%package%" "%install_root%" "%evidence%\windows-core-dpi" %filetail_runtime% %service_recovery% || goto :failed
 
 :removal
 set "stage=removal"
@@ -397,7 +403,7 @@ echo ERROR: Use a fresh, elevated disposable Windows test host and unused direct
 exit /b 1
 
 :usage
-echo Usage: %~nx0 --disposable package-directory custom-install-directory evidence-directory [--dpi-runtime^|--service-filetail-runtime]
+echo Usage: %~nx0 --disposable package-directory custom-install-directory evidence-directory [--dpi-runtime^|--service-filetail-runtime^|--service-recovery-runtime]
 echo Usage: %~nx0 --upgrade-disposable package-directory custom-install-directory evidence-directory official-2.1.23-msi
 echo Usage: %~nx0 --upgrade-no-argument package-directory custom-install-directory evidence-directory official-2.1.23-msi
 echo Usage: %~nx0 --occupancy-ui package-directory fixed-occupancy-install-directory evidence-directory official-2.1.23-msi candidate-sha256
