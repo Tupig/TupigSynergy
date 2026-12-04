@@ -25,6 +25,7 @@
 #ifdef Q_OS_MACOS
 #include "CoreArgParser.h"
 #include "common/RuntimeContext.h"
+#include "platform/UpdateInstaller.h"
 #include "platform/macos/InstanceGuard.h"
 #include <QLocalSocket>
 #include <QLockFile>
@@ -113,6 +114,33 @@ private:
 bool hasPhase(const QJsonObject &receipt, const QString &phase)
 {
   return receipt.value("phases").toArray().contains(phase);
+}
+
+int updatePreparationChild(const QString &fixture, const QString &scenario)
+{
+  using namespace synergy::platform;
+  const auto executable = QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath();
+  const auto root = QDir(fixture);
+  const auto expectedExecutable = root.filePath(
+      scenario == QStringLiteral("non-bundle") ? QStringLiteral("plain/probe")
+                                               : QStringLiteral("Fixture.app/Contents/MacOS/probe")
+  );
+  if (executable != expectedExecutable)
+    return s_exitArgs;
+
+  const QTemporaryDir ownedDownload(root.filePath(QStringLiteral("owned-XXXXXX")));
+  if (!ownedDownload.isValid())
+    return s_exitFailed;
+  // An unrelated directory with a missing payload cannot authorize handoff.
+  const auto unrelatedPayload = root.filePath(QStringLiteral("unrelated/fixture.dmg"));
+  QString error;
+  const auto result = launchUpdateInstaller(unrelatedPayload, QString(64, QLatin1Char('a')), ownedDownload, &error);
+  if (result != UpdateInstallResult::Failed)
+    return s_exitFailed;
+
+  const auto actual = error.toUtf8();
+  std::puts(actual.constData());
+  return s_exitSuccess;
 }
 
 int coreGuardChild(char *argv[])
@@ -691,6 +719,68 @@ private Q_SLOTS:
     QCOMPARE(malformed.readAll(), unreadableOwner);
   }
 
+  void macUpdatePreparationRefusal_data()
+  {
+    QTest::addColumn<QString>("scenario");
+    QTest::addColumn<QByteArray>("diagnostic");
+    QTest::newRow("non-bundle") << QStringLiteral("non-bundle")
+                                << QByteArray("Could not locate the installed application bundle.");
+    QTest::newRow(
+        "running-core"
+    ) << QStringLiteral("running-core")
+      << QByteArray("The sharing process is still running. Stop sharing, then try installing again.");
+    QTest::newRow("unrelated-retry") << QStringLiteral("unrelated-retry")
+                                     << QByteArray("Could not start the update helper.");
+  }
+
+  void macUpdatePreparationRefusal()
+  {
+    QFETCH(QString, scenario);
+    QFETCH(QByteArray, diagnostic);
+    QTemporaryDir fixture;
+    QVERIFY(fixture.isValid());
+    const auto temp = QFileInfo(fixture.path()).canonicalFilePath();
+    QVERIFY(!temp.isEmpty());
+    const QDir root(temp);
+    const auto macos = scenario == QStringLiteral("non-bundle") ? QStringLiteral("plain")
+                                                                : QStringLiteral("Fixture.app/Contents/MacOS");
+    QVERIFY(root.mkpath(macos));
+    const auto executable = root.filePath(macos + QStringLiteral("/probe"));
+    QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), executable));
+
+    QProcess core;
+    const auto stopCore = qScopeGuard([&] {
+      if (core.state() != QProcess::NotRunning) {
+        core.kill();
+        core.waitForFinished(2000);
+      }
+    });
+    if (scenario == QStringLiteral("running-core")) {
+      const auto corePath = root.filePath(macos + QLatin1Char('/') + QString::fromLatin1(kCoreBinName));
+      QVERIFY(QFile::copy(executable, corePath));
+      core.start(corePath, {QStringLiteral("--mac-hold-update-core")});
+      QVERIFY2(core.waitForStarted(3000), qPrintable(core.errorString()));
+      QVERIFY(core.bytesAvailable() > 0 || core.waitForReadyRead(3000));
+      QCOMPARE(core.readLine().trimmed(), QByteArray("update-core-ready"));
+    }
+
+    QProcess child;
+    child.start(executable, {"--mac-update-preparation-child", temp, scenario});
+    QVERIFY2(child.waitForStarted(3000), qPrintable(child.errorString()));
+    QVERIFY(child.waitForFinished(5000));
+    QCOMPARE(child.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(child.exitCode(), s_exitSuccess);
+    QCOMPARE(child.readAllStandardOutput().trimmed(), diagnostic);
+    QVERIFY(!QFileInfo::exists(root.filePath(QStringLiteral("unrelated"))));
+    if (scenario == QStringLiteral("running-core")) {
+      QCOMPARE(core.state(), QProcess::Running);
+      QCOMPARE(core.write("q"), qint64(1));
+      QVERIFY(core.waitForFinished(3000));
+      QCOMPARE(core.exitStatus(), QProcess::NormalExit);
+      QCOMPARE(core.exitCode(), s_exitSuccess);
+    }
+  }
+
   void macGuiPendingConnectCompletes()
   {
     int pair[2]{};
@@ -711,10 +801,22 @@ private Q_SLOTS:
 int main(int argc, char **argv)
 {
 #ifdef Q_OS_MACOS
+  if (argc == 2 && QByteArray(argv[1]) == "--mac-hold-update-core") {
+    std::puts("update-core-ready");
+    std::fflush(stdout);
+    pollfd input{STDIN_FILENO, POLLIN, 0};
+    char control = '\0';
+    return ::poll(&input, 1, 15000) == 1 && ::read(STDIN_FILENO, &control, 1) == 1 && control == 'q' ? s_exitSuccess
+                                                                                                     : s_exitFailed;
+  }
   if (argc == 5 && QByteArray(argv[1]) == "--mac-core-guard-child")
     return coreGuardChild(argv);
 #endif
   QCoreApplication application(argc, argv);
+#ifdef Q_OS_MACOS
+  if (argc == 4 && QByteArray(argv[1]) == "--mac-update-preparation-child")
+    return updatePreparationChild(QString::fromLocal8Bit(argv[2]), QString::fromLatin1(argv[3]));
+#endif
   R3StartupContractTests tests;
   return QTest::qExec(&tests, argc, argv);
 }
