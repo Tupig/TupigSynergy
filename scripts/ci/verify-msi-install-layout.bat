@@ -7,12 +7,15 @@ set "legacy_msi="
 set "legacy_started="
 set "candidate_started="
 set "candidate_no_argument="
+set "dpi_runtime="
 set "occupancy_ui="
 if /i "%~1"=="--upgrade-disposable" goto :upgrade_arguments
 if /i "%~1"=="--upgrade-no-argument" goto :upgrade_no_argument
 if /i "%~1"=="--occupancy-ui" goto :occupancy_arguments
 if /i not "%~1"=="--disposable" goto :usage
-if not "%~5"=="" goto :usage
+if not "%~6"=="" goto :usage
+if /i "%~5"=="--dpi-runtime" set "dpi_runtime=1"
+if not "%~5"=="" if not defined dpi_runtime goto :usage
 goto :common_arguments
 
 :upgrade_arguments
@@ -169,6 +172,12 @@ set "stage=registry"
 "%system_bin%\reg.exe" query "%arp%" /s /f "%install_root%" /d /reg:64 > "%evidence%\registered-location.txt" || goto :failed
 "%system_bin%\findstr.exe" /i /l /c:"InstallLocation" "%evidence%\registered-location.txt" >nul || goto :failed
 
+if not defined dpi_runtime goto :removal
+if not "%standard_account_result%"=="0" goto :removal
+set "stage=dpi_runtime"
+python -B "%~dp0run-windows-core-dpi.py" "%package_dir%" "%package%" "%install_root%" "%evidence%\windows-core-dpi" || goto :failed
+
+:removal
 set "stage=removal"
 start "" /wait "%install_root%\bin\uninstall.exe" /unknown >nul 2>&1
 if not errorlevel 1 goto :failed
@@ -373,6 +382,7 @@ if "%stage%"=="payload" (
 >"%evidence%\scenario-result.txt" echo failure %stage%
 echo ERROR: MSI layout or lifecycle check failed at stage %stage%. Logs: "%evidence%"
 if defined candidate_started start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%evidence%\recovery.log"
+if "%stage%"=="dpi_runtime" >"%evidence%\dpi-recovery-msi-exit-code.txt" echo %ERRORLEVEL%
 if defined legacy_started call :uninstall_legacy "%evidence%\legacy-recovery.log"
 exit /b 1
 
@@ -381,7 +391,7 @@ echo ERROR: Use a fresh, elevated disposable Windows test host and unused direct
 exit /b 1
 
 :usage
-echo Usage: %~nx0 --disposable package-directory custom-install-directory evidence-directory
+echo Usage: %~nx0 --disposable package-directory custom-install-directory evidence-directory [--dpi-runtime]
 echo Usage: %~nx0 --upgrade-disposable package-directory custom-install-directory evidence-directory official-2.1.23-msi
 echo Usage: %~nx0 --upgrade-no-argument package-directory custom-install-directory evidence-directory official-2.1.23-msi
 echo Usage: %~nx0 --occupancy-ui package-directory fixed-occupancy-install-directory evidence-directory official-2.1.23-msi candidate-sha256
