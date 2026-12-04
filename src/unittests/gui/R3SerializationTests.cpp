@@ -21,6 +21,7 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTextStream>
+#include <QThread>
 #include <QTranslator>
 #include <QUuid>
 #include <QtTest>
@@ -186,6 +187,7 @@ private Q_SLOTS:
   void serviceStartWaitsForItsCore_data();
   void serviceStartWaitsForItsCore();
   void translatedClientStartsAndStopsOwnedInertChildTenTimes();
+  void desktopOutputFramesSplitUtf8AndDrainsTails();
 };
 void R3SerializationTests::invalidConfigCannotTruncateOrPartiallyWrite_data()
 {
@@ -797,8 +799,51 @@ void R3SerializationTests::translatedClientStartsAndStopsOwnedInertChildTenTimes
   }
 }
 
+void R3SerializationTests::desktopOutputFramesSplitUtf8AndDrainsTails()
+{
+  const auto previousChildMode = qgetenv("SYNERGY_R3_LOG_FRAMING_CHILD");
+  const auto restoreEnvironment = qScopeGuard([previousChildMode] {
+    if (previousChildMode.isNull())
+      qunsetenv("SYNERGY_R3_LOG_FRAMING_CHILD");
+    else
+      qputenv("SYNERGY_R3_LOG_FRAMING_CHILD", previousChildMode);
+  });
+  qputenv("SYNERGY_R3_LOG_FRAMING_CHILD", "1");
+
+  synergy::gui::ServerConfig config;
+  synergy::gui::CoreProcess core(config);
+  core.setMode(Settings::CoreMode::Client);
+  core.m_appPath = QCoreApplication::applicationFilePath();
+  QSignalSpy output(&core, &synergy::gui::CoreProcess::logLine);
+  core.start(Settings::ProcessMode::Desktop);
+  core.m_coreIpcTimer.stop();
+  QVERIFY(core.m_process);
+  QTRY_VERIFY_WITH_TIMEOUT(core.m_process->state() == QProcess::NotRunning, 4000);
+  QTRY_COMPARE_WITH_TIMEOUT(output.count(), 3, 1000);
+
+  QStringList records;
+  for (const auto &record : output)
+    records.append(record.first().toString());
+  records.sort();
+  QCOMPARE(records, (QStringList{QStringLiteral("R3-ERR-中文"), QStringLiteral("R3-TAIL"), QStringLiteral("R3-中😀")}));
+}
+
 int main(int argc, char **argv)
 {
+  if (qgetenv("SYNERGY_R3_LOG_FRAMING_CHILD") == "1") {
+    QCoreApplication child(argc, argv);
+    const auto first = QByteArray("R3-") + QByteArray::fromHex("E4");
+    std::fwrite(first.constData(), 1, static_cast<size_t>(first.size()), stdout);
+    std::fflush(stdout);
+    QThread::msleep(100);
+    const auto remainder = QByteArray::fromHex("B8AD") + QStringLiteral("😀\nR3-TAIL").toUtf8();
+    std::fwrite(remainder.constData(), 1, static_cast<size_t>(remainder.size()), stdout);
+    std::fflush(stdout);
+    const auto error = QStringLiteral("R3-ERR-中文\n").toUtf8();
+    std::fwrite(error.constData(), 1, static_cast<size_t>(error.size()), stderr);
+    std::fflush(stderr);
+    return 7;
+  }
   if (qgetenv("SYNERGY_R3_INERT_CORE_CHILD") == "1") {
     QCoreApplication child(argc, argv);
     const auto expectedSettings = QString::fromUtf8(QByteArray::fromHex(qgetenv("SYNERGY_R3_INERT_CORE_SETTINGS")));

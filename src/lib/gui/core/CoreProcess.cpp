@@ -200,14 +200,16 @@ CoreProcess::CoreProcess(const synergy::gui::ServerConfig &serverConfig)
 void CoreProcess::onProcessReadyReadStandardOutput()
 {
   if (m_process) {
-    handleLogLines(m_process->readAllStandardOutput());
+    const auto bytes = m_process->readAllStandardOutput();
+    handleProcessOutput(m_standardOutputFramer, bytes, QStringLiteral("stdout"));
   }
 }
 
 void CoreProcess::onProcessReadyReadStandardError()
 {
   if (m_process) {
-    handleLogLines(m_process->readAllStandardError());
+    const auto bytes = m_process->readAllStandardError();
+    handleProcessOutput(m_standardErrorFramer, bytes, QStringLiteral("stderr"));
   }
 }
 
@@ -247,6 +249,7 @@ void CoreProcess::checkExistingProcess()
 
 void CoreProcess::onProcessFinished(int exitCode, QProcess::ExitStatus exitStatus)
 {
+  drainProcessOutput();
   using enum ProcessState;
   closeCoreIpc();
   clearConnectionState();
@@ -558,31 +561,68 @@ void CoreProcess::handleLogLines(const QString &text)
       continue;
     }
 
-#if defined(Q_OS_MACOS)
-    // HACK: macOS 10.13.4+ spamming error lines in logs making them
-    // impossible to read and debug; giving users a red herring.
-    if (line.contains("calling TIS/TSM in non-main thread environment")) {
-      continue;
-    }
+    processLogLine(line);
+  }
+}
 
-    // the core process is not allowed to show the permission prompt
-    // (called "notification permission") and the notification log line is emitted from
-    // deep inside cocoa code in the core binary to stdout, so it can't be sent over
-    // ipc from the core to the gui and instead the gui has to parse the core output.
-    static const QString needle = "OSX Notification: ";
-    if (line.contains(needle) && line.contains('|')) {
-      const int delimiterPosition = line.indexOf('|');
-      const int start = line.indexOf(needle);
-      const QString title = line.mid(start + needle.length(), delimiterPosition - start - needle.length());
-      const QString body = line.mid(delimiterPosition + 1, line.length() - delimiterPosition);
-      if (!showOSXNotification(title, body)) {
-        qDebug("osx notification was not shown");
-      }
+void CoreProcess::processLogLine(const QString &line)
+{
+#if defined(Q_OS_MACOS)
+  // HACK: macOS 10.13.4+ spamming error lines in logs making them
+  // impossible to read and debug; giving users a red herring.
+  if (line.contains("calling TIS/TSM in non-main thread environment")) {
+    return;
+  }
+
+  // the core process is not allowed to show the permission prompt
+  // (called "notification permission") and the notification log line is emitted from
+  // deep inside cocoa code in the core binary to stdout, so it can't be sent over
+  // ipc from the core to the gui and instead the gui has to parse the core output.
+  static const QString needle = "OSX Notification: ";
+  if (line.contains(needle) && line.contains('|')) {
+    const int delimiterPosition = line.indexOf('|');
+    const int start = line.indexOf(needle);
+    const QString title = line.mid(start + needle.length(), delimiterPosition - start - needle.length());
+    const QString body = line.mid(delimiterPosition + 1, line.length() - delimiterPosition);
+    if (!showOSXNotification(title, body)) {
+      qDebug("osx notification was not shown");
     }
+  }
 #endif
 
-    Q_EMIT logLine(line);
+  Q_EMIT logLine(line);
+}
+
+void CoreProcess::handleProcessOutput(CoreLogFramer &framer, const QByteArray &bytes, const QString &streamName)
+{
+  const auto onRecord = [this](const QString &line) { processLogLine(line); };
+  const auto onOverflow = [streamName](const qsizetype limit) {
+    qWarning().noquote() << tr("Core process %1 log record exceeded %2 bytes; the oversized record was discarded")
+                                .arg(streamName)
+                                .arg(limit);
+  };
+  (void)framer.append(QByteArrayView(bytes), onRecord, onOverflow);
+}
+
+void CoreProcess::drainProcessOutput()
+{
+  if (!m_process) {
+    return;
   }
+
+  handleProcessOutput(m_standardOutputFramer, m_process->readAllStandardOutput(), QStringLiteral("stdout"));
+  handleProcessOutput(m_standardErrorFramer, m_process->readAllStandardError(), QStringLiteral("stderr"));
+
+  const auto onRecord = [this](const QString &line) { processLogLine(line); };
+  const auto onOverflow = [](qsizetype) {};
+  m_standardOutputFramer.finish(onRecord, onOverflow);
+  m_standardErrorFramer.finish(onRecord, onOverflow);
+}
+
+void CoreProcess::resetProcessOutput()
+{
+  m_standardOutputFramer.reset();
+  m_standardErrorFramer.reset();
 }
 
 void CoreProcess::start(std::optional<ProcessMode> processModeOption)
@@ -623,6 +663,7 @@ void CoreProcess::start(std::optional<ProcessMode> processModeOption)
       m_process->deleteLater();
       m_process = nullptr;
     }
+    resetProcessOutput();
     m_process = new QProcess(this);
     connect(
         m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, &CoreProcess::onProcessFinished,

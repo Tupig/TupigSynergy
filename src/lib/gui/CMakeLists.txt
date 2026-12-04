@@ -65,6 +65,8 @@ add_library(${target} STATIC
   config/ScreenList.h
   config/ServerConfig.cpp
   config/ServerConfig.h
+  core/CoreLogFramer.cpp
+  core/CoreLogFramer.h
   core/CoreProcess.cpp
   core/CoreProcess.h
   core/NetworkMonitor.cpp
