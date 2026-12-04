@@ -76,6 +76,7 @@ void FileTail::setWatchedFile(const QString &filePath)
   if (pathInfo.isFile()) {
     QFile file(m_filePath);
     if (file.open(QIODevice::ReadOnly)) {
+      m_fileIdentity = platform::fileIdentity(file);
       m_lastPos = file.size();
       m_tailAnchor = tailAnchor(file, m_lastPos);
     } else {
@@ -116,6 +117,7 @@ void FileTail::setWatchedDirectory(const QString &directoryPath)
     m_filePath = QDir(m_directoryPath).filePath(m_currentSegment);
     QFile file(m_filePath);
     if (file.open(QIODevice::ReadOnly)) {
+      m_fileIdentity = platform::fileIdentity(file);
       m_lastPos = file.size();
       m_tailAnchor = tailAnchor(file, m_lastPos);
     }
@@ -164,10 +166,8 @@ void FileTail::handlePathChanged(const QString &path)
     resetCursor();
     return;
   }
-  if (!watched) {
-    resetCursor();
+  if (!watched)
     m_watcher->addPath(m_filePath);
-  }
 
   // Close the read handle after every notification so the service can rotate it.
   QFile file(m_filePath);
@@ -176,7 +176,7 @@ void FileTail::handlePathChanged(const QString &path)
                          << m_filePath;
     return;
   }
-  if (!seekToCursor(file)) {
+  if (!seekToCursor(file, !watched)) {
     qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "failed to seek in tailed file:")
                          << m_filePath;
     return;
@@ -188,15 +188,20 @@ void FileTail::resetCursor()
 {
   m_lastPos = 0;
   m_tailAnchor.clear();
+  m_fileIdentity.reset();
   m_pendingLine.clear();
   m_lineOverflow = false;
 }
 
-bool FileTail::seekToCursor(QFile &file)
+bool FileTail::seekToCursor(QFile &file, bool watchRearmed)
 {
-  // A same-path replacement can be reported as a modification.
-  if (file.size() < m_lastPos || (!m_tailAnchor.isEmpty() && tailAnchor(file, m_lastPos) != m_tailAnchor))
+  const auto identity = platform::fileIdentity(file);
+  // A directory notice can read a replacement before the old file watch is retired.
+  // Rearming the watch retains that cursor when the opened file is still the same.
+  const bool replaced = m_fileIdentity && identity ? *m_fileIdentity != *identity : watchRearmed;
+  if (replaced || file.size() < m_lastPos || (!m_tailAnchor.isEmpty() && tailAnchor(file, m_lastPos) != m_tailAnchor))
     resetCursor();
+  m_fileIdentity = identity;
   return file.seek(m_lastPos);
 }
 

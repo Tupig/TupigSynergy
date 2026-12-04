@@ -213,6 +213,11 @@ endif()
 
 # wayland.h is included to check for wayland support
 add_library(platform STATIC ${PLATFORM_SOURCES})
+if(WIN32)
+  target_sources(platform PRIVATE FileIdentity.h win32/FileIdentity.cpp)
+elseif(UNIX)
+  target_sources(platform PRIVATE FileIdentity.h posix/FileIdentity.cpp)
+endif()
 
 # Add platform subdirectories to include path so files can include each other
 # using just the filename (e.g., #include "EiClipboard.h" instead of #include "linux/EiClipboard.h")
