@@ -9,9 +9,13 @@ set "candidate_started="
 set "candidate_no_argument="
 set "dpi_runtime="
 set "occupancy_ui="
+set "occupancy_error_1610="
+set "occupancy_rm_shape="
 if /i "%~1"=="--upgrade-disposable" goto :upgrade_arguments
 if /i "%~1"=="--upgrade-no-argument" goto :upgrade_no_argument
 if /i "%~1"=="--occupancy-ui" goto :occupancy_arguments
+if /i "%~1"=="--occupancy-error-1610" goto :occupancy_1610_arguments
+if /i "%~1"=="--occupancy-rm-shape" goto :occupancy_rm_shape_arguments
 if /i not "%~1"=="--disposable" goto :usage
 if not "%~6"=="" goto :usage
 if /i "%~5"=="--dpi-runtime" set "dpi_runtime=1"
@@ -39,6 +43,26 @@ if /i not "%GITHUB_ACTIONS%"=="true" goto :unsafe_host
 if /i not "%~f3"=="%ProgramFiles%\TuPig Synergy MSI Occupancy Test" goto :unsafe_host
 if not defined RUNNER_TEMP goto :unsafe_host
 if /i not "%~f4"=="%RUNNER_TEMP%\synergy-msi-occupancy-evidence" goto :unsafe_host
+goto :occupancy_inputs
+
+:occupancy_1610_arguments
+if /i not "%GITHUB_ACTIONS%"=="true" goto :unsafe_host
+if /i not "%~f3"=="%ProgramFiles%\TuPig Synergy MSI Error 1610 Test" goto :unsafe_host
+if not defined RUNNER_TEMP goto :unsafe_host
+if /i not "%~f4"=="%RUNNER_TEMP%\synergy-msi-error-1610-evidence" goto :unsafe_host
+set "occupancy_error_1610=1"
+goto :occupancy_inputs
+
+:occupancy_rm_shape_arguments
+if /i not "%GITHUB_ACTIONS%"=="true" goto :unsafe_host
+if /i not "%RUNNER_OS%"=="Windows" goto :unsafe_host
+if /i not "%RUNNER_ENVIRONMENT%"=="github-hosted" goto :unsafe_host
+if /i not "%~f3"=="%ProgramFiles%\TuPig Synergy MSI Error 1610 Test" goto :unsafe_host
+if not defined RUNNER_TEMP goto :unsafe_host
+if /i not "%~f4"=="%RUNNER_TEMP%\synergy-msi-rm-shape-evidence" goto :unsafe_host
+set "occupancy_rm_shape=1"
+
+:occupancy_inputs
 if "%~5"=="" goto :usage
 if "%~6"=="" goto :usage
 if not "%~7"=="" goto :usage
@@ -222,7 +246,20 @@ exit /b 0
 :occupancy_trial
 set "stage=occupancy_ui"
 set "candidate_started=1"
+if defined occupancy_error_1610 goto :occupancy_1610_trial
+if defined occupancy_rm_shape goto :occupancy_rm_shape_trial
 "%package_dir%\src\unittests\platform\WindowsMsiOccupancyProbe.exe" --disposable "%package%" "%occupancy_digest%" > "%evidence%\occupancy-ui.txt" 2>&1 || goto :failed
+goto :occupancy_cleanup
+
+:occupancy_1610_trial
+"%package_dir%\src\unittests\platform\WindowsMsiOccupancyProbe.exe" --disposable-1610 "%package%" "%occupancy_digest%" > "%evidence%\occupancy-ui.txt" 2>&1 || goto :failed
+
+goto :occupancy_cleanup
+
+:occupancy_rm_shape_trial
+"%package_dir%\src\unittests\platform\WindowsMsiOccupancyProbe.exe" --disposable-rm-shape "%package%" "%occupancy_digest%" > "%evidence%\rm-shape-report.txt" 2> "%evidence%\rm-shape-stderr.txt" || goto :failed
+
+:occupancy_cleanup
 set "candidate_started="
 set "stage=legacy_occupancy_recovery"
 call :await_running_service "%evidence%\legacy-service-post-ui.txt" || goto :failed
@@ -236,6 +273,9 @@ if exist "%install_root%\synergy-daemon.exe" goto :failed
 if exist "%install_root%\bin\synergy.exe" goto :failed
 "%system_bin%\reg.exe" query "%arp%" /s /f "%service_name%" /d /e /reg:64 >nul 2>&1
 if "%ERRORLEVEL%"=="0" goto :failed
+if defined occupancy_rm_shape (
+    >>"%evidence%\rm-shape-report.txt" echo cleanup=pass || goto :failed
+)
 >"%evidence%\scenario-result.txt" echo pass
 exit /b 0
 
@@ -384,6 +424,9 @@ echo ERROR: MSI layout or lifecycle check failed at stage %stage%. Logs: "%evide
 if defined candidate_started start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%evidence%\recovery.log"
 if "%stage%"=="dpi_runtime" >"%evidence%\dpi-recovery-msi-exit-code.txt" echo %ERRORLEVEL%
 if defined legacy_started call :uninstall_legacy "%evidence%\legacy-recovery.log"
+if defined occupancy_rm_shape (
+    >>"%evidence%\rm-shape-report.txt" echo cleanup=not-verified
+)
 exit /b 1
 
 :unsafe_host
@@ -395,4 +438,6 @@ echo Usage: %~nx0 --disposable package-directory custom-install-directory eviden
 echo Usage: %~nx0 --upgrade-disposable package-directory custom-install-directory evidence-directory official-2.1.23-msi
 echo Usage: %~nx0 --upgrade-no-argument package-directory custom-install-directory evidence-directory official-2.1.23-msi
 echo Usage: %~nx0 --occupancy-ui package-directory fixed-occupancy-install-directory evidence-directory official-2.1.23-msi candidate-sha256
+echo Usage: %~nx0 --occupancy-error-1610 package-directory fixed-1610-install-directory evidence-directory official-2.1.23-msi candidate-sha256
+echo Usage: %~nx0 --occupancy-rm-shape package-directory fixed-1610-install-directory evidence-directory official-2.1.23-msi candidate-sha256
 exit /b 2
