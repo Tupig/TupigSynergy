@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "platform/FileIdentity.h"
+
 #include <QByteArray>
 #include <QObject>
 #include <QString>
@@ -33,7 +35,7 @@ private Q_SLOTS:
 
 private:
   void resetCursor();
-  bool seekToCursor(QFile &file);
+  bool seekToCursor(QFile &file, bool watchRearmed = false);
   void readCompleteLines(QFile &file);
 
   QFileSystemWatcher *m_watcher = nullptr;
@@ -41,6 +43,7 @@ private:
   QString m_directoryPath;
   qint64 m_lastPos = 0;
   QByteArray m_tailAnchor;
+  std::optional<platform::FileIdentity> m_fileIdentity;
   QByteArray m_pendingLine;
   bool m_lineOverflow = false;
   bool m_directoryMode = false;
