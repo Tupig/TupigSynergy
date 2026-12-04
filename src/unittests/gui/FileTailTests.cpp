@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QSignalBlocker>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -21,6 +22,15 @@ void writeFile(const QString &path, const QString &text, QIODevice::OpenMode mod
   QVERIFY2(file.open(mode | QIODevice::Text), qPrintable(file.errorString()));
   const auto bytes = text.toUtf8();
   QCOMPARE(file.write(bytes), bytes.size());
+}
+
+bool retireFixtureWatch(QFileSystemWatcher &watcher, const QString &path)
+{
+  const QSignalBlocker block(&watcher);
+  if (watcher.files().contains(path))
+    watcher.removePath(path);
+  // Wait for asynchronous native retirement while suppressing FileTail callbacks.
+  return QTest::qWaitFor([&] { return !watcher.files().contains(path); }, 2000);
 }
 
 QStringList lines(const QSignalSpy &spy)
@@ -39,6 +49,8 @@ private Q_SLOTS:
   void followsFirstCreation();
   void followsRotationAndRecreation_data();
   void followsRotationAndRecreation();
+  void watchRearmAfterDirectoryRead();
+  void replacementWithIdenticalPrefix();
   void handlesAppendAndTruncation();
   void switchesPath();
   void followsRotatingDirectory();
@@ -87,6 +99,43 @@ void FileTailTests::followsRotationAndRecreation()
   writeFile(path, QStringLiteral("later\n"), QIODevice::Append);
   const QStringList expected{QStringLiteral("replacement"), QStringLiteral("later")};
   QTRY_COMPARE_WITH_TIMEOUT(lines(spy), expected, 2000);
+}
+
+void FileTailTests::watchRearmAfterDirectoryRead()
+{
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const auto path = temp.filePath(QStringLiteral("service.log"));
+  writeFile(path, QStringLiteral("old\n"));
+  FileTail tail(path);
+  QSignalSpy spy(&tail, &FileTail::newLine);
+  auto *watcher = tail.findChild<QFileSystemWatcher *>();
+  QVERIFY(watcher && watcher->files().contains(path));
+  QVERIFY(QFile::rename(path, temp.filePath(QStringLiteral("service.log.1"))));
+  writeFile(path, QStringLiteral("replacement\n"));
+  QVERIFY(QMetaObject::invokeMethod(watcher, "directoryChanged", Qt::DirectConnection, Q_ARG(QString, temp.path())));
+  QCOMPARE(lines(spy).join('|'), QStringLiteral("replacement"));
+  QVERIFY(retireFixtureWatch(*watcher, path));
+  QVERIFY(QMetaObject::invokeMethod(watcher, "fileChanged", Qt::DirectConnection, Q_ARG(QString, path)));
+  QVERIFY(watcher->files().contains(path));
+  QCOMPARE(lines(spy).join('|'), QStringLiteral("replacement"));
+}
+
+void FileTailTests::replacementWithIdenticalPrefix()
+{
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const auto path = temp.filePath(QStringLiteral("service.log"));
+  writeFile(path, QStringLiteral("same\n"));
+  FileTail tail(path);
+  QSignalSpy spy(&tail, &FileTail::newLine);
+  auto *watcher = tail.findChild<QFileSystemWatcher *>();
+  QVERIFY(watcher && watcher->files().contains(path));
+  QVERIFY(QFile::rename(path, temp.filePath(QStringLiteral("service.log.1"))));
+  writeFile(path, QStringLiteral("same\nfresh\n"));
+  QVERIFY(retireFixtureWatch(*watcher, path));
+  QVERIFY(QMetaObject::invokeMethod(watcher, "fileChanged", Qt::DirectConnection, Q_ARG(QString, path)));
+  QCOMPARE(lines(spy).join('|'), QStringLiteral("same|fresh"));
 }
 
 void FileTailTests::handlesAppendAndTruncation()
