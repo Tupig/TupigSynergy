@@ -168,6 +168,22 @@ private Q_SLOTS:
     QCOMPARE(IOSXKeyResource::getKeyID(0x7f), kKeyDelete);
   }
 
+  void legacyByteWithoutNativeEncodingIsDiscarded()
+  {
+    const AutoTISInputSourceRef source(TISCopyCurrentKeyboardInputSource(), CFRelease);
+    const auto languages =
+        source ? static_cast<CFArrayRef>(TISGetInputSourceProperty(source.get(), kTISPropertyInputSourceLanguages))
+               : nullptr;
+    if (languages && CFArrayGetCount(languages) != 0) {
+      const auto primary = static_cast<CFStringRef>(CFArrayGetValueAtIndex(languages, 0));
+      if (CFStringConvertIANACharSetNameToEncoding(primary) != kCFStringEncodingInvalidId)
+        QSKIP("The active input source names a supported IANA encoding");
+    }
+
+    // The byte alone cannot identify a Unicode key without a source encoding.
+    QCOMPARE(IOSXKeyResource::getKeyID(0xd6), kKeyNone);
+  }
+
   void buildsMapFromEnabledLayouts()
   {
     synergy::KeyMap map;
