@@ -104,6 +104,8 @@ protected:
   IKeyState *getKeyState() const override;
 
 private:
+  friend class OSXScreenInputTests;
+
   bool updateScreenShape();
   bool updateScreenShape(const CGDirectDisplayID, const CGDisplayChangeSummaryFlags);
   void postMouseEvent(CGPoint &) const;
@@ -133,10 +135,10 @@ private:
   void hideCursor();
 
   // map Synergy mouse button to mac buttons
-  ButtonID mapSynergyButtonToMac(uint16_t) const;
+  static ButtonID mapSynergyButtonToMac(uint16_t);
 
   // map mac mouse button to Synergy buttons
-  ButtonID mapMacButtonToSynergy(uint16_t) const;
+  static ButtonID mapMacButtonToSynergy(uint16_t);
 
   // map mac scroll wheel value to a Synergy scroll wheel value
   int32_t mapScrollWheelToSynergy(int32_t) const;
