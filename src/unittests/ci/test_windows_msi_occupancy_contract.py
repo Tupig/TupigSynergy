@@ -41,6 +41,16 @@ class WindowsMsiOccupancyContract(unittest.TestCase):
             if path.suffix in {".cmake", ".in"}:
                 self.assertNotIn("WindowsMsiOccupancyProbe", path.read_text())
 
+    def test_native_window_class_and_title_are_checked_only_for_exact_child(self):
+        source = (ROOT / "src/unittests/platform/WindowsMsiOccupancyProbe.cpp").read_text()
+        locate = source.split("BOOL CALLBACK locateInstaller", 1)[1].split("struct Control", 1)[0]
+        self.assertLess(locate.index("owner != windows.pid"), locate.index("GetWindowTextW"))
+        self.assertIn('QStringLiteral("MsiDialogCloseClass")', locate)
+        self.assertIn("matchesClass && matchesTitle", locate)
+        self.assertIn("kWindowTitle", locate)
+        for field in ("owned_visible=", "installer_class=", "exact_title="):
+            self.assertIn(field, source)
+
     def test_native_overlap_check_does_not_shutdown_and_guards_transaction(self):
         source = (ROOT / "src/unittests/platform/WindowsMsiOccupancyProbe.cpp").read_text()
         for banned in ("RmShutdown(", "RmRestart(", "SendInput(", "EnumWindows(", "ExitWindowsEx("):

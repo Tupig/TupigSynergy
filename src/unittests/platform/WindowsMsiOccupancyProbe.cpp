@@ -183,6 +183,9 @@ struct WindowSet
 {
   DWORD pid;
   HWND root = nullptr;
+  bool sawVisible = false;
+  bool sawClass = false;
+  bool sawTitle = false;
 };
 
 BOOL CALLBACK locateInstaller(HWND hwnd, LPARAM argument)
@@ -190,14 +193,21 @@ BOOL CALLBACK locateInstaller(HWND hwnd, LPARAM argument)
   auto &windows = *reinterpret_cast<WindowSet *>(argument);
   DWORD owner = 0;
   GetWindowThreadProcessId(hwnd, &owner);
-  if (owner != windows.pid || !IsWindowVisible(hwnd) || !IsWindowEnabled(hwnd)) {
+  if (owner != windows.pid || !IsWindowVisible(hwnd)) {
     return TRUE;
   }
+  windows.sawVisible = true;
   wchar_t kind[40]{};
   wchar_t title[80]{};
   GetClassNameW(hwnd, kind, 40);
   GetWindowTextW(hwnd, title, 80);
-  if (QString::fromWCharArray(kind) == QStringLiteral("#32770") && QString::fromWCharArray(title) == kWindowTitle) {
+  const auto windowClass = QString::fromWCharArray(kind);
+  const bool matchesClass =
+      windowClass == QStringLiteral("#32770") || windowClass == QStringLiteral("MsiDialogCloseClass");
+  const bool matchesTitle = QString::fromWCharArray(title) == kWindowTitle;
+  windows.sawClass |= matchesClass;
+  windows.sawTitle |= matchesTitle;
+  if (matchesClass && matchesTitle && IsWindowEnabled(hwnd)) {
     windows.root = hwnd;
     return FALSE;
   }
@@ -336,8 +346,9 @@ bool runInstaller(const QString &package, const QString &expectedDigest, const Q
   bool cancelQueued = false;
   bool confirmationQueued = false;
   bool finishQueued = false;
+  WindowSet windows{pid};
   while (installer.state() != QProcess::NotRunning && timeout.elapsed() < 55000) {
-    WindowSet windows{pid};
+    windows.root = nullptr;
     // Only this test-installer process's windows are inspected.
     const auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
     if (snapshot != INVALID_HANDLE_VALUE) {
@@ -381,10 +392,10 @@ bool runInstaller(const QString &package, const QString &expectedDigest, const Q
   }
   const auto output = installer.readAllStandardOutput();
   std::printf(
-      "%s: owned_window=%d chinese_occupancy=%d cancel_queued=%d confirmation_queued=%d installer_exited=%d "
-      "guard_seen=%d\n",
-      guardControl ? "control" : "occupancy", sawOwnedWindow, sawOccupancy, cancelQueued, confirmationQueued, exited,
-      output.contains("TRANSACTION_GUARD")
+      "%s: owned_window=%d owned_visible=%d installer_class=%d exact_title=%d chinese_occupancy=%d "
+      "cancel_queued=%d confirmation_queued=%d installer_exited=%d guard_seen=%d\n",
+      guardControl ? "control" : "occupancy", sawOwnedWindow, windows.sawVisible, windows.sawClass, windows.sawTitle,
+      sawOccupancy, cancelQueued, confirmationQueued, exited, output.contains("TRANSACTION_GUARD")
   );
   return exited && installer.exitStatus() == QProcess::NormalExit && installer.exitCode() == 0 &&
          output.contains("INSTALLER_EXIT 1602") && !output.contains("UNEXPECTED_TRANSACTION_ACTION") &&
