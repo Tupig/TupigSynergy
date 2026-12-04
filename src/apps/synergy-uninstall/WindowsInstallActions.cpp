@@ -497,6 +497,23 @@ bool plainFilePath(const path &location)
          GetDriveTypeW(drive.c_str()) == DRIVE_FIXED;
 }
 
+enum class DataRemovalFailure
+{
+  None,
+  CadDecode,
+  BackupCreate,
+  BackupOpen,
+  BackupProtection,
+  SourceParent,
+  SourceOpen,
+  SourceIdentity,
+  TargetParent,
+  RenameAccess,
+  RenameInvalid,
+  RenameOther,
+  Cleanup
+};
+
 class PinnedParent
 {
 public:
@@ -556,26 +573,36 @@ private:
   bool m_valid = false;
 };
 
-bool renameKnownFile(const path &source, const path &target)
+bool renameKnownFile(const path &source, const path &target, DataRemovalFailure &failure)
 {
   const PinnedParent from(source);
   if (!from.valid()) {
-    return from.missing();
+    if (from.missing()) {
+      return true;
+    }
+    failure = DataRemovalFailure::SourceParent;
+    return false;
   }
   const FileHandle file(CreateFileW(
       source.c_str(), DELETE | FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
       FILE_FLAG_OPEN_REPARSE_POINT, nullptr
   ));
   if (!file.valid()) {
-    return GetLastError() == ERROR_FILE_NOT_FOUND;
+    if (GetLastError() == ERROR_FILE_NOT_FOUND) {
+      return true;
+    }
+    failure = DataRemovalFailure::SourceOpen;
+    return false;
   }
   BY_HANDLE_FILE_INFORMATION info{};
   if (!GetFileInformationByHandle(file.get(), &info) || info.nNumberOfLinks != 1 ||
       (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0) {
+    failure = DataRemovalFailure::SourceIdentity;
     return false;
   }
   const PinnedParent to(target);
   if (!to.valid()) {
+    failure = DataRemovalFailure::TargetParent;
     return false;
   }
   const auto name = target.filename().native();
@@ -589,7 +616,22 @@ bool renameKnownFile(const path &source, const path &target)
   std::memcpy(details->FileName, name.data(), nameBytes);
   // Keep the original file ACL for rollback. The staged directory permits
   // access only to SYSTEM and Administrators. Refuse replacement on rollback.
-  return SetFileInformationByHandle(file.get(), FileRenameInfo, details, static_cast<DWORD>(size));
+  if (SetFileInformationByHandle(file.get(), FileRenameInfo, details, static_cast<DWORD>(size))) {
+    return true;
+  }
+  switch (GetLastError()) {
+  case ERROR_ACCESS_DENIED:
+  case ERROR_SHARING_VIOLATION:
+    failure = DataRemovalFailure::RenameAccess;
+    break;
+  case ERROR_INVALID_PARAMETER:
+    failure = DataRemovalFailure::RenameInvalid;
+    break;
+  default:
+    failure = DataRemovalFailure::RenameOther;
+    break;
+  }
+  return false;
 }
 
 struct PendingRemoval
@@ -598,22 +640,25 @@ struct PendingRemoval
   std::vector<path> files;
 };
 
-std::optional<PendingRemoval> decodeRemoval(MSIHANDLE install)
+std::optional<PendingRemoval> decodeRemoval(MSIHANDLE install, DataRemovalFailure &failure)
 {
   const auto data = installerProperty(install, L"CustomActionData");
   const auto separator = data.find(L'\n');
   if (separator != 38) {
+    failure = DataRemovalFailure::CadDecode;
     return std::nullopt;
   }
   PendingRemoval out{data.substr(0, separator), {}};
   GUID identity{};
   if (FAILED(CLSIDFromString(out.id.c_str(), &identity))) {
+    failure = DataRemovalFailure::CadDecode;
     return std::nullopt;
   }
   for (std::size_t begin = separator + 1; begin < data.size();) {
     const auto end = data.find(L'\n', begin);
     const path file(data.substr(begin, end == std::wstring::npos ? data.size() - begin : end - begin));
     if (!plainFilePath(file)) {
+      failure = DataRemovalFailure::CadDecode;
       return std::nullopt;
     }
     out.files.push_back(file);
@@ -702,7 +747,7 @@ enum class RemovalPhase
   Commit
 };
 
-bool applyRemoval(const PendingRemoval &removal, RemovalPhase phase)
+bool applyRemoval(const PendingRemoval &removal, RemovalPhase phase, DataRemovalFailure &failure)
 {
   std::set<path> handled;
   bool succeeded = true;
@@ -711,6 +756,7 @@ bool applyRemoval(const PendingRemoval &removal, RemovalPhase phase)
     const auto backup = backupRoot(source, removal);
     const auto staged = backup / std::to_wstring(index);
     if (handled.insert(backup).second && phase == RemovalPhase::Stage && !createBackup(backup)) {
+      failure = DataRemovalFailure::BackupCreate;
       return false;
     }
     const FileHandle backupDirectory(CreateFileW(
@@ -722,20 +768,33 @@ bool applyRemoval(const PendingRemoval &removal, RemovalPhase phase)
       if (phase != RemovalPhase::Stage && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)) {
         continue;
       }
+      failure = DataRemovalFailure::BackupOpen;
       return false;
     }
     if (!trustedHandle(backupDirectory.get(), nullptr, true)) {
+      failure = DataRemovalFailure::BackupProtection;
       return false;
     }
     if (phase == RemovalPhase::Stage) {
-      if (!renameKnownFile(source, staged)) {
+      if (!renameKnownFile(source, staged, failure)) {
         return false;
       }
     } else if (phase == RemovalPhase::Restore) {
-      succeeded &= renameKnownFile(staged, source);
+      DataRemovalFailure current = DataRemovalFailure::None;
+      if (!renameKnownFile(staged, source, current)) {
+        succeeded = false;
+        if (failure == DataRemovalFailure::None) {
+          failure = current;
+        }
+      }
     } else if (!DeleteFileW(staged.c_str())) {
       const auto error = GetLastError();
-      succeeded &= error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+      if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) {
+        succeeded = false;
+        if (failure == DataRemovalFailure::None) {
+          failure = DataRemovalFailure::Cleanup;
+        }
+      }
     }
   }
   if (phase != RemovalPhase::Stage) {
@@ -746,12 +805,22 @@ bool applyRemoval(const PendingRemoval &removal, RemovalPhase phase)
       ));
       if (!directory.valid()) {
         const auto error = GetLastError();
-        succeeded &= (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND);
+        if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) {
+          succeeded = false;
+          if (failure == DataRemovalFailure::None) {
+            failure = DataRemovalFailure::Cleanup;
+          }
+        }
         continue;
       }
       FILE_DISPOSITION_INFO remove{TRUE};
-      succeeded &= trustedHandle(directory.get(), nullptr, true) &&
-                   SetFileInformationByHandle(directory.get(), FileDispositionInfo, &remove, sizeof(remove));
+      if (!trustedHandle(directory.get(), nullptr, true) ||
+          !SetFileInformationByHandle(directory.get(), FileDispositionInfo, &remove, sizeof(remove))) {
+        succeeded = false;
+        if (failure == DataRemovalFailure::None) {
+          failure = DataRemovalFailure::Cleanup;
+        }
+      }
     }
   }
   if (phase == RemovalPhase::Commit) {
@@ -803,15 +872,66 @@ const wchar_t *selectionFailureReason(DataRemovalSelectionFailure failure)
   return L"DATA_REMOVAL_PREPARE_REJECT:selection";
 }
 
+const wchar_t *dataRemovalFailureReason(DataRemovalFailure failure)
+{
+  switch (failure) {
+  case DataRemovalFailure::CadDecode:
+    return L"cad-decode";
+  case DataRemovalFailure::BackupCreate:
+    return L"backup-create";
+  case DataRemovalFailure::BackupOpen:
+    return L"backup-open";
+  case DataRemovalFailure::BackupProtection:
+    return L"backup-protection";
+  case DataRemovalFailure::SourceParent:
+    return L"source-parent";
+  case DataRemovalFailure::SourceOpen:
+    return L"source-open";
+  case DataRemovalFailure::SourceIdentity:
+    return L"source-identity";
+  case DataRemovalFailure::TargetParent:
+    return L"target-parent";
+  case DataRemovalFailure::RenameAccess:
+    return L"rename-access";
+  case DataRemovalFailure::RenameInvalid:
+    return L"rename-invalid";
+  case DataRemovalFailure::RenameOther:
+    return L"rename-other";
+  case DataRemovalFailure::Cleanup:
+    return L"cleanup";
+  case DataRemovalFailure::None:
+    return L"unknown";
+  }
+  return L"unknown";
+}
+
+UINT removalError(MSIHANDLE install, RemovalPhase phase, DataRemovalFailure failure)
+{
+  const wchar_t *prefix = L"DATA_REMOVAL_STAGE_REJECT:";
+  if (phase == RemovalPhase::Restore) {
+    prefix = L"DATA_REMOVAL_ROLLBACK_REJECT:";
+  } else if (phase == RemovalPhase::Commit) {
+    prefix = L"DATA_REMOVAL_COMMIT_REJECT:";
+  }
+  const std::wstring label = std::wstring(prefix) + dataRemovalFailureReason(failure);
+  if (const MSIHANDLE record = MsiCreateRecord(0)) {
+    MsiRecordSetStringW(record, 0, label.c_str());
+    MsiProcessMessage(install, INSTALLMESSAGE_INFO, record);
+    MsiCloseHandle(record);
+  }
+  return cleanupError(install, phase == RemovalPhase::Commit ? INSTALLMESSAGE_WARNING : INSTALLMESSAGE_ERROR);
+}
+
 UINT runRemoval(MSIHANDLE install, RemovalPhase phase)
 {
-  const auto pending = decodeRemoval(install);
-  if (pending && applyRemoval(*pending, phase)) {
+  DataRemovalFailure failure = DataRemovalFailure::None;
+  const auto pending = decodeRemoval(install, failure);
+  if (pending && applyRemoval(*pending, phase, failure)) {
     return ERROR_SUCCESS;
   }
   // Once commit discards some rollback files, an error cannot safely rewind
   // the whole transaction. Report any remaining protected backup in MSI logs.
-  return cleanupError(install, phase == RemovalPhase::Commit ? INSTALLMESSAGE_WARNING : INSTALLMESSAGE_ERROR);
+  return removalError(install, phase, failure);
 }
 } // namespace
 

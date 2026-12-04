@@ -1844,6 +1844,24 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
         self.assertNotIn("root.native()", prepare)
         self.assertNotIn("productCode", prepare)
 
+    def test_data_removal_runtime_diagnostics_are_fixed_and_nonidentifying(self):
+        """Deferred removal reports only fixed failure stages, never selected data."""
+        actions = (ROOT / "src/apps/synergy-uninstall/WindowsInstallActions.cpp").read_text()
+        for stage in (
+                "CadDecode", "BackupCreate", "BackupOpen", "BackupProtection", "SourceParent", "SourceOpen",
+                "SourceIdentity", "TargetParent", "RenameAccess", "RenameInvalid", "RenameOther", "Cleanup",
+        ):
+            self.assertIn("DataRemovalFailure::" + stage, actions)
+        self.assertIn("DATA_REMOVAL_STAGE_REJECT:", actions)
+        self.assertIn("DATA_REMOVAL_ROLLBACK_REJECT:", actions)
+        self.assertIn("DATA_REMOVAL_COMMIT_REJECT:", actions)
+        runtime_diagnostics = actions.split("const wchar_t *dataRemovalFailureReason", 1)[1].split("UINT runRemoval", 1)[0]
+        self.assertIn("MsiRecordSetStringW(record, 0, label.c_str())", runtime_diagnostics)
+        self.assertNotIn("native()", runtime_diagnostics)
+        self.assertNotIn("productCode", runtime_diagnostics)
+        self.assertNotIn("CustomActionData", runtime_diagnostics)
+        self.assertNotIn("GetLastError", runtime_diagnostics)
+
     def test_wix_embeds_the_existing_data_removal_transaction_and_packages_its_dll(self):
         patch = (ROOT / "deploy/windows/wix-patch.xml.in").read_text()
         deployment = (ROOT / "deploy/windows/deploy.cmake").read_text()
