@@ -7,8 +7,10 @@ set "legacy_msi="
 set "legacy_started="
 set "candidate_started="
 set "candidate_no_argument="
+set "occupancy_ui="
 if /i "%~1"=="--upgrade-disposable" goto :upgrade_arguments
 if /i "%~1"=="--upgrade-no-argument" goto :upgrade_no_argument
+if /i "%~1"=="--occupancy-ui" goto :occupancy_arguments
 if /i not "%~1"=="--disposable" goto :usage
 if not "%~5"=="" goto :usage
 goto :common_arguments
@@ -26,6 +28,21 @@ if not "%~6"=="" goto :usage
 set "legacy_msi=%~f5"
 set "candidate_no_argument=1"
 if not exist "%legacy_msi%" goto :usage
+
+goto :common_arguments
+
+:occupancy_arguments
+if /i not "%GITHUB_ACTIONS%"=="true" goto :unsafe_host
+if /i not "%~f3"=="%ProgramFiles%\TuPig Synergy MSI Occupancy Test" goto :unsafe_host
+if not defined RUNNER_TEMP goto :unsafe_host
+if /i not "%~f4"=="%RUNNER_TEMP%\synergy-msi-occupancy-evidence" goto :unsafe_host
+if "%~5"=="" goto :usage
+if "%~6"=="" goto :usage
+if not "%~7"=="" goto :usage
+set "legacy_msi=%~f5"
+if not exist "%legacy_msi%" goto :usage
+set "occupancy_digest=%~6"
+set "occupancy_ui=1"
 
 :common_arguments
 if "%~4"=="" goto :usage
@@ -72,6 +89,7 @@ for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe) do (
 "%system_bin%\find.exe" /i "%install_root%\synergy-daemon.exe" "%evidence%\legacy-service.txt" >nul || goto :failed
 call :await_running_service "%evidence%\legacy-service-state.txt" || goto :failed
 echo PASS: the legacy service is running from the previous install layout.
+if defined occupancy_ui goto :occupancy_trial
 if defined legacy_msi if not defined candidate_no_argument (
     set "stage=rejected_upgrade"
     set "candidate_started=1"
@@ -191,6 +209,30 @@ if defined legacy_msi (
     echo PASS: custom MSI path, registered location, service startup and standalone uninstall completed.
 )
 exit /b 0
+
+:occupancy_trial
+set "stage=occupancy_ui"
+set "candidate_started=1"
+"%package_dir%\src\unittests\platform\WindowsMsiOccupancyProbe.exe" --disposable "%package%" "%occupancy_digest%" > "%evidence%\occupancy-ui.txt" 2>&1 || goto :failed
+set "candidate_started="
+set "stage=legacy_occupancy_recovery"
+call :await_running_service "%evidence%\legacy-service-post-ui.txt" || goto :failed
+call :uninstall_legacy "%evidence%\legacy-occupancy-removal.log" || goto :failed
+set "legacy_started="
+"%system_bin%\sc.exe" query "%service_name%" > "%evidence%\occupancy-service-removed.txt" 2>&1
+if not "%ERRORLEVEL%"=="1060" goto :failed
+if exist "%install_root%\synergy.exe" goto :failed
+if exist "%install_root%\synergy-core.exe" goto :failed
+if exist "%install_root%\synergy-daemon.exe" goto :failed
+if exist "%install_root%\bin\synergy.exe" goto :failed
+"%system_bin%\reg.exe" query "%arp%" /s /f "%service_name%" /d /e /reg:64 >nul 2>&1
+if "%ERRORLEVEL%"=="0" goto :failed
+>"%evidence%\scenario-result.txt" echo pass
+exit /b 0
+
+:uninstall_legacy
+start "" /wait "%system_bin%\msiexec.exe" /x "%legacy_msi%" /qn /norestart /L*v "%~1"
+exit /b %ERRORLEVEL%
 
 rem This sibling directory is owned by the disposable test, never by the MSI.
 :verify_unowned_destination
@@ -331,7 +373,7 @@ if "%stage%"=="payload" (
 >"%evidence%\scenario-result.txt" echo failure %stage%
 echo ERROR: MSI layout or lifecycle check failed at stage %stage%. Logs: "%evidence%"
 if defined candidate_started start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%evidence%\recovery.log"
-if defined legacy_started start "" /wait "%system_bin%\msiexec.exe" /x "%legacy_msi%" /qn /norestart /L*v "%evidence%\legacy-recovery.log"
+if defined legacy_started call :uninstall_legacy "%evidence%\legacy-recovery.log"
 exit /b 1
 
 :unsafe_host
@@ -342,4 +384,5 @@ exit /b 1
 echo Usage: %~nx0 --disposable package-directory custom-install-directory evidence-directory
 echo Usage: %~nx0 --upgrade-disposable package-directory custom-install-directory evidence-directory official-2.1.23-msi
 echo Usage: %~nx0 --upgrade-no-argument package-directory custom-install-directory evidence-directory official-2.1.23-msi
+echo Usage: %~nx0 --occupancy-ui package-directory fixed-occupancy-install-directory evidence-directory official-2.1.23-msi candidate-sha256
 exit /b 2

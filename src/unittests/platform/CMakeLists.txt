@@ -39,6 +39,14 @@ elseif(APPLE)
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
   )
   create_test(
+    NAME OSXPrivateClipboardTests
+    DEPENDS platform
+    LIBS base arch app
+    SOURCE OSXPrivateClipboardTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
+  set_tests_properties(OSXPrivateClipboardTests PROPERTIES TIMEOUT 15)
+  create_test(
     NAME OSXClipboardConversionTests
     DEPENDS platform
     LIBS base arch app
@@ -112,6 +120,13 @@ foreach(policy Desks Hook Watchdog)
 endforeach()
 
 if(WIN32)
+  # Trial only. This target never joins default CTest, MSI payloads, or CI builds.
+  add_executable(WindowsMsiOccupancyProbe EXCLUDE_FROM_ALL WindowsMsiOccupancyProbe.cpp)
+  set_target_properties(WindowsMsiOccupancyProbe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+  target_include_directories(WindowsMsiOccupancyProbe PRIVATE "${CMAKE_SOURCE_DIR}/src/lib")
+  target_compile_definitions(WindowsMsiOccupancyProbe PRIVATE NOMINMAX UNICODE _UNICODE)
+  target_link_libraries(WindowsMsiOccupancyProbe PRIVATE Qt::Core msi rstrtmgr user32)
+
   # The disposable MSI verifier calls this executable explicitly after installation.
   add_executable(WindowsMsiAccessProbe WindowsMsiAccessProbe.cpp)
   set_target_properties(WindowsMsiAccessProbe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
