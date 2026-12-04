@@ -2033,6 +2033,72 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
         self.assertLess(main_comparisons.index("sentinel"), main_comparisons.index(alias_observation))
         self.assertLess(main_comparisons.index(alias_observation), main_comparisons.index("if defined rollback_bytes_failed"))
 
+    def test_partial_stage_rollback_uses_private_stable_natural_settings_for_the_transaction(self):
+        lifecycle = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_text(encoding="ascii")
+        transaction = lifecycle.split("\n:partial_stage_rollback\n", 1)[1].split(
+            'set "stage=partial_stage_rollback_registered"', 1
+        )[0]
+        phases = [
+            'call :create_rollback_private_directory',
+            'set "rollback_expected_settings=%rollback_private_dir%\\synthetic.conf"',
+            'echo partial-stage-rollback-known-settings',
+            'call :observe_rollback_service_only',
+            'set "rollback_expected_settings=%rollback_private_dir%\\expected.conf"',
+            'call :prepare_natural_rollback_settings',
+            'call :require_natural_rollback_settings pre_transaction ||',
+            'start "" /wait "%system_bin%\\msiexec.exe"',
+            'if not "%partial_stage_rollback_result%"=="1603"',
+            'verify-msi-partial-stage-rollback-log.cmake',
+            'call :check_partial_stage_rollback_file known_log',
+            'call :check_partial_stage_rollback_file known_settings "%rollback_settings%" "%rollback_expected_settings%"',
+            'call :check_partial_stage_rollback_file sentinel',
+        ]
+        end = 0
+        for phase in phases:
+            end = transaction.index(phase, end) + len(phase)
+        self.assertNotIn('copy /y "%rollback_expected_settings%"', transaction)
+        self.assertNotIn('partial-stage-rollback-known-settings-expected.txt', lifecycle)
+
+        natural = lifecycle.split("\n:prepare_natural_rollback_settings\n", 1)[1].split(
+            "\n:require_natural_rollback_settings\n", 1
+        )[0]
+        end = 0
+        for phase in (
+            'call :await_rollback_service stopped',
+            'copy /b "%rollback_settings%" "%rollback_expected_settings%" >nul 2>&1',
+            'mklink /H "%rollback_link_path%" "%rollback_settings%"',
+            'call :require_natural_rollback_settings natural_frozen',
+            'call :await_rollback_service running',
+            'call :require_natural_rollback_settings natural_running_settled',
+            'call :await_rollback_service stopped',
+            'call :require_natural_rollback_settings natural_restopped',
+            'call :await_rollback_service running',
+            'call :require_natural_rollback_settings natural_transaction_running',
+        ):
+            end = natural.index(phase, end) + len(phase)
+        self.assertNotIn("msiexec", natural.lower())
+        self.assertEqual(natural.count('copy /b "%rollback_settings%"'), 1)
+
+        private = lifecycle.split("\n:create_rollback_private_directory\n", 1)[1].split(
+            "\n:release_rollback_private_directory\n", 1
+        )[0]
+        self.assertIn('%ProgramFiles%\\TuPig Synergy MSI Rollback Private-', private)
+        self.assertIn('/inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"', private)
+        self.assertNotIn("%evidence%", private)
+        stable = lifecycle.split("\n:require_natural_rollback_settings\n", 1)[1].split(
+            "\n:create_rollback_private_directory\n", 1
+        )[0]
+        self.assertIn('call :observe_rollback_settings "%~1" || exit /b 1', stable)
+        self.assertIn('os.path.samestat', stable)
+        self.assertIn('st_nlink == 2', stable)
+        cleanup = lifecycle.split("\n:cleanup_partial_stage_rollback\n", 1)[1].split(
+            "\n:check_partial_stage_rollback_file\n", 1
+        )[0]
+        self.assertIn('call :release_rollback_private_directory', cleanup)
+        self.assertLess(cleanup.index('call :release_rollback_private_directory'), cleanup.index("msiexec.exe"))
+        self.assertIn('call :release_rollback_private_directory || goto :partial_stage_rollback_failed',
+                      lifecycle.split("\n:partial_stage_rollback\n", 1)[1].split("\n:occupancy_trial\n", 1)[0])
+
     def test_partial_stage_rollback_service_probe_confirms_pid_exit_and_emits_no_private_data(self):
         source = (ROOT / "src/unittests/platform/WindowsMsiAccessProbe.cpp").read_text()
         self.assertIn("QueryServiceStatusEx", source)

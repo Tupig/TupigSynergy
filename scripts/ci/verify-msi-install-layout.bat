@@ -9,6 +9,7 @@ set "candidate_started="
 set "candidate_no_argument="
 set "explicit_data_removal="
 set "partial_stage_rollback="
+set "rollback_private_dir="
 set "rollback_link="
 set "occupancy_ui="
 if /i "%~1"=="--upgrade-disposable" goto :upgrade_arguments
@@ -288,20 +289,21 @@ rem This deliberately fails after a known log has been staged, then checks rollb
 set "stage=partial_stage_rollback_service_control"
 set "rollback_settings=%install_root%\user\service\TuPig Synergy.conf"
 set "rollback_link_path=%install_root%\user\service\partial-stage-rollback-link"
-set "rollback_expected_settings=%evidence%\partial-stage-rollback-known-settings-expected.txt"
->"%rollback_expected_settings%" echo partial-stage-rollback-known-settings
+call :create_rollback_private_directory || goto :partial_stage_rollback_failed
+set "rollback_expected_settings=%rollback_private_dir%\synthetic.conf"
+>"%rollback_expected_settings%" echo partial-stage-rollback-known-settings || goto :partial_stage_rollback_failed
 call :observe_rollback_service_only || goto :partial_stage_rollback_failed
+set "stage=partial_stage_rollback_natural_settings"
+set "rollback_expected_settings=%rollback_private_dir%\expected.conf"
+call :prepare_natural_rollback_settings || goto :partial_stage_rollback_failed
 set "stage=partial_stage_rollback_fixture"
-copy /y "%evidence%\partial-stage-rollback-known-settings-expected.txt" "%install_root%\user\service\TuPig Synergy.conf" >nul || goto :failed
 >"%evidence%\partial-stage-rollback-known-log-expected.txt" echo partial-stage-rollback-known-log
 copy /y "%evidence%\partial-stage-rollback-known-log-expected.txt" "%install_root%\logs\service\synergy.log.1" >nul || goto :failed
 >"%evidence%\partial-stage-rollback-sentinel-expected.txt" echo partial-stage-rollback-unrecognized-data-must-remain
 copy /y "%evidence%\partial-stage-rollback-sentinel-expected.txt" "%install_root%\logs\partial-stage-rollback-sentinel.txt" >nul || goto :failed
-if exist "%rollback_link_path%" goto :failed
-"%ComSpec%" /d /c mklink /H "%rollback_link_path%" "%install_root%\user\service\TuPig Synergy.conf" >nul || goto :failed
-set "rollback_link=%rollback_link_path%"
-if not exist "%rollback_link%" goto :failed
-call :observe_rollback_settings pre_transaction
+call :read_rollback_service_pid || goto :partial_stage_rollback_failed
+if not "%rollback_service_pid%"=="%rollback_previous_pid%" goto :partial_stage_rollback_failed
+call :require_natural_rollback_settings pre_transaction || goto :partial_stage_rollback_failed
 set "stage=partial_stage_rollback_transaction"
 start "" /wait "%system_bin%\msiexec.exe" /x "%package%" SYNERGY_REMOVE_DATA=1 /qn /norestart /L*v "%evidence%\partial-stage-rollback.log"
 set "partial_stage_rollback_result=%ERRORLEVEL%"
@@ -312,7 +314,7 @@ cmake "-DMSI_LOG=%evidence%\partial-stage-rollback.log" -P "%~dp0verify-msi-part
 set "stage=partial_stage_rollback_bytes"
 set "rollback_bytes_failed="
 call :check_partial_stage_rollback_file known_log "%install_root%\logs\service\synergy.log.1" "%evidence%\partial-stage-rollback-known-log-expected.txt" || set "rollback_bytes_failed=1"
-call :check_partial_stage_rollback_file known_settings "%install_root%\user\service\TuPig Synergy.conf" "%evidence%\partial-stage-rollback-known-settings-expected.txt" || set "rollback_bytes_failed=1"
+call :check_partial_stage_rollback_file known_settings "%rollback_settings%" "%rollback_expected_settings%" || set "rollback_bytes_failed=1"
 call :check_partial_stage_rollback_file sentinel "%install_root%\logs\partial-stage-rollback-sentinel.txt" "%evidence%\partial-stage-rollback-sentinel-expected.txt" || set "rollback_bytes_failed=1"
 call :observe_rollback_settings post_rollback
 if defined rollback_bytes_failed goto :partial_stage_rollback_failed
@@ -326,6 +328,8 @@ for %%F in (synergy.exe uninstall.exe) do if not exist "%install_root%\bin\%%F" 
 set "stage=partial_stage_rollback_cleanup"
 del /f /q "%rollback_link%" || goto :partial_stage_rollback_failed
 if exist "%rollback_link%" goto :partial_stage_rollback_failed
+set "rollback_link="
+call :release_rollback_private_directory || goto :partial_stage_rollback_failed
 start "" /wait "%system_bin%\msiexec.exe" /x "%package%" SYNERGY_REMOVE_DATA=1 /qn /norestart /L*v "%evidence%\partial-stage-rollback-recovery.log"
 set "partial_stage_rollback_cleanup_result=%ERRORLEVEL%"
 >"%evidence%\partial-stage-rollback-recovery-msi-exit-code.txt" echo %partial_stage_rollback_cleanup_result%
@@ -625,8 +629,74 @@ if errorlevel 1 (
 >>"%rollback_control_report%" echo %~1=match || exit /b 1
 exit /b 0
 
+:prepare_natural_rollback_settings
+rem Use the service started by the control after it removed both synthetic names.
+call :read_rollback_service_pid || exit /b 1
+if not "%rollback_service_pid%"=="%rollback_previous_pid%" exit /b 1
+"%system_bin%\sc.exe" stop "%service_name%" >nul 2>&1 || exit /b 1
+call :await_rollback_service stopped "%rollback_previous_pid%" || exit /b 1
+if exist "%rollback_link_path%" exit /b 1
+if exist "%rollback_expected_settings%" exit /b 1
+python -B -c "import os, stat, sys; s = os.lstat(sys.argv[1]); sys.exit(not (stat.S_ISREG(s.st_mode) and not s.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT and s.st_nlink == 1 and 0 < s.st_size <= 1048576))" "%rollback_settings%" >nul 2>&1 || exit /b 1
+copy /b "%rollback_settings%" "%rollback_expected_settings%" >nul 2>&1 || exit /b 1
+"%ComSpec%" /d /c mklink /H "%rollback_link_path%" "%rollback_settings%" >nul 2>&1 || exit /b 1
+set "rollback_link=%rollback_link_path%"
+call :require_natural_rollback_settings natural_frozen || exit /b 1
+
+"%system_bin%\sc.exe" start "%service_name%" >nul 2>&1 || exit /b 1
+call :await_rollback_service running || exit /b 1
+if "%rollback_service_pid%"=="%rollback_previous_pid%" exit /b 1
+set "rollback_previous_pid=%rollback_service_pid%"
+"%system_bin%\ping.exe" -n 3 127.0.0.1 >nul
+call :read_rollback_service_pid || exit /b 1
+if not "%rollback_service_pid%"=="%rollback_previous_pid%" exit /b 1
+call :require_natural_rollback_settings natural_running_settled || exit /b 1
+"%system_bin%\sc.exe" stop "%service_name%" >nul 2>&1 || exit /b 1
+call :await_rollback_service stopped "%rollback_previous_pid%" || exit /b 1
+call :require_natural_rollback_settings natural_restopped || exit /b 1
+
+rem Preserve the original fixture's running service when submitting the MSI.
+"%system_bin%\sc.exe" start "%service_name%" >nul 2>&1 || exit /b 1
+call :await_rollback_service running || exit /b 1
+if "%rollback_service_pid%"=="%rollback_previous_pid%" exit /b 1
+set "rollback_previous_pid=%rollback_service_pid%"
+"%system_bin%\ping.exe" -n 3 127.0.0.1 >nul
+call :read_rollback_service_pid || exit /b 1
+if not "%rollback_service_pid%"=="%rollback_previous_pid%" exit /b 1
+call :require_natural_rollback_settings natural_transaction_running || exit /b 1
+exit /b 0
+
+:require_natural_rollback_settings
+call :observe_rollback_settings "%~1" || exit /b 1
+rem Byte equality is insufficient if QSettings replaced the inode with equal bytes.
+python -B -c "import os, stat, sys; a, b = map(os.lstat, sys.argv[1:]); sys.exit(not (all(stat.S_ISREG(s.st_mode) and not s.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT and s.st_nlink == 2 for s in (a, b)) and os.path.samestat(a, b)))" "%rollback_settings%" "%rollback_link_path%" >nul 2>&1
+if errorlevel 1 (
+    >>"%rollback_control_report%" echo %~1_hardlink=different
+    exit /b 1
+)
+>>"%rollback_control_report%" echo %~1_hardlink=match || exit /b 1
+exit /b 0
+
+:create_rollback_private_directory
+rem The protected Program Files sibling is never part of the evidence upload tree.
+set "rollback_private_candidate=%ProgramFiles%\TuPig Synergy MSI Rollback Private-%RANDOM%-%RANDOM%-%RANDOM%"
+mkdir "%rollback_private_candidate%" >nul 2>&1 || exit /b 1
+set "rollback_private_dir=%rollback_private_candidate%"
+"%system_bin%\icacls.exe" "%rollback_private_dir%" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" >nul 2>&1 || exit /b 1
+exit /b 0
+
+:release_rollback_private_directory
+if not defined rollback_private_dir exit /b 0
+if exist "%rollback_private_dir%\synthetic.conf" del /f /q "%rollback_private_dir%\synthetic.conf" >nul 2>&1
+if exist "%rollback_private_dir%\expected.conf" del /f /q "%rollback_private_dir%\expected.conf" >nul 2>&1
+rd "%rollback_private_dir%" >nul 2>&1 || exit /b 1
+set "rollback_private_dir="
+exit /b 0
+
 :cleanup_partial_stage_rollback
 if defined rollback_link if exist "%rollback_link%" del /f /q "%rollback_link%" >nul 2>&1
+call :release_rollback_private_directory
+if errorlevel 1 echo ERROR: Could not clean private rollback settings.
 if not defined candidate_started exit /b 0
 start "" /wait "%system_bin%\msiexec.exe" /x "%package%" SYNERGY_REMOVE_DATA=1 /qn /norestart /L*v "%evidence%\partial-stage-rollback-recovery.log"
 set "partial_stage_rollback_recovery_result=%ERRORLEVEL%"
