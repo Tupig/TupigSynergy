@@ -17,6 +17,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = ROOT / ".github/workflows/ci.yml"
@@ -1827,11 +1828,18 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
         package_verifier = (ROOT / "scripts/ci/verify-package-windows.cmake").read_text()
 
         self.assertIn('<Property Id="SYNERGY_REMOVE_DATA" Secure="yes" />', patch)
-        self.assertIn(
-            '<Property Id="MsiHiddenProperties" '
-            'Value="RollbackDataRemoval;StageDataRemoval;CommitDataRemoval" />',
-            patch,
+        xml = patch.replace(
+            "<CPackWiXPatch>",
+            '<CPackWiXPatch xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util" '
+            'xmlns:firewall="http://wixtoolset.org/schemas/v4/wxs/firewall">',
+            1,
         )
+        product = ET.fromstring(xml).find("./CPackWiXFragment[@Id='#PRODUCT']")
+        self.assertIsNotNone(product)
+        self.assertIsNone(product.find("Property[@Id='MsiHiddenProperties']"))
+        deferred = ("RollbackDataRemoval", "StageDataRemoval", "CommitDataRemoval")
+        for action in deferred:
+            self.assertIsNotNone(product.find(f"Property[@Id='{action}'][@Hidden='yes']"))
         self.assertIn('<Binary Id="SynergyInstallActions" SourceFile="@SYNERGY_INSTALL_ACTIONS_HELPER@" />', patch)
         for action, phase in (("PrepareDataRemoval", "immediate"), ("RollbackDataRemoval", "rollback"),
                               ("StageDataRemoval", "deferred"), ("CommitDataRemoval", "commit")):
@@ -1840,10 +1848,20 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
         for action in ("RollbackDataRemoval", "StageDataRemoval", "CommitDataRemoval"):
             self.assertIn('DllEntry="' + action + '"', patch)
             self.assertIn('HideTarget="yes"', patch.split('DllEntry="' + action + '"', 1)[1].split('/>', 1)[0])
-        self.assertIn('<Custom Action="PrepareDataRemoval" After="SynergyGuardInstallRoot">', patch)
-        self.assertIn('<Custom Action="RollbackDataRemoval" Before="StageDataRemoval">RollbackDataRemoval</Custom>', patch)
-        self.assertIn('<Custom Action="StageDataRemoval" Before="RemoveFiles">StageDataRemoval</Custom>', patch)
-        self.assertIn('<Custom Action="CommitDataRemoval" Before="InstallFinalize">CommitDataRemoval</Custom>', patch)
+        execute = product.find("InstallExecuteSequence")
+        expected = (
+            ("PrepareDataRemoval", "After", "SynergyGuardInstallRoot",
+             '(WIX_UPGRADE_DETECTED AND NOT REMOVE~="ALL") OR (SYNERGY_REMOVE_DATA="1" AND REMOVE~="ALL")'),
+            ("RollbackDataRemoval", "Before", "StageDataRemoval", "RollbackDataRemoval"),
+            ("StageDataRemoval", "Before", "RemoveFiles", "StageDataRemoval"),
+            ("CommitDataRemoval", "Before", "InstallFinalize", "CommitDataRemoval"),
+        )
+        for action, order, anchor, condition in expected:
+            node = execute.find(f"Custom[@Action='{action}']")
+            self.assertIsNotNone(node)
+            self.assertEqual(node.get(order), anchor)
+            self.assertEqual(node.get("Condition"), condition)
+            self.assertEqual((node.text or "").strip(), "")
         self.assertIn('set(SYNERGY_INSTALL_ACTIONS_HELPER "${CMAKE_BINARY_DIR}/windows-install-tools/synergy-install-actions.dll")', deployment)
         self.assertIn('add_dependencies(package synergy-install-actions)', package)
         for table in ("Property", "Binary", "CustomAction", "InstallExecuteSequence"):
@@ -1880,7 +1898,7 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
                     bad_hidden_target=False):
             directory.mkdir()
             properties = [("SecureCustomProperties", "INSTALL_ROOT;SYNERGY_REMOVE_DATA"),
-                          ("MsiHiddenProperties", "RollbackDataRemoval;StageDataRemoval;CommitDataRemoval")]
+                          ("MsiHiddenProperties", "CommitDataRemoval;RollbackDataRemoval;StageDataRemoval")]
             if leaked_profile_path:
                 properties.append(("RollbackDataRemoval", r"C:\\Users\\fixture\\AppData\\Roaming\\TuPig Synergy"))
             write_table(directory, "Property", ("Property", "Value"), ("s72", "l0"),
@@ -1944,6 +1962,15 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
             rejected_type = verify(bad_type)
             self.assertNotEqual(rejected_type.returncode, 0, rejected_type.stdout + rejected_type.stderr)
             self.assertIn("invalid native CustomAction/StageDataRemoval", rejected_type.stdout + rejected_type.stderr)
+            unmasked = root / "unmasked"
+            shutil.copytree(positive, unmasked)
+            property_table = unmasked / "Property.idt"
+            property_table.write_text(
+                property_table.read_text().replace(";StageDataRemoval", ";StageDataRemovalOther"), encoding="ascii"
+            )
+            rejected_unmasked = verify(unmasked)
+            self.assertNotEqual(rejected_unmasked.returncode, 0)
+            self.assertIn("property is not hidden: StageDataRemoval", " ".join(rejected_unmasked.stderr.split()))
 
 
 if __name__ == "__main__":

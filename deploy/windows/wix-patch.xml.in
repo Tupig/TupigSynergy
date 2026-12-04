@@ -37,7 +37,9 @@
   <CPackWiXFragment Id="#PRODUCT">
     <Property Id="INSTALL_ROOT" Secure="yes" />
     <Property Id="SYNERGY_REMOVE_DATA" Secure="yes" />
-    <Property Id="MsiHiddenProperties" Value="RollbackDataRemoval;StageDataRemoval;CommitDataRemoval" />
+    <Property Id="RollbackDataRemoval" Hidden="yes" />
+    <Property Id="StageDataRemoval" Hidden="yes" />
+    <Property Id="CommitDataRemoval" Hidden="yes" />
     <Binary Id="SynergyInstallRoot" SourceFile="@SYNERGY_INSTALL_ROOT_HELPER@" />
     <Binary Id="SynergyInstallActions" SourceFile="@SYNERGY_INSTALL_ACTIONS_HELPER@" />
     <CustomAction Id="SynergyResolveInstallRoot" BinaryRef="SynergyInstallRoot"
@@ -59,12 +61,11 @@
     <InstallExecuteSequence>
       <Custom Action="SynergyResolveInstallRoot" Sequence="60" />
       <Custom Action="SynergyGuardInstallRoot" Sequence="1050" />
-      <Custom Action="PrepareDataRemoval" After="SynergyGuardInstallRoot">
-        (WIX_UPGRADE_DETECTED AND NOT REMOVE~="ALL") OR (SYNERGY_REMOVE_DATA="1" AND REMOVE~="ALL")
-      </Custom>
-      <Custom Action="RollbackDataRemoval" Before="StageDataRemoval">RollbackDataRemoval</Custom>
-      <Custom Action="StageDataRemoval" Before="RemoveFiles">StageDataRemoval</Custom>
-      <Custom Action="CommitDataRemoval" Before="InstallFinalize">CommitDataRemoval</Custom>
+      <Custom Action="PrepareDataRemoval" After="SynergyGuardInstallRoot"
+        Condition="(WIX_UPGRADE_DETECTED AND NOT REMOVE~=&quot;ALL&quot;) OR (SYNERGY_REMOVE_DATA=&quot;1&quot; AND REMOVE~=&quot;ALL&quot;)" />
+      <Custom Action="RollbackDataRemoval" Before="StageDataRemoval" Condition="RollbackDataRemoval" />
+      <Custom Action="StageDataRemoval" Before="RemoveFiles" Condition="StageDataRemoval" />
+      <Custom Action="CommitDataRemoval" Before="InstallFinalize" Condition="CommitDataRemoval" />
     </InstallExecuteSequence>
     <util:RestartResource Id="SharingServiceRestartResource" ServiceName="@CMAKE_PROJECT_PROPER_NAME@" />
     <util:RestartResource Id="LegacyGuiRestartResource" Path="[INSTALL_ROOT]synergy.exe" />
