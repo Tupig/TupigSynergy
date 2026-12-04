@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 
+#include "WindowsServiceLogEvidence.h"
 #include "base/FinalAction.h"
 #include "common/Constants.h"
 #include "common/IpcToken.h"
@@ -18,6 +19,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -25,6 +27,7 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QStringDecoder>
 #include <QTcpServer>
 #include <QTemporaryDir>
 #include <QThread>
@@ -82,6 +85,7 @@ struct LogCursor
 {
   synergy::platform::FileIdentity identity;
   qint64 offset;
+  QByteArray anchor;
 };
 
 std::optional<quint32> createProcessErrorCode(const QString &events)
@@ -111,19 +115,84 @@ std::optional<quint32> createProcessErrorCode(const QString &events)
 class StartupLogScan
 {
 public:
-  StartupLogScan(const QString &path, const QString &expectedDirectory) : m_target(path)
+  StartupLogScan(const QString &path, const QString &expectedDirectory, bool strict = false)
+      : m_target(path),
+        m_strict(strict)
   {
     const QFileInfo target(path);
     const auto parent = target.isDir() ? path : target.absolutePath();
-    if (expectedDirectory.compare(parent, Qt::CaseInsensitive) != 0 ||
+    if ((m_strict && !target.isDir()) || expectedDirectory.compare(parent, Qt::CaseInsensitive) != 0 ||
         QFileInfo(expectedDirectory).canonicalFilePath().compare(expectedDirectory, Qt::CaseInsensitive) != 0) {
       m_target.clear();
       return;
     }
     m_complete = visit([this](QFile &file, const synergy::platform::FileIdentity &identity) {
-      m_baseline.insert(file.fileName(), {identity, file.size()});
+      const qint64 offset = file.size();
+      const auto anchor = m_strict ? readAnchor(file, offset) : std::optional<QByteArray>(QByteArray{});
+      if (offset < 0 || !anchor) {
+        return false;
+      }
+      m_baseline.insert(file.fileName(), {identity, offset, *anchor});
       return true;
     });
+  }
+
+  bool baselineAvailable() const
+  {
+    return m_complete;
+  }
+
+  std::optional<QStringList> appendedRecords() const
+  {
+    if (!m_strict || !m_complete) {
+      return std::nullopt;
+    }
+    qint64 remaining = 128 * 1024;
+    qsizetype originals = 0;
+    QStringList records;
+    const bool complete = visit([&](QFile &file, const synergy::platform::FileIdentity &identity) {
+      qint64 offset = 0;
+      bool partialPrefix = false;
+      const auto old = m_baseline.constFind(file.fileName());
+      if (old != m_baseline.cend()) {
+        ++originals;
+        offset = old->offset;
+        if (old->identity != identity || file.size() < offset || readAnchor(file, offset) != old->anchor) {
+          return false;
+        }
+        partialPrefix = !old->anchor.isEmpty() && !old->anchor.endsWith('\n');
+      }
+      if (!file.seek(offset)) {
+        return false;
+      }
+      const auto append = file.read(remaining + 1);
+      if (append.size() > remaining || file.error() != QFile::NoError) {
+        return false;
+      }
+      remaining -= append.size();
+      qsizetype start = 0;
+      for (auto end = append.indexOf('\n', start); end >= 0; end = append.indexOf('\n', start)) {
+        if (!partialPrefix) {
+          auto record = QByteArrayView(append).sliced(start, end - start);
+          if (record.endsWith('\r')) {
+            record.chop(1);
+          }
+          QStringDecoder decoder(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
+          const QString line = decoder(record);
+          if (decoder.hasError()) {
+            return false;
+          }
+          records.append(line);
+        }
+        partialPrefix = false;
+        start = end + 1;
+      }
+      return true;
+    });
+    if (!complete || originals != m_baseline.size()) {
+      return std::nullopt;
+    }
+    return records;
   }
 
   QJsonObject read()
@@ -211,6 +280,22 @@ public:
   }
 
 private:
+  static std::optional<QByteArray> readAnchor(QFile &file, qint64 offset)
+  {
+    if (offset < 0) {
+      return std::nullopt;
+    }
+    const qint64 count = std::min<qint64>(offset, 128);
+    if (!file.seek(offset - count)) {
+      return std::nullopt;
+    }
+    const auto bytes = file.read(count);
+    if (bytes.size() != count || file.error() != QFile::NoError) {
+      return std::nullopt;
+    }
+    return bytes;
+  }
+
   template <class Action> bool visit(Action action) const
   {
     const QFileInfo target(m_target);
@@ -236,6 +321,18 @@ private:
     if (files.isEmpty() || files.size() > 16) {
       return false;
     }
+    if (m_strict) {
+      const auto key = [](const QFileInfo &file) {
+        const auto name = file.completeBaseName();
+        return name.size() == 14 ? name + QStringLiteral("-00") : name;
+      };
+      std::ranges::sort(files, {}, key);
+      if (std::adjacent_find(files.cbegin(), files.cend(), [&](const auto &a, const auto &b) {
+            return key(a) == key(b);
+          }) != files.cend()) {
+        return false;
+      }
+    }
 
     bool complete = true;
     for (const auto &fileInfo : files) {
@@ -257,6 +354,7 @@ private:
 
   QString m_target;
   QHash<QString, LogCursor> m_baseline;
+  bool m_strict = false;
   bool m_complete = false;
 };
 
@@ -369,7 +467,9 @@ int main(int argc, char **argv)
   qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &) {});
   QApplication app(argc, argv);
   const auto args = app.arguments();
-  if (args.size() != 4 || args[1] != QStringLiteral("--disposable") ||
+  const bool strict = args.size() == 5 && args[2] == QStringLiteral("service") &&
+                      args[4] == QStringLiteral("--require-service-filetail");
+  if ((args.size() != 4 && !strict) || args[1] != QStringLiteral("--disposable") ||
       (args[2] != QStringLiteral("desktop") && args[2] != QStringLiteral("service")) ||
       QApplication::platformName() != QStringLiteral("windows")) {
     return fail("arguments-or-platform");
@@ -474,7 +574,7 @@ int main(int argc, char **argv)
   std::unique_ptr<synergy::gui::FileTail> serviceLog;
   QString reportedLogPath;
   bool filetailAnyLine = false;
-  if (service) {
+  if (service && !strict) {
     const auto logs = QFileInfo(bin.filePath(QStringLiteral("../logs/service"))).canonicalFilePath();
     QObject::connect(&daemon, &DaemonIpcClient::connected, &daemon, &DaemonIpcClient::requestLogPath);
     QObject::connect(&daemon, &DaemonIpcClient::logPathReceived, &app, [&](const QString &value) {
@@ -495,6 +595,65 @@ int main(int argc, char **argv)
 
   const synergy::gui::ServerConfig config;
   CoreProcess core(config);
+  WindowsServiceLogEvidence delivery;
+  QJsonObject strictDiagnostics;
+  bool emitStrictFailure = strict;
+  bool collectDelivery = false;
+  QString stopAccepted;
+  const auto publishStrictFailure = synergy::finally([&] {
+    if (emitStrictFailure) {
+      std::puts(QJsonDocument(strictDiagnostics).toJson(QJsonDocument::Compact).constData());
+    }
+  });
+  if (strict) {
+    strictDiagnostics = delivery.facts(std::nullopt, {}, {});
+    for (const auto &field :
+         {"managed_directory", "owned_tail_armed", "authenticated_start", "native_listener_exact", "authenticated_stop",
+          "process_exited_cleanly", "listener_removed"}) {
+      strictDiagnostics.insert(field, false);
+    }
+    auto *client = core.findChild<DaemonIpcClient *>(QString(), Qt::FindDirectChildrenOnly);
+    if (!client) {
+      return fail("installed-filetail-arming");
+    }
+    const auto expectedDirectory = QDir::cleanPath(bin.filePath(QStringLiteral("../logs/service")));
+    QObject::connect(client, &DaemonIpcClient::logPathReceived, &app, [&](const QString &value) {
+      reportedLogPath = QDir::cleanPath(QDir::fromNativeSeparators(value));
+    });
+    QObject::connect(client, &DaemonIpcClient::stopAccepted, &app, [&](const QString &value) { stopAccepted = value; });
+    QObject::connect(&core, &CoreProcess::logLine, &app, [&](const QString &line) {
+      if (collectDelivery) {
+        delivery.observeForwarded(line);
+      }
+    });
+    core.retryDaemon();
+    if (!waitUntil([&] { return client->isConnected() && !reportedLogPath.isEmpty(); })) {
+      return fail("installed-filetail-arming");
+    }
+    const QFileInfo target(reportedLogPath);
+    if (!target.isDir() || target.isSymLink() || target.isJunction() ||
+        target.canonicalFilePath().compare(expectedDirectory, Qt::CaseInsensitive) != 0 ||
+        reportedLogPath.compare(expectedDirectory, Qt::CaseInsensitive) != 0) {
+      return fail("installed-filetail-arming");
+    }
+    strictDiagnostics.insert("managed_directory", true);
+    const auto tails = core.findChildren<synergy::gui::FileTail *>(QString(), Qt::FindDirectChildrenOnly);
+    if (tails.size() != 1) {
+      return fail("installed-filetail-arming");
+    }
+    auto *watcher = tails.front()->findChild<QFileSystemWatcher *>(QString(), Qt::FindDirectChildrenOnly);
+    if (!watcher || !std::ranges::any_of(watcher->directories(), [&](const QString &path) {
+          return path.compare(expectedDirectory, Qt::CaseInsensitive) == 0;
+        })) {
+      return fail("installed-filetail-arming");
+    }
+    QObject::connect(tails.front(), &synergy::gui::FileTail::newLine, &app, [&](const QString &line) {
+      if (collectDelivery) {
+        delivery.observeTail(line);
+      }
+    });
+    strictDiagnostics.insert("owned_tail_armed", true);
+  }
   bool requestedStop = false;
   bool ended = false;
   bool failed = false;
@@ -577,6 +736,17 @@ int main(int argc, char **argv)
   }
 
   std::optional<StartupLogScan> logScan;
+  const auto collectDeliveryFacts = [&] {
+    const auto facts = delivery.facts(logScan->appendedRecords(), staged.front().path, stopAccepted);
+    for (auto entry = facts.constBegin(); entry != facts.constEnd(); ++entry) {
+      strictDiagnostics.insert(entry.key(), entry.value());
+    }
+  };
+  const auto preserveFailedDelivery = synergy::finally([&] {
+    if (emitStrictFailure && logScan) {
+      collectDeliveryFacts();
+    }
+  });
   QProcess sample;
   QTimer sampleTimer;
   bool nativeSampleSeen = false;
@@ -585,7 +755,10 @@ int main(int argc, char **argv)
   bool nativeListenerSeen = false;
   bool nativeUnexpectedListenerSeen = false;
   if (service) {
-    logScan.emplace(reportedLogPath, QDir::cleanPath(bin.filePath(QStringLiteral("../logs/service"))));
+    logScan.emplace(reportedLogPath, QDir::cleanPath(bin.filePath(QStringLiteral("../logs/service"))), strict);
+    if (strict && !logScan->baselineAvailable()) {
+      return fail("installed-filetail-arming");
+    }
     QObject::connect(&sample, &QProcess::errorOccurred, &app, [&](auto) { nativeSampleFailed = true; });
     QObject::connect(
         &sample, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), &app,
@@ -618,6 +791,7 @@ int main(int argc, char **argv)
   }
 
   core.setMode(Settings::Server);
+  collectDelivery = strict;
   core.start(mode);
   const bool ready =
       waitUntil([&] {
@@ -635,8 +809,14 @@ int main(int argc, char **argv)
     sample.kill();
     sample.waitForFinished(500);
   }
+  if (strict) {
+    strictDiagnostics.insert("authenticated_start", processStartedSeen);
+    strictDiagnostics.insert(
+        "native_listener_exact", nativeChildSeen && nativeListenerSeen && !nativeUnexpectedListenerSeen
+    );
+  }
   if (!ready) {
-    if (logScan) {
+    if (logScan && !strict) {
       auto diagnostic = logScan->read();
       diagnostic.insert("daemon_connection_failed", daemonConnectionFailed);
       diagnostic.insert("process_starting_seen", processStartingSeen);
@@ -656,6 +836,10 @@ int main(int argc, char **argv)
       std::puts(QJsonDocument(diagnostic).toJson(QJsonDocument::Compact).constData());
     }
     return fail("authenticated-core-start");
+  }
+
+  if (strict) {
+    waitUntil([&] { return delivery.sawBothSignals(); }, 5000);
   }
 
   CoreIpcClient desktop;
@@ -687,14 +871,27 @@ int main(int argc, char **argv)
     desktop.sendStop();
     desktop.flushPendingWrites();
   }
-  if (!waitUntil(
-          [&] {
-            return process.state() == QProcess::NotRunning && core.processState() == ProcessState::Stopped &&
-                   (service || desktopStopAccepted);
-          },
-          32000
-      ) ||
-      process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+  const bool stopped = waitUntil(
+      [&] {
+        return process.state() == QProcess::NotRunning && core.processState() == ProcessState::Stopped &&
+               (service || desktopStopAccepted);
+      },
+      32000
+  );
+  const auto observed = QJsonDocument::fromJson(process.readAllStandardOutput());
+  if (strict) {
+    collectDelivery = false;
+    strictDiagnostics.insert(
+        "authenticated_stop", !stopAccepted.isEmpty() && core.processState() == ProcessState::Stopped
+    );
+    strictDiagnostics.insert(
+        "process_exited_cleanly", observed.isObject() && observed.object().value("exit_code").toInt(-1) == 0
+    );
+    strictDiagnostics.insert(
+        "listener_removed", observed.isObject() && observed.object().value("listener_removed").toBool()
+    );
+  }
+  if (!stopped || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
     return fail("correlated-core-stop");
   }
   ended = true;
@@ -702,8 +899,14 @@ int main(int argc, char **argv)
     fixture.setAutoRemove(false);
     return fail("service-fixture-cleanup");
   }
-
-  const auto observed = QJsonDocument::fromJson(process.readAllStandardOutput());
+  if (strict) {
+    collectDeliveryFacts();
+    if (std::any_of(strictDiagnostics.constBegin(), strictDiagnostics.constEnd(), [](const auto &flag) {
+          return !flag.toBool();
+        })) {
+      return fail("installed-filetail-evidence");
+    }
+  }
   const auto serviceLogEvidence = logScan ? logScan->read() : QJsonObject{};
   const bool cleanStartup = service ? serviceLogEvidence.value("log_scan_complete").toBool() &&
                                           serviceLogEvidence.value("log_core_start").toBool() &&
@@ -719,6 +922,10 @@ int main(int argc, char **argv)
   };
   if (service) {
     evidence.insert(QStringLiteral("service_launch_id_matched"), true);
+  }
+  if (strict) {
+    evidence.insert(QStringLiteral("service_filetail"), strictDiagnostics);
+    emitStrictFailure = false;
   }
   const QJsonObject response{{"role", args[2]}, {"evidence", evidence}};
   std::puts(QJsonDocument(response).toJson(QJsonDocument::Compact).constData());

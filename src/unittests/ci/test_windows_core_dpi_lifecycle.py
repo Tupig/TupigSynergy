@@ -40,6 +40,35 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
             step = workflow.split(f"- name: {command}\n", 1)[1].split("\n      - name:", 1)[0]
             self.assertEqual("--dpi-runtime" in step, "installation and removal" in command)
 
+    def test_strict_service_tail_is_opt_in_and_publishes_only_fixed_files(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        manual = workflow.split("      verify-service-filetail:\n", 1)[1].split("      verify-msi-occupancy:", 1)[0]
+        self.assertIn("default: false", manual)
+        self.assertIn("type: boolean", manual)
+        step = workflow.split("- name: Verify Windows MSI installation and removal\n", 1)[1].split(
+            "- name: Preserve installed Windows service FileTail evidence", 1
+        )[0]
+        self.assertIn("!cancelled() && steps.windows_package_smoke.outcome == 'success'", step)
+        for clause in (
+            "github.event_name == 'workflow_dispatch'", "inputs['package-type'] == 'snapshot'",
+            "inputs.platform == 'windows'", "runner.environment == 'github-hosted'",
+            "inputs['verify-service-filetail']", "!inputs['verify-msi-occupancy']",
+        ):
+            self.assertIn(clause, step)
+        self.assertIn("--dpi-runtime", step)
+        self.assertIn("--service-filetail-runtime", step)
+        self.assertIn("os.environ['GITHUB_SHA']", step)
+        upload = workflow.split("- name: Preserve installed Windows service FileTail evidence", 1)[1].split(
+            "\n      - name:", 1
+        )[0]
+        self.assertIn("always() && steps.windows_msi_lifecycle.outputs.filetail == 'true'", upload)
+        public = upload.split("path: |", 1)[1].split("if-no-files-found:", 1)[0]
+        self.assertEqual(
+            sorted(line.strip().rsplit("/", 1)[-1] for line in public.splitlines() if line.strip()),
+            ["identities.json", "service-filetail.json", "status.json"],
+        )
+        self.assertNotIn("*", public)
+
     def test_legacy_service_layout_is_created_under_service_root_and_owned_by_cleanup(self):
         driver = (ROOT / "src/unittests/platform/WindowsCoreDpiDriver.cpp").read_text()
         self.assertIn('serviceLayoutPath = shared.filePath(fixtureStem + QStringLiteral("-server.conf"))', driver)
@@ -150,6 +179,40 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
         self.assertEqual((report["source"], report["package_sha256"], report["core_sha256"]),
                          (SHA, self.msi_hash, self.core_hash))
         self.assertNotIn("private unrelated", "".join(p.read_text(encoding="ascii") for p in self.evidence.iterdir()))
+
+    def test_strict_success_emits_only_boolean_delivery_facts_in_public_record(self):
+        self.set_up_fixture()
+        facts = dict.fromkeys(self.runner.VERIFY["SERVICE_FILETAIL_FIELDS"], True)
+        calls = []
+
+        def invoke(args, **options):
+            role = args[2]
+            calls.append(role)
+            fragment = json.loads(self.fragment(role))
+            if role == "service":
+                self.assertEqual(args[4:], ["--require-service-filetail"])
+                fragment["evidence"]["service_filetail"] = facts
+            else:
+                self.assertEqual(args[4:], [])
+            return subprocess.CompletedProcess(args, 0, json.dumps(fragment).encode("ascii"), b"private log")
+
+        with patch.object(self.runner.subprocess, "run", side_effect=invoke):
+            self.assertTrue(self.runner.run_fixture(
+                self.build, self.package, self.install, self.evidence, require_service_filetail=True,
+            ))
+        self.assertEqual(calls, ["desktop", "service"])
+        document = (self.evidence / "service-filetail.json").read_text(encoding="ascii")
+        self.assertEqual(json.loads(document), facts)
+        self.assertNotIn("private log", document)
+
+    def test_strict_rejects_old_dpi_only_service_success_without_publishing(self):
+        self.set_up_fixture()
+        results = [subprocess.CompletedProcess([], 0, self.fragment(role), b"") for role in ("desktop", "service")]
+        with patch.object(self.runner.subprocess, "run", side_effect=results):
+            self.assertFalse(self.runner.run_fixture(
+                self.build, self.package, self.install, self.evidence, require_service_filetail=True,
+            ))
+        self.assertFalse((self.evidence / "service-filetail.json").exists())
 
     def test_msi_or_core_mismatch_stops_before_staging(self):
         for changed in ("msi", "core"):

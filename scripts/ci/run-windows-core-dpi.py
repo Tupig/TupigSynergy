@@ -19,6 +19,7 @@ DRIVER_FAILURES = {
     "arguments-or-platform", "authenticated-core-start", "authenticated-desktop-stop-client",
     "authenticated-service-log", "core-endpoint-preflight", "correlated-core-stop", "fixture-settings",
     "loopback-fixture", "native-observer-ready", "package-hash", "package-layout", "preexisting-service-input",
+    "installed-filetail-arming", "installed-filetail-evidence",
     "runtime-evidence", "service-baseline-idle", "service-fixture-cleanup", "service-input-cleanup-unconfirmed",
     "service-input-digest", "service-input-root", "service-layout-stage", "service-stop-unconfirmed-inputs-retained",
 }
@@ -38,6 +39,7 @@ SERVICE_DIAGNOSTIC_KEYS = {
 }
 
 VERIFY = runpy.run_path(str(Path(__file__).with_name("verify-windows-core-dpi.py")))
+REJECT_DUPLICATE_KEYS = VERIFY["reject_duplicate_keys"]
 
 
 class FixtureFailure(ValueError):
@@ -150,9 +152,12 @@ def remove_staged_tools(owned):
     return removed
 
 
-def observe(driver, role, core_hash, env):
+def observe(driver, role, core_hash, env, *, require_service_filetail=False):
+    args = [driver, "--disposable", role, core_hash]
+    if require_service_filetail and role == "service":
+        args.append("--require-service-filetail")
     result = subprocess.run(
-        [driver, "--disposable", role, core_hash], cwd=driver.parent, env=env,
+        args, cwd=driver.parent, env=env,
         capture_output=True, timeout=120, check=False,
     )
     stages = sorted({
@@ -163,17 +168,24 @@ def observe(driver, role, core_hash, env):
     return result, stages
 
 
-def parse_service_diagnostics(data):
-    def reject_duplicate_keys(items):
-        record = dict(items)
-        if len(record) != len(items):
-            raise ValueError("duplicate diagnostic key")
-        return record
-
+def parse_filetail_diagnostics(data):
     if len(data) > 4096:
         return None
     try:
-        record = json.loads(data.decode("ascii"), object_pairs_hook=reject_duplicate_keys)
+        facts = json.loads(data.decode("ascii"), object_pairs_hook=REJECT_DUPLICATE_KEYS)
+    except (ValueError, RecursionError):
+        return None
+    if (isinstance(facts, dict) and set(facts) == VERIFY["SERVICE_FILETAIL_FIELDS"]
+            and all(type(value) is bool for value in facts.values())):
+        return facts
+    return None
+
+
+def parse_service_diagnostics(data):
+    if len(data) > 4096:
+        return None
+    try:
+        record = json.loads(data.decode("ascii"), object_pairs_hook=REJECT_DUPLICATE_KEYS)
     except (ValueError, RecursionError):
         return None
     code_key = "create_process_as_user_error"
@@ -188,7 +200,7 @@ def parse_service_diagnostics(data):
     return record
 
 
-def run_fixture(build, package, install, evidence):
+def run_fixture(build, package, install, evidence, *, require_service_filetail=False):
     checked_path(evidence.parent, stat.S_ISDIR)
     evidence.mkdir()
     owned = []
@@ -215,22 +227,29 @@ def run_fixture(build, package, install, evidence):
         fragments = {}
         for role in ("desktop", "service"):
             stage = role
-            result, stages = observe(bin_dir / TOOLS[0], role, core_hash, env)
+            result, stages = observe(bin_dir / TOOLS[0], role, core_hash, env,
+                                     require_service_filetail=require_service_filetail)
             diagnostics["roles"][role] = {"exit_code": result.returncode, "driver_stages": stages}
             if result.returncode:
-                if role == "service" and "authenticated-core-start" in stages:
+                if role == "service" and require_service_filetail:
+                    facts = parse_filetail_diagnostics(result.stdout)
+                    if facts is not None:
+                        diagnostics["roles"][role]["filetail_diagnostics"] = facts
+                elif role == "service" and "authenticated-core-start" in stages:
                     facts = parse_service_diagnostics(result.stdout)
                     if facts is not None:
                         diagnostics["roles"][role]["start_diagnostics"] = facts
                 raise FixtureFailure("driver-exit")
-            fragment = json.loads(result.stdout)
+            fragment = json.loads(result.stdout, object_pairs_hook=REJECT_DUPLICATE_KEYS)
             if not isinstance(fragment, dict) or set(fragment) != {"role", "evidence"} or fragment["role"] != role:
                 raise FixtureFailure("wrong-role-fragment")
-            VERIFY["verify_mode"](role, fragment["evidence"], core_hash)
+            VERIFY["verify_mode"](role, fragment["evidence"], core_hash,
+                                  require_service_filetail=require_service_filetail)
             write_record(evidence / f"{role}.json", fragment)
             fragments[role] = fragment
         stage = "assemble"
-        report = VERIFY["assemble"](fragments["desktop"], fragments["service"], source, msi_hash, core_hash)
+        report = VERIFY["assemble"](fragments["desktop"], fragments["service"], source, msi_hash, core_hash,
+                                    require_service_filetail=require_service_filetail)
     except FixtureFailure as error:
         diagnostics["failure"] = str(error)
     except subprocess.TimeoutExpired:
@@ -246,6 +265,8 @@ def run_fixture(build, package, install, evidence):
     if report is None or "failure" in diagnostics:
         return False
     write_record(evidence / "report.json", report)
+    if require_service_filetail:
+        write_record(evidence / "service-filetail.json", report["modes"]["service"]["service_filetail"])
     return True
 
 
@@ -253,11 +274,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("build", "package", "install", "evidence"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--require-service-filetail", action="store_true")
     args = parser.parse_args()
-    if os.name != "nt" or not all(path.is_absolute() for path in vars(args).values()):
+    if os.name != "nt" or not all(path.is_absolute() for path in (args.build, args.package, args.install, args.evidence)):
         parser.exit(1, "ERROR: Windows absolute paths required for DPI fixture.\n")
     try:
-        passed = run_fixture(args.build, args.package, args.install, args.evidence)
+        passed = run_fixture(args.build, args.package, args.install, args.evidence,
+                             require_service_filetail=args.require_service_filetail)
     except (OSError, ValueError):
         passed = False
     if not passed:
