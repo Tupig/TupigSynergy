@@ -19,26 +19,37 @@
 // OSXClipboard
 //
 
-OSXClipboard::OSXClipboard() : m_time(0), m_pboard(nullptr)
+namespace {
+OSXClipboard::OwnedPasteboard generalPasteboard()
 {
+  PasteboardRef board = nullptr;
+  const OSStatus error = PasteboardCreate(kPasteboardClipboard, &board);
+  OSXClipboard::OwnedPasteboard result(board, CFRelease);
+  if (error != noErr) {
+    LOG_WARN("failed to create clipboard reference: error %i", error);
+    LOG_ERR("unable to connect to pasteboard, clipboard sharing disabled", error);
+    return {nullptr, CFRelease};
+  }
+  return result;
+}
+} // namespace
+
+OSXClipboard::OSXClipboard() : OSXClipboard(generalPasteboard())
+{
+}
+
+OSXClipboard::OSXClipboard(OwnedPasteboard pasteboard) : m_time(0), m_pboard(std::move(pasteboard))
+{
+  if (!m_pboard)
+    return;
+
   m_converters.push_back(new OSXClipboardHTMLConverter);
   m_converters.push_back(new OSXClipboardBMPConverter);
   m_converters.push_back(new OSXClipboardUTF8Converter);
   m_converters.push_back(new OSXClipboardUTF16Converter);
   m_converters.push_back(new OSXClipboardTextConverter);
 
-  OSStatus createErr = PasteboardCreate(kPasteboardClipboard, &m_pboard);
-  if (createErr != noErr) {
-    LOG_WARN("failed to create clipboard reference: error %i", createErr);
-    LOG_ERR("unable to connect to pasteboard, clipboard sharing disabled", createErr);
-    m_pboard = nullptr;
-    return;
-  }
-
-  OSStatus syncErr = PasteboardSynchronize(m_pboard);
-  if (syncErr != noErr) {
-    LOG_WARN("failed to syncronize clipboard: error %i", syncErr);
-  }
+  PasteboardSynchronize(m_pboard.get());
 }
 
 OSXClipboard::~OSXClipboard()
@@ -52,7 +63,7 @@ bool OSXClipboard::empty()
   if (m_pboard == nullptr)
     return false;
 
-  OSStatus err = PasteboardClear(m_pboard);
+  OSStatus err = PasteboardClear(m_pboard.get());
   if (err != noErr) {
     LOG_WARN("failed to clear clipboard: error %i", err);
     return false;
@@ -66,7 +77,7 @@ bool OSXClipboard::synchronize()
   if (m_pboard == nullptr)
     return false;
 
-  PasteboardSyncFlags flags = PasteboardSynchronize(m_pboard);
+  PasteboardSyncFlags flags = PasteboardSynchronize(m_pboard.get());
   LOG_VERBOSE("flags: %x", flags);
 
   if (flags & kPasteboardModified) {
@@ -101,7 +112,7 @@ void OSXClipboard::add(Format format, const std::string &data)
       PasteboardItemID itemID = 0;
 
       if (dataRef) {
-        PasteboardPutItemFlavor(m_pboard, itemID, flavorType, dataRef, kPasteboardFlavorNoFlags);
+        PasteboardPutItemFlavor(m_pboard.get(), itemID, flavorType, dataRef, kPasteboardFlavorNoFlags);
 
         CFRelease(dataRef);
         LOG_DEBUG("added %d bytes to clipboard format: %d", data.size(), format);
@@ -137,7 +148,8 @@ bool OSXClipboard::has(Format format) const
     return false;
 
   PasteboardItemID item;
-  PasteboardGetItemIdentifier(m_pboard, (CFIndex)1, &item);
+  if (PasteboardGetItemIdentifier(m_pboard.get(), 1, &item) != noErr)
+    return false;
 
   for (ConverterList::const_iterator index = m_converters.begin(); index != m_converters.end(); ++index) {
     IOSXClipboardConverter *converter = *index;
@@ -147,7 +159,7 @@ bool OSXClipboard::has(Format format) const
 
       OSStatus res;
 
-      if ((res = PasteboardGetItemFlavorFlags(m_pboard, item, type, &flags)) == noErr) {
+      if ((res = PasteboardGetItemFlavorFlags(m_pboard.get(), item, type, &flags)) == noErr) {
         return true;
       }
     }
@@ -165,7 +177,8 @@ std::string OSXClipboard::get(Format format) const
   if (m_pboard == nullptr)
     return result;
 
-  PasteboardGetItemIdentifier(m_pboard, (CFIndex)1, &item);
+  if (PasteboardGetItemIdentifier(m_pboard.get(), 1, &item) != noErr)
+    return result;
 
   // find the converter for the first clipboard format we can handle
   IOSXClipboardConverter *converter = nullptr;
@@ -175,7 +188,7 @@ std::string OSXClipboard::get(Format format) const
     PasteboardFlavorFlags flags;
     type = converter->getOSXFormat();
 
-    if (converter->getFormat() == format && PasteboardGetItemFlavorFlags(m_pboard, item, type, &flags) == noErr) {
+    if (converter->getFormat() == format && PasteboardGetItemFlavorFlags(m_pboard.get(), item, type, &flags) == noErr) {
       break;
     }
     converter = nullptr;
@@ -190,7 +203,7 @@ std::string OSXClipboard::get(Format format) const
   // get the clipboard data.
   CFDataRef buffer = nullptr;
   try {
-    const OSStatus err = PasteboardCopyItemFlavorData(m_pboard, item, type, &buffer);
+    const OSStatus err = PasteboardCopyItemFlavorData(m_pboard.get(), item, type, &buffer);
 
     if (err != noErr) {
       LOG_DEBUG("PasteboardCopyItemFlavorData failed, MacError (%d)", static_cast<int>(err));
