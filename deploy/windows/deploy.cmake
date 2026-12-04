@@ -126,6 +126,7 @@ set(CPACK_PACKAGE_INSTALL_DIRECTORY "${CMAKE_PROJECT_PROPER_NAME}")
 # The WiX patch publishes the final costed root in both installer sequences.
 set(CPACK_WIX_PROPERTY_ARPINSTALLLOCATION "PendingCosting")
 set(SYNERGY_INSTALL_ROOT_HELPER "${CMAKE_CURRENT_BINARY_DIR}/SynergyInstallRoot.dll")
+set(SYNERGY_INSTALL_ACTIONS_HELPER "${CMAKE_BINARY_DIR}/windows-install-tools/synergy-install-actions.dll")
 
 # Wix Specific Values
 set(CPACK_WIX_UPGRADE_GUID "${SYNERGY_WINDOWS_UPGRADE_GUID}")

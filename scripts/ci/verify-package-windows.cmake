@@ -439,6 +439,19 @@ function(_msi64_audit_input input output)
         endif()
       endforeach()
     endif()
+    if(object STREQUAL "Binary/SynergyInstallActions")
+      find_program(_actions_dumpbin NAMES dumpbin REQUIRED)
+      execute_process(
+        COMMAND "${_actions_dumpbin}" /EXPORTS "${path}"
+        OUTPUT_VARIABLE _actions_exports
+        COMMAND_ERROR_IS_FATAL ANY
+      )
+      foreach(_entry IN ITEMS PrepareDataRemoval RollbackDataRemoval StageDataRemoval CommitDataRemoval)
+        if(NOT _actions_exports MATCHES "[ \\t]${_entry}([ \\t\\r\\n]|$)")
+          message(FATAL_ERROR "MSI install-actions helper does not export ${_entry}")
+        endif()
+      endforeach()
+    endif()
     file(READ "${path}" hex HEX)
     set_property(GLOBAL PROPERTY _v64_error "")
     if(hex MATCHES "^(213c617263683e0a|213c7468696e3e0a)")

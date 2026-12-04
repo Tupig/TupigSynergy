@@ -1816,5 +1816,127 @@ class GitHubDeliverySuccessorContract(unittest.TestCase):
         print("LIMITATION: Windows reparse/junction dynamic coverage and active concurrent replacement are not proven on this host.")
 
 
+class MsiDataRemovalTableContractTests(unittest.TestCase):
+    """Exercise the read-only data-removal MSI-table verifier with isolated tables."""
+
+    def test_wix_embeds_the_existing_data_removal_transaction_and_packages_its_dll(self):
+        patch = (ROOT / "deploy/windows/wix-patch.xml.in").read_text()
+        deployment = (ROOT / "deploy/windows/deploy.cmake").read_text()
+        package = (ROOT / "deploy/CMakeLists.txt").read_text()
+        exporter = (ROOT / "deploy/windows/SynergyMsiSequenceExport.cpp").read_text()
+        package_verifier = (ROOT / "scripts/ci/verify-package-windows.cmake").read_text()
+
+        self.assertIn('<Property Id="SYNERGY_REMOVE_DATA" Secure="yes" />', patch)
+        self.assertIn(
+            '<Property Id="MsiHiddenProperties" '
+            'Value="RollbackDataRemoval;StageDataRemoval;CommitDataRemoval" />',
+            patch,
+        )
+        self.assertIn('<Binary Id="SynergyInstallActions" SourceFile="@SYNERGY_INSTALL_ACTIONS_HELPER@" />', patch)
+        for action, phase in (("PrepareDataRemoval", "immediate"), ("RollbackDataRemoval", "rollback"),
+                              ("StageDataRemoval", "deferred"), ("CommitDataRemoval", "commit")):
+            self.assertIn('Id="' + action + '" BinaryRef="SynergyInstallActions"', patch)
+            self.assertIn('DllEntry="' + action + '" Execute="' + phase + '"', patch)
+        for action in ("RollbackDataRemoval", "StageDataRemoval", "CommitDataRemoval"):
+            self.assertIn('DllEntry="' + action + '"', patch)
+            self.assertIn('HideTarget="yes"', patch.split('DllEntry="' + action + '"', 1)[1].split('/>', 1)[0])
+        self.assertIn('<Custom Action="PrepareDataRemoval" After="SynergyGuardInstallRoot">', patch)
+        self.assertIn('<Custom Action="RollbackDataRemoval" Before="StageDataRemoval">RollbackDataRemoval</Custom>', patch)
+        self.assertIn('<Custom Action="StageDataRemoval" Before="RemoveFiles">StageDataRemoval</Custom>', patch)
+        self.assertIn('<Custom Action="CommitDataRemoval" Before="InstallFinalize">CommitDataRemoval</Custom>', patch)
+        self.assertIn('set(SYNERGY_INSTALL_ACTIONS_HELPER "${CMAKE_BINARY_DIR}/windows-install-tools/synergy-install-actions.dll")', deployment)
+        self.assertIn('add_dependencies(package synergy-install-actions)', package)
+        for table in ("Property", "Binary", "CustomAction", "InstallExecuteSequence"):
+            self.assertIn('exportTable(database, L"' + table + '"', exporter)
+        for entry in ("PrepareDataRemoval", "RollbackDataRemoval", "StageDataRemoval", "CommitDataRemoval"):
+            self.assertIn(entry, package_verifier)
+
+    def test_native_lifecycle_labels_direct_data_removal_separately_from_launcher_acceptance(self):
+        lifecycle = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_text(encoding="ascii")
+        workflow = WORKFLOW.read_text()
+
+        self.assertIn('"--remove-data-disposable"', lifecycle)
+        self.assertIn('SYNERGY_REMOVE_DATA=1', lifecycle)
+        self.assertIn('pass explicit_maintenance_data_removal', lifecycle)
+        self.assertIn('data-removal-sentinel.txt', lifecycle)
+        self.assertIn('Verify Windows MSI explicit controlled data removal (not launcher Yes)', workflow)
+        self.assertIn('--remove-data-disposable build "%ProgramFiles%\\TuPig Synergy MSI Data Removal Test"', workflow)
+        no_argument_dispatch = lifecycle.split("\n:upgrade_no_argument\n", 1)[1].split("\n:remove_data_arguments\n", 1)[0]
+        self.assertIn("goto :common_arguments", no_argument_dispatch)
+
+    def test_data_removal_table_contract_accepts_exact_flow_and_rejects_bad_stage_condition(self):
+        cmake = shutil.which("cmake")
+        self.assertTrue(cmake, "MSI table fixture requires CMake")
+        verifier = ROOT / "scripts/ci/verify-msi-install-root.cmake"
+
+        def write_table(directory, name, columns, types, rows):
+            (directory / (name + ".idt")).write_text(
+                "\t".join(columns) + "\n" + "\t".join(types) + "\n" + name + "\t" + columns[0] + "\n" +
+                "\n".join("\t".join(row) for row in rows) + "\n",
+                encoding="ascii",
+            )
+
+        def fixture(directory, bad_stage_condition=False, stage_before_upgrade_removal=False, leaked_profile_path=False):
+            directory.mkdir()
+            properties = [("SecureCustomProperties", "INSTALL_ROOT;SYNERGY_REMOVE_DATA"),
+                          ("MsiHiddenProperties", "RollbackDataRemoval;StageDataRemoval;CommitDataRemoval")]
+            if leaked_profile_path:
+                properties.append(("RollbackDataRemoval", r"C:\\Users\\fixture\\AppData\\Roaming\\TuPig Synergy"))
+            write_table(directory, "Property", ("Property", "Value"), ("s72", "l0"),
+                        properties)
+            write_table(directory, "Binary", ("Name", "Data"), ("s72", "v0"),
+                        (("SynergyInstallActions", "#fixture"),))
+            write_table(directory, "CustomAction", ("Action", "Type", "Source", "Target"),
+                        ("s72", "i2", "S64", "S255"), (
+                            ("PrepareDataRemoval", "1", "SynergyInstallActions", "PrepareDataRemoval"),
+                            ("RollbackDataRemoval", "3361", "SynergyInstallActions", "RollbackDataRemoval"),
+                            ("StageDataRemoval", "3105", "SynergyInstallActions", "StageDataRemoval"),
+                            ("CommitDataRemoval", "3617", "SynergyInstallActions", "CommitDataRemoval"),
+                        ))
+            stage_condition = 'SYNERGY_REMOVE_DATA="1"' if bad_stage_condition else "StageDataRemoval"
+            write_table(directory, "InstallExecuteSequence", ("Action", "Condition", "Sequence"),
+                        ("s72", "S255", "I2"), (
+                            ("CostFinalize", "", "1000"),
+                            ("SynergyGuardInstallRoot", "", "1050"),
+                            ("PrepareDataRemoval", '(WIX_UPGRADE_DETECTED AND NOT REMOVE~="ALL") OR (SYNERGY_REMOVE_DATA="1" AND REMOVE~="ALL")', "1100"),
+                            ("InstallValidate", "", "1400"),
+                            ("InstallInitialize", "", "1500"),
+                            ("RollbackDataRemoval", "RollbackDataRemoval", "3300"),
+                            ("RemoveExistingProducts", "", "2000"),
+                            ("StageDataRemoval", stage_condition, "1900" if stage_before_upgrade_removal else "3400"),
+                            ("RemoveFiles", "", "3500"),
+                            ("CommitDataRemoval", "CommitDataRemoval", "6500"),
+                            ("InstallFinalize", "", "6600"),
+                        ))
+
+        def verify(directory):
+            return subprocess.run(
+                [cmake, "-DMSI_DATA_REMOVAL_TABLE_DIR=" + str(directory), "-P", str(verifier)],
+                cwd=ROOT, capture_output=True, text=True, timeout=30,
+            )
+
+        with tempfile.TemporaryDirectory(prefix="msi-data-removal-table-contract-") as temporary:
+            root = Path(temporary)
+            positive = root / "positive"
+            bad_condition = root / "bad-condition"
+            bad_order = root / "bad-order"
+            leaked_path = root / "leaked-path"
+            fixture(positive)
+            fixture(bad_condition, bad_stage_condition=True)
+            fixture(bad_order, stage_before_upgrade_removal=True)
+            fixture(leaked_path, leaked_profile_path=True)
+            accepted = verify(positive)
+            rejected_condition = verify(bad_condition)
+            rejected_order = verify(bad_order)
+            rejected_path = verify(leaked_path)
+            self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+            self.assertNotEqual(rejected_condition.returncode, 0, rejected_condition.stdout + rejected_condition.stderr)
+            self.assertIn("StageDataRemoval", rejected_condition.stdout + rejected_condition.stderr)
+            self.assertNotEqual(rejected_order.returncode, 0, rejected_order.stdout + rejected_order.stderr)
+            self.assertIn("sequence", rejected_order.stdout + rejected_order.stderr)
+            self.assertNotEqual(rejected_path.returncode, 0, rejected_path.stdout + rejected_path.stderr)
+            self.assertIn("absolute path", rejected_path.stdout + rejected_path.stderr)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

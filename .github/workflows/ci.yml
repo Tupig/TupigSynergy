@@ -582,6 +582,9 @@ jobs:
           path: |
             build/package-verification/*/native-tables/InstallExecuteSequence.idt
             build/package-verification/*/native-tables/Directory.idt
+            build/package-verification/*/native-tables/Property.idt
+            build/package-verification/*/native-tables/Binary.idt
+            build/package-verification/*/native-tables/CustomAction.idt
           if-no-files-found: ignore
           retention-days: 14
 
@@ -590,6 +593,21 @@ jobs:
         shell: cmd
         timeout-minutes: 5
         run: scripts\ci\verify-msi-install-layout.bat --disposable build "%ProgramFiles%\TuPig Synergy MSI Test" build\r3-test-evidence\windows-msi-lifecycle
+
+      - name: Verify Windows MSI explicit controlled data removal (not launcher Yes)
+        if: ${{ !cancelled() && steps.windows_package_smoke.outcome == 'success' }}
+        shell: cmd
+        timeout-minutes: 5
+        run: scripts\ci\verify-msi-install-layout.bat --remove-data-disposable build "%ProgramFiles%\TuPig Synergy MSI Data Removal Test" build\r3-test-evidence\windows-msi-data-removal
+
+      - name: Preserve Windows MSI explicit data-removal results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-msi-explicit-data-removal-results
+          path: build/r3-test-evidence/windows-msi-data-removal/**
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Fetch previous official Windows MSI
         id: windows_legacy_msi

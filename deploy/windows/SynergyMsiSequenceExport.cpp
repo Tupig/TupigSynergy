@@ -50,6 +50,19 @@ int wmain(int argc, wchar_t **argv)
 
   const UINT sequenceStatus = exportTable(database, L"InstallExecuteSequence", L"InstallExecuteSequence.idt", argv[2]);
   const UINT directoryStatus = exportTable(database, L"Directory", L"Directory.idt", argv[2]);
+  const UINT propertyStatus = exportTable(database, L"Property", L"Property.idt", argv[2]);
+  const UINT binaryStatus = exportTable(database, L"Binary", L"Binary.idt", argv[2]);
+  const UINT actionStatus = exportTable(database, L"CustomAction", L"CustomAction.idt", argv[2]);
   MsiCloseHandle(database);
-  return static_cast<int>(sequenceStatus != ERROR_SUCCESS ? sequenceStatus : directoryStatus);
+  if (sequenceStatus != ERROR_SUCCESS)
+    return static_cast<int>(sequenceStatus);
+  if (directoryStatus != ERROR_SUCCESS)
+    return static_cast<int>(directoryStatus);
+  if (propertyStatus != ERROR_SUCCESS)
+    return static_cast<int>(propertyStatus);
+  if (binaryStatus != ERROR_SUCCESS)
+    return static_cast<int>(binaryStatus);
+  if (actionStatus != ERROR_SUCCESS)
+    return static_cast<int>(actionStatus);
+  return 0;
 }

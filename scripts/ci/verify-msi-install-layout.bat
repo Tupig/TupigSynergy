@@ -7,8 +7,10 @@ set "legacy_msi="
 set "legacy_started="
 set "candidate_started="
 set "candidate_no_argument="
+set "explicit_data_removal="
 if /i "%~1"=="--upgrade-disposable" goto :upgrade_arguments
 if /i "%~1"=="--upgrade-no-argument" goto :upgrade_no_argument
+if /i "%~1"=="--remove-data-disposable" goto :remove_data_arguments
 if /i not "%~1"=="--disposable" goto :usage
 if not "%~5"=="" goto :usage
 goto :common_arguments
@@ -26,6 +28,12 @@ if not "%~6"=="" goto :usage
 set "legacy_msi=%~f5"
 set "candidate_no_argument=1"
 if not exist "%legacy_msi%" goto :usage
+goto :common_arguments
+
+:remove_data_arguments
+if not "%~5"=="" goto :usage
+set "explicit_data_removal=1"
+goto :common_arguments
 
 :common_arguments
 if "%~4"=="" goto :usage
@@ -162,6 +170,7 @@ set "standard_account_result=%ERRORLEVEL%"
 set "stage=registry"
 "%system_bin%\reg.exe" query "%arp%" /s /f "%install_root%" /d /reg:64 > "%evidence%\registered-location.txt" || goto :failed
 "%system_bin%\findstr.exe" /i /l /c:"InstallLocation" "%evidence%\registered-location.txt" >nul || goto :failed
+if defined explicit_data_removal goto :explicit_maintenance_data_removal
 
 set "stage=removal"
 start "" /wait "%install_root%\bin\uninstall.exe" /unknown >nul 2>&1
@@ -203,6 +212,46 @@ if defined legacy_msi (
     echo PASS: custom MSI path, registered location, service startup and standalone uninstall completed.
 )
 exit /b 0
+
+:explicit_maintenance_data_removal
+rem This is a direct, controlled maintenance transaction on a fresh disposable install.
+rem It deliberately does not claim coverage of uninstall.exe's interactive Yes dialog.
+set "stage=explicit_maintenance_fixture"
+>"%evidence%\known-settings-expected.txt" echo recognized-settings
+copy /y "%evidence%\known-settings-expected.txt" "%install_root%\user\service\TuPig Synergy.conf" >nul || goto :failed
+>"%evidence%\known-log-expected.txt" echo recognized-log
+copy /y "%evidence%\known-log-expected.txt" "%install_root%\logs\service\synergy.log.1" >nul || goto :failed
+>"%evidence%\data-removal-sentinel-expected.txt" echo unrecognized-data-must-remain
+copy /y "%evidence%\data-removal-sentinel-expected.txt" "%install_root%\logs\data-removal-sentinel.txt" >nul || goto :failed
+set "stage=explicit_maintenance_data_removal"
+start "" /wait "%system_bin%\msiexec.exe" /x "%package%" SYNERGY_REMOVE_DATA=1 /qn /norestart /L*v "%evidence%\explicit-data-removal.log"
+set "explicit_removal_result=%ERRORLEVEL%"
+>"%evidence%\explicit-data-removal-msi-exit-code.txt" echo %explicit_removal_result%
+if not "%explicit_removal_result%"=="0" goto :failed
+set /a remove_wait=0
+:wait_for_explicit_data_removal
+"%system_bin%\sc.exe" query "%service_name%" > "%evidence%\explicit-service-removed.txt" 2>&1
+if not "%ERRORLEVEL%"=="1060" goto :explicit_data_removal_wait
+if exist "%install_root%\bin\synergy.exe" goto :explicit_data_removal_wait
+if exist "%install_root%\bin\uninstall.exe" goto :explicit_data_removal_wait
+if exist "%install_root%\user\service\TuPig Synergy.conf" goto :explicit_data_removal_wait
+if exist "%install_root%\logs\service\synergy.log.1" goto :explicit_data_removal_wait
+if not exist "%install_root%\logs\data-removal-sentinel.txt" goto :failed
+"%system_bin%\fc.exe" /b "%evidence%\data-removal-sentinel-expected.txt" "%install_root%\logs\data-removal-sentinel.txt" >nul || goto :failed
+copy /y "%install_root%\logs\data-removal-sentinel.txt" "%evidence%\data-removal-sentinel.txt" >nul || goto :failed
+if not "%standard_account_result%"=="0" (
+    >"%evidence%\scenario-result.txt" echo failure standard_account_access
+    echo ERROR: Standard account access check failed. See "%evidence%\standard-account-access.txt".
+    exit /b 1
+)
+>"%evidence%\scenario-result.txt" echo pass explicit_maintenance_data_removal
+echo PASS: direct controlled maintenance transaction removed recognized data and preserved the unrecognized sentinel.
+exit /b 0
+:explicit_data_removal_wait
+if %remove_wait% GEQ 20 goto :failed
+"%system_bin%\ping.exe" -n 2 127.0.0.1 >nul
+set /a remove_wait+=1
+goto :wait_for_explicit_data_removal
 
 rem This sibling directory is owned by the disposable test, never by the MSI.
 :verify_unowned_destination
@@ -358,6 +407,7 @@ exit /b 1
 
 :usage
 echo Usage: %~nx0 --disposable package-directory custom-install-directory evidence-directory
+echo Usage: %~nx0 --remove-data-disposable package-directory custom-install-directory evidence-directory
 echo Usage: %~nx0 --upgrade-disposable package-directory custom-install-directory evidence-directory official-2.1.23-msi
 echo Usage: %~nx0 --upgrade-no-argument package-directory custom-install-directory evidence-directory official-2.1.23-msi
 exit /b 2

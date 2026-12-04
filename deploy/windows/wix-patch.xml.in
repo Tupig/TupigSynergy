@@ -36,11 +36,22 @@
 
   <CPackWiXFragment Id="#PRODUCT">
     <Property Id="INSTALL_ROOT" Secure="yes" />
+    <Property Id="SYNERGY_REMOVE_DATA" Secure="yes" />
+    <Property Id="MsiHiddenProperties" Value="RollbackDataRemoval;StageDataRemoval;CommitDataRemoval" />
     <Binary Id="SynergyInstallRoot" SourceFile="@SYNERGY_INSTALL_ROOT_HELPER@" />
+    <Binary Id="SynergyInstallActions" SourceFile="@SYNERGY_INSTALL_ACTIONS_HELPER@" />
     <CustomAction Id="SynergyResolveInstallRoot" BinaryRef="SynergyInstallRoot"
       DllEntry="SynergyResolveInstallRoot" Execute="immediate" Return="check" />
     <CustomAction Id="SynergyGuardInstallRoot" BinaryRef="SynergyInstallRoot"
       DllEntry="SynergyGuardInstallRoot" Execute="immediate" Return="check" />
+    <CustomAction Id="PrepareDataRemoval" BinaryRef="SynergyInstallActions"
+      DllEntry="PrepareDataRemoval" Execute="immediate" Return="check" />
+    <CustomAction Id="RollbackDataRemoval" BinaryRef="SynergyInstallActions"
+      DllEntry="RollbackDataRemoval" Execute="rollback" Impersonate="no" Return="check" HideTarget="yes" />
+    <CustomAction Id="StageDataRemoval" BinaryRef="SynergyInstallActions"
+      DllEntry="StageDataRemoval" Execute="deferred" Impersonate="no" Return="check" HideTarget="yes" />
+    <CustomAction Id="CommitDataRemoval" BinaryRef="SynergyInstallActions"
+      DllEntry="CommitDataRemoval" Execute="commit" Impersonate="no" Return="check" HideTarget="yes" />
     <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALL_ROOT]" After="CostFinalize" />
     <InstallUISequence>
       <Custom Action="SynergyResolveInstallRoot" Sequence="60" />
@@ -48,6 +59,12 @@
     <InstallExecuteSequence>
       <Custom Action="SynergyResolveInstallRoot" Sequence="60" />
       <Custom Action="SynergyGuardInstallRoot" Sequence="1050" />
+      <Custom Action="PrepareDataRemoval" After="SynergyGuardInstallRoot">
+        (WIX_UPGRADE_DETECTED AND NOT REMOVE~="ALL") OR (SYNERGY_REMOVE_DATA="1" AND REMOVE~="ALL")
+      </Custom>
+      <Custom Action="RollbackDataRemoval" Before="StageDataRemoval">RollbackDataRemoval</Custom>
+      <Custom Action="StageDataRemoval" Before="RemoveFiles">StageDataRemoval</Custom>
+      <Custom Action="CommitDataRemoval" Before="InstallFinalize">CommitDataRemoval</Custom>
     </InstallExecuteSequence>
     <util:RestartResource Id="SharingServiceRestartResource" ServiceName="@CMAKE_PROJECT_PROPER_NAME@" />
     <util:RestartResource Id="LegacyGuiRestartResource" Path="[INSTALL_ROOT]synergy.exe" />
