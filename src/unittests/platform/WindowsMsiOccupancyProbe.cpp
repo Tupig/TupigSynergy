@@ -267,6 +267,12 @@ bool holderMatchesRecord(const InstallerContext &context, MSIHANDLE record)
     }
     fields.append(*value);
   }
+  std::printf(
+      "RM_FIELDS_COMPARED\nRM_PID_MATCHES=%d\nRM_RM_TITLE_MATCHES=%d\n"
+      "RM_FIXTURE_TITLE_MATCHES=%d\nRM_REMAINING_EMPTY=%d\n",
+      fields[0] == QString::number(context.holderPid), fields[1] == *expected, fields[1] == kHolderTitle,
+      std::all_of(fields.cbegin() + 2, fields.cend(), [](const QString &field) { return field.isEmpty(); })
+  );
   if (WaitForSingleObject(context.holderProcess, 0) != WAIT_TIMEOUT) {
     std::puts("RM_HOLDER_IDENTITY_REJECTED");
     return false;
@@ -750,6 +756,14 @@ bool runInstaller(
         output.contains("RM_RECORD_READ_REJECTED"), output.contains("RM_RECORD_IDENTITY_REJECTED"),
         output.contains("SCOPED_RM_IDNO"), output.contains("NATIVE_ERROR_1610"), sawError1610
     );
+    if (output.contains("RM_FIELDS_COMPARED")) {
+      std::printf(
+          "record_pid_matches=%d record_rm_title_matches=%d record_fixture_title_matches=%d "
+          "record_remaining_empty=%d\n",
+          output.contains("RM_PID_MATCHES=1"), output.contains("RM_RM_TITLE_MATCHES=1"),
+          output.contains("RM_FIXTURE_TITLE_MATCHES=1"), output.contains("RM_REMAINING_EMPTY=1")
+      );
+    }
   }
   std::printf(
       "%s: owned_window=%d owned_visible=%d installer_class=%d exact_title=%d chinese_occupancy=%d "

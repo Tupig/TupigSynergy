@@ -128,6 +128,24 @@ class WindowsMsiOccupancyContract(unittest.TestCase):
         self.assertIn("const bool guardRm = mode != ProbeMode::Occupancy", install)
         self.assertIn("INSTALLLOGMODE_RMFILESINUSE | INSTALLLOGMODE_FILESINUSE", install)
 
+    def test_error_1610_reports_only_fixed_booleans_after_all_eight_reads(self):
+        source = (ROOT / "src/unittests/platform/WindowsMsiOccupancyProbe.cpp").read_text()
+        match = source.split("bool soleOwnedRmFields(", 1)[1].split("enum class ProbeMode", 1)[0]
+        self.assertNotIn("kHolderTitle", match)
+        reader = source.split("bool holderMatchesRecord(", 1)[1].split("const char *recordSlot(", 1)[0]
+        comparison = reader.split("fields.append(*value);", 1)[1].split("WaitForSingleObject", 1)[0]
+        self.assertIn("RM_FIELDS_COMPARED", comparison)
+        for predicate in ("fields[0] == QString::number(context.holderPid)", "fields[1] == *expected",
+                          "fields[1] == kHolderTitle", "field.isEmpty()"):
+            self.assertIn(predicate, comparison)
+        self.assertNotIn("%s", comparison)
+        self.assertNotIn("qPrintable", comparison)
+        report = source.split("if (error1610 && !guardControl) {", 1)[1].split('"%s: owned_window', 1)[0]
+        self.assertIn('if (output.contains("RM_FIELDS_COMPARED"))', report)
+        for item in ("pid_matches", "rm_title_matches", "fixture_title_matches", "remaining_empty"):
+            self.assertIn(f"record_{item}=%d", report)
+            self.assertIn(f'output.contains("RM_{item.upper()}=1")', report)
+
     def test_record_shape_diagnostic_has_explicit_batch_scope(self):
         raw = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_bytes()
         self.assertTrue(raw.isascii())
