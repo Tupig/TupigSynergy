@@ -342,6 +342,11 @@ jobs:
         run: |
           "$SYNERGY_CI_CMAKE" --build build --config Release -j8
 
+      - name: Check Windows core DPI evidence contracts
+        shell: cmd
+        timeout-minutes: 3
+        run: python -B -m unittest -v src.unittests.ci.test_windows_core_dpi_evidence src.unittests.ci.test_windows_core_dpi_lifecycle
+
       - name: Compile Windows core DPI verification tools
         shell: cmd
         run: '"%SYNERGY_CI_CMAKE%" --build build --config Release --target WindowsCoreDpiDriver --parallel 4'
@@ -606,8 +611,8 @@ jobs:
       - name: Verify Windows MSI installation and removal
         if: ${{ !cancelled() && steps.windows_package_smoke.outcome == 'success' }}
         shell: cmd
-        timeout-minutes: 5
-        run: scripts\ci\verify-msi-install-layout.bat --disposable build "%ProgramFiles%\TuPig Synergy MSI Test" build\r3-test-evidence\windows-msi-lifecycle
+        timeout-minutes: 10
+        run: scripts\ci\verify-msi-install-layout.bat --disposable build "%ProgramFiles%\TuPig Synergy MSI Test" build\r3-test-evidence\windows-msi-lifecycle --dpi-runtime
 
       - name: Fetch previous official Windows MSI
         id: windows_legacy_msi

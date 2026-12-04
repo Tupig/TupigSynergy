@@ -22,27 +22,31 @@ def verify(report, source, package, core):
     modes = report["modes"]
     require(isinstance(modes, dict) and set(modes) == {"desktop", "service"}, "both modes are required")
     for role, mode in modes.items():
-        fields = {"probe", "authenticated_start", "authenticated_stop", "startup_seen", "dpi_warning"}
-        if role == "service":
-            fields.add("service_launch_id_matched")
-        require(isinstance(mode, dict) and set(mode) == fields, f"{role}: unexpected evidence fields")
-        require(mode["authenticated_start"] is True and mode["authenticated_stop"] is True,
-                f"{role}: authenticated lifecycle is incomplete")
-        require(mode["startup_seen"] is True and mode["dpi_warning"] is False,
-                f"{role}: clean startup log is missing")
-        if role == "service":
-            require(mode["service_launch_id_matched"] is True, "service: launch correlation did not match")
-        probe = mode["probe"]
-        require(isinstance(probe, dict) and set(probe) == {
-            "pid", "parent_pid", "port", "image_sha256", "dpi_context", "exit_code", "listener_removed"
-        }, f"{role}: unexpected process probe fields")
-        for field, maximum in (("pid", 4294967295), ("parent_pid", 4294967295), ("port", 65535)):
-            require(type(probe[field]) is int and 0 < probe[field] <= maximum, f"{role}: invalid process/port identity")
-        require(probe["pid"] != probe["parent_pid"] and probe["image_sha256"] == core,
-                f"{role}: unexpected core process identity")
-        require(probe["dpi_context"] == "PerMonitorV2", f"{role}: runtime context is not PerMonitorV2")
-        require(type(probe["exit_code"]) is int and probe["exit_code"] == 0 and probe["listener_removed"] is True,
-                f"{role}: clean process and listener exit was not observed")
+        verify_mode(role, mode, core)
+
+
+def verify_mode(role, mode, core):
+    fields = {"probe", "authenticated_start", "authenticated_stop", "startup_seen", "dpi_warning"}
+    if role == "service":
+        fields.add("service_launch_id_matched")
+    require(isinstance(mode, dict) and set(mode) == fields, f"{role}: unexpected evidence fields")
+    require(mode["authenticated_start"] is True and mode["authenticated_stop"] is True,
+            f"{role}: authenticated lifecycle is incomplete")
+    require(mode["startup_seen"] is True and mode["dpi_warning"] is False,
+            f"{role}: clean startup log is missing")
+    if role == "service":
+        require(mode["service_launch_id_matched"] is True, "service: launch correlation did not match")
+    probe = mode["probe"]
+    require(isinstance(probe, dict) and set(probe) == {
+        "pid", "parent_pid", "port", "image_sha256", "dpi_context", "exit_code", "listener_removed"
+    }, f"{role}: unexpected process probe fields")
+    for field, maximum in (("pid", 4294967295), ("parent_pid", 4294967295), ("port", 65535)):
+        require(type(probe[field]) is int and 0 < probe[field] <= maximum, f"{role}: invalid process/port identity")
+    require(probe["pid"] != probe["parent_pid"] and probe["image_sha256"] == core,
+            f"{role}: unexpected core process identity")
+    require(probe["dpi_context"] == "PerMonitorV2", f"{role}: runtime context is not PerMonitorV2")
+    require(type(probe["exit_code"]) is int and probe["exit_code"] == 0 and probe["listener_removed"] is True,
+            f"{role}: clean process and listener exit was not observed")
 
 
 def assemble(desktop, service, source, package, core):

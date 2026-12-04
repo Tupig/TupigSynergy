@@ -1,0 +1,208 @@
+"""Contracts for the optional disposable Windows MSI DPI acceptance check."""
+
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parents[3]
+HELPER = ROOT / "scripts/ci/run-windows-core-dpi.py"
+SHA = "c" * 40
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class WindowsDpiLifecycleContracts(unittest.TestCase):
+    def test_fresh_opt_in_retains_native_recovery_and_is_reachable_from_ci(self):
+        batch = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_text(encoding="ascii")
+        self.assertIn('if /i "%~5"=="--dpi-runtime" set "dpi_runtime=1"', batch)
+        self.assertIn('if not "%~6"=="" goto :usage', batch[:batch.index("\n:upgrade_arguments\n")])
+        self.assertIn('if not defined dpi_runtime goto :removal', batch)
+        registry = batch.index('set "stage=registry"')
+        run = batch.index("run-windows-core-dpi.py")
+        removal = batch.index("\n:removal\n")
+        self.assertLess(registry, run)
+        self.assertLess(run, removal)
+        self.assertIn("|| goto :failed", batch[run:removal])
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        for command in (
+            "Verify Windows MSI installation and removal",
+            "Verify Windows MSI upgrade with the old service running",
+            "Verify Windows MSI no-argument upgrade with the old service running",
+        ):
+            step = workflow.split(f"- name: {command}\n", 1)[1].split("\n      - name:", 1)[0]
+            self.assertEqual("--dpi-runtime" in step, "installation and removal" in command)
+
+    def test_package_audit_binds_reconstructed_core_and_msi(self):
+        script = (ROOT / "scripts/ci/verify-package-windows.cmake").read_text(encoding="utf-8")
+        extraction = script.index('_msi64_payload("${_extract}/payload")')
+        self.assertIn("dpi-runtime-inputs.txt", script)
+        receipt = script.index("dpi-runtime-inputs.txt")
+        self.assertLess(extraction, receipt)
+        self.assertIn('file(SHA256 "${_package}" _dpi_msi_before)', script[:extraction])
+        self.assertIn('file(SHA256 "${_package}" _dpi_msi_after)', script[extraction:receipt])
+        self.assertIn('file(SHA256 "${_core}" _dpi_core_sha256)', script[extraction:receipt])
+
+    def set_up_fixture(self):
+        self.assertTrue(HELPER.is_file(), "phase runner missing")
+        spec = importlib.util.spec_from_file_location("windows_dpi_lifecycle", HELPER)
+        self.runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.runner)
+        cleanup = tempfile.TemporaryDirectory()
+        self.addCleanup(cleanup.cleanup)
+        work = Path(cleanup.name).resolve()
+        self.build = work / "build"
+        self.package = self.build / "synergy_fixture.msi"
+        self.package.parent.mkdir()
+        self.package.write_bytes(b"fixture msi")
+        audit = self.build / "package-verification" / self.package.name
+        core = audit / "payload/install/bin/synergy-core.exe"
+        core.parent.mkdir(parents=True)
+        core.write_bytes(b"fixture core")
+        self.msi_hash, self.core_hash = digest(self.package), digest(core)
+        (audit / "dpi-runtime-inputs.txt").write_text(f"{self.msi_hash}\n{self.core_hash}\n", encoding="ascii")
+        self.core = core
+        self.install = work / "install"
+        self.bin = self.install / "bin"
+        self.bin.mkdir(parents=True)
+        (self.bin / "synergy-core.exe").write_bytes(core.read_bytes())
+        (self.bin / "synergy.install").touch()
+        self.tools = self.build / "src/unittests/platform"
+        self.tools.mkdir(parents=True)
+        for name in ("WindowsCoreDpiDriver.exe", "WindowsCoreDpiProbe.exe"):
+            (self.tools / name).write_bytes(name.encode("ascii"))
+        self.evidence = work / "results"
+        self.system = work / "Windows"
+        (self.system / "System32").mkdir(parents=True)
+        self.enterContext(patch.dict("os.environ", {
+            "SystemRoot": str(self.system), "QT_QPA_PLATFORM": "offscreen",
+            "QT_PLUGIN_PATH": "foreign", "QML2_IMPORT_PATH": "foreign", "GH_TOKEN": "private",
+        }))
+        self.enterContext(patch.object(self.runner, "active_console_session", return_value=True))
+        self.enterContext(patch.object(self.runner, "source_revision", return_value=SHA))
+
+    def run_fixture(self):
+        return self.runner.run_fixture(self.build, self.package, self.install, self.evidence)
+
+    def fragment(self, role):
+        evidence = {
+            "authenticated_start": True, "authenticated_stop": True,
+            "startup_seen": True, "dpi_warning": False,
+            "probe": {"pid": 123, "parent_pid": 234, "port": 34567, "image_sha256": self.core_hash,
+                      "dpi_context": "PerMonitorV2", "exit_code": 0, "listener_removed": True},
+        }
+        if role == "service":
+            evidence["service_launch_id_matched"] = True
+        return json.dumps({"role": role, "evidence": evidence}).encode("ascii")
+
+    def test_success_runs_both_roles_on_isolated_loader_and_removes_only_tools(self):
+        self.set_up_fixture()
+        calls = []
+
+        def invoke(args, **options):
+            name, disposable, role, core_hash = args
+            calls.append(role)
+            self.assertEqual(name, self.bin / "WindowsCoreDpiDriver.exe")
+            self.assertEqual((disposable, core_hash), ("--disposable", self.core_hash))
+            self.assertEqual(options["cwd"], self.bin)
+            self.assertEqual(options["env"]["PATH"], f"{self.system / 'System32'};{self.system}")
+            self.assertFalse({"QT_QPA_PLATFORM", "QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "GH_TOKEN"}
+                             & options["env"].keys())
+            self.assertTrue((self.bin / "WindowsCoreDpiProbe.exe").is_file())
+            return subprocess.CompletedProcess(args, 0, self.fragment(role), b"private unrelated raw output")
+
+        with patch.object(self.runner.subprocess, "run", side_effect=invoke):
+            self.assertTrue(self.run_fixture())
+        self.assertEqual(calls, ["desktop", "service"])
+        self.assertEqual({p.name for p in self.bin.iterdir()}, {"synergy-core.exe", "synergy.install"})
+        report = json.loads((self.evidence / "report.json").read_text(encoding="ascii"))
+        self.assertEqual((report["source"], report["package_sha256"], report["core_sha256"]),
+                         (SHA, self.msi_hash, self.core_hash))
+        self.assertNotIn("private unrelated", "".join(p.read_text(encoding="ascii") for p in self.evidence.iterdir()))
+
+    def test_msi_or_core_mismatch_stops_before_staging(self):
+        for changed in ("msi", "core"):
+            with self.subTest(changed=changed):
+                self.set_up_fixture()
+                target = self.package if changed == "msi" else self.core
+                target.write_bytes(b"unexpected bytes")
+                with patch.object(self.runner.subprocess, "run") as invoke:
+                    self.assertFalse(self.run_fixture())
+                invoke.assert_not_called()
+                self.assertEqual({p.name for p in self.bin.iterdir()}, {"synergy-core.exe", "synergy.install"})
+
+    def test_rejects_existing_tools_without_touching_them(self):
+        self.set_up_fixture()
+        occupied = self.bin / "WindowsCoreDpiProbe.exe"
+        occupied.write_bytes(b"pre-existing")
+        with patch.object(self.runner.subprocess, "run") as invoke:
+            self.assertFalse(self.run_fixture())
+        invoke.assert_not_called()
+        self.assertEqual(occupied.read_bytes(), b"pre-existing")
+        self.assertFalse((self.bin / "WindowsCoreDpiDriver.exe").exists())
+
+    def test_service_failure_cleans_owned_tools_and_preserves_only_safe_stages(self):
+        self.set_up_fixture()
+        calls = [
+            subprocess.CompletedProcess([], 0, self.fragment("desktop"), b""),
+            subprocess.CompletedProcess([], 1, b"secret stdout",
+                                        b"FAILED authenticated-core-start\nprivate token or path\n"),
+        ]
+        with patch.object(self.runner.subprocess, "run", side_effect=calls):
+            self.assertFalse(self.run_fixture())
+        self.assertEqual({p.name for p in self.bin.iterdir()}, {"synergy-core.exe", "synergy.install"})
+        self.assertTrue((self.evidence / "desktop.json").is_file())
+        self.assertFalse((self.evidence / "report.json").exists())
+        evidence = "".join(p.read_text(encoding="ascii") for p in self.evidence.iterdir())
+        self.assertIn("authenticated-core-start", evidence)
+        self.assertIn('"tools_removed": true', evidence)
+        self.assertNotIn("private token", evidence)
+        self.assertNotIn("secret stdout", evidence)
+
+    def test_driver_timeout_keeps_safe_status_and_cleans_owned_tools(self):
+        self.set_up_fixture()
+        timeout = subprocess.TimeoutExpired(["private argument"], 120, output=b"private output")
+        with patch.object(self.runner.subprocess, "run", side_effect=timeout):
+            self.assertFalse(self.run_fixture())
+        status = (self.evidence / "status.json").read_text(encoding="ascii")
+        self.assertIn('"failure": "timeout"', status)
+        self.assertIn('"tools_removed": true', status)
+        self.assertNotIn("private", status)
+        self.assertEqual({p.name for p in self.bin.iterdir()}, {"synergy-core.exe", "synergy.install"})
+
+    def test_replaced_tool_is_retained_and_cleanup_fails_closed(self):
+        self.set_up_fixture()
+        staged = self.bin / "WindowsCoreDpiDriver.exe"
+        foreign = self.install / "foreign.exe"
+        foreign.write_bytes(b"foreign bytes")
+
+        def invoke(args, **options):
+            if args[2] == "service":
+                foreign.replace(staged)
+            return subprocess.CompletedProcess(args, 0, self.fragment(args[2]), b"")
+
+        with patch.object(self.runner.subprocess, "run", side_effect=invoke):
+            self.assertFalse(self.run_fixture())
+        self.assertEqual(staged.read_bytes(), b"foreign bytes")
+        self.assertFalse((self.bin / "WindowsCoreDpiProbe.exe").exists())
+        self.assertFalse((self.evidence / "report.json").exists())
+        self.assertIn('"tools_removed": false', (self.evidence / "status.json").read_text(encoding="ascii"))
+
+    def test_inactive_console_fails_before_staging(self):
+        self.set_up_fixture()
+        with patch.object(self.runner, "active_console_session", return_value=False), \
+                patch.object(self.runner.subprocess, "run") as invoke:
+            self.assertFalse(self.run_fixture())
+        invoke.assert_not_called()
+        self.assertEqual({p.name for p in self.bin.iterdir()}, {"synergy-core.exe", "synergy.install"})
+
+
+if __name__ == "__main__":
+    unittest.main()
