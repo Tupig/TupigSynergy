@@ -19,6 +19,11 @@ private Q_SLOTS:
   void addHtml_writesRegisteredHtmlFormat();
   void addEmptyText_doesNotInvokeFacade();
   void setFacade_twice_replacesWithoutDeletingPrevious();
+  void readUtf16NormalizesTextAndStopsAtTerminator();
+  void readTextWithNoMemoryReturnsEmpty();
+  void readHtmlExtractsOnlyFragment();
+  void readHtmlRejectsUnusableOffsets_data();
+  void readHtmlRejectsUnusableOffsets();
   void bitmapRgbRoundTrip_data();
   void bitmapRgbRoundTrip();
   void bitmap16ToRgb32();
