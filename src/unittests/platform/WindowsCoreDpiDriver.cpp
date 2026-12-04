@@ -83,6 +83,30 @@ struct LogCursor
   qint64 offset;
 };
 
+std::optional<quint32> createProcessErrorCode(const QString &events)
+{
+  // Log::makeMessage supplies the timestamp and severity. XArchWindows emits
+  // the numeric DWORD in brackets before any localized system text.
+  static const QRegularExpression errorCode(
+      QStringLiteral(
+          R"(^\[[0-9]{4}-[0-9]{2}-[0-9]{2}t[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}(?:z|[+-][0-9]{2}:[0-9]{2})?\] )"
+          R"(error: daemon failed to run command, error: \[([0-9]{1,10})\](?=[ \r]|$))"
+      ),
+      QRegularExpression::MultilineOption
+  );
+  std::optional<quint32> result;
+  auto matches = errorCode.globalMatch(events);
+  while (matches.hasNext()) {
+    bool valid = false;
+    const auto code = matches.next().capturedView(1).toUInt(&valid);
+    if (!valid || (result && *result != code)) {
+      return std::nullopt;
+    }
+    result = code;
+  }
+  return result;
+}
+
 class StartupLogScan
 {
 public:
@@ -129,7 +153,21 @@ public:
       events += '\n';
       return true;
     });
-    return {
+    const bool watchdogRequestRejected =
+        events.contains("cannot apply watchdog command:") ||
+        events.contains("config file must be a relative path under the settings directory:");
+    const bool coreConfigFailed =
+        events.contains("failed to load config:") || events.contains("cannot read configuration");
+    const bool createProcessFailed = events.contains("daemon failed to run command, error:");
+    static const QRegularExpression outerFailure(
+        QStringLiteral(
+            R"(^\[[^\]\r\n]+\] fatal: daemon failed to start process, )"
+            R"((?:unknown error|error: (?!process immediately stopped\b|process stopped unexpectedly\b)))"
+        ),
+        QRegularExpression::MultilineOption
+    );
+    const auto text = QString::fromLatin1(events);
+    QJsonObject result{
         {"log_scan_complete", m_complete && scan && originalFilesSeen == m_baseline.size()},
         {"log_command_dispatched",
          events.contains("running command (elevated):") || events.contains("running command (not elevated):")},
@@ -142,11 +180,27 @@ public:
         {"log_core_screen_bind_failed", events.contains("primary screen unavailable") ||
                                             events.contains("failed to start server") ||
                                             events.contains("cannot listen for clients")},
-        {"log_config_failed", events.contains("cannot apply watchdog command:") ||
-                                  events.contains("failed to load config:") ||
-                                  events.contains("cannot read configuration")},
+        {"log_config_failed", watchdogRequestRejected || coreConfigFailed},
+        {"log_watchdog_request_rejected", watchdogRequestRejected},
+        {"log_core_config_failed", coreConfigFailed},
+        {"log_token_lookup_failed", events.contains("cannot get user token without winlogon.exe") ||
+                                        events.contains("found winlogon.exe but failed to open process handle") ||
+                                        events.contains("could not open token, process handle:") ||
+                                        events.contains("could not get token from session")},
+        {"log_token_duplicate_failed", events.contains("could not duplicate token")},
+        {"log_create_process_as_user_failed", createProcessFailed},
+        {"log_watchdog_outer_exception", outerFailure.match(text).hasMatch()},
+        {"log_watchdog_child_exit",
+         events.contains("daemon failed to start process, error: process immediately stopped") ||
+             events.contains("daemon failed to start process, error: process stopped unexpectedly")},
         {"log_dpi_warning", events.contains("setprocessdpiawarenesscontext() failed")},
     };
+    if (createProcessFailed) {
+      if (const auto code = createProcessErrorCode(text)) {
+        result.insert("create_process_as_user_error", static_cast<qint64>(*code));
+      }
+    }
+    return result;
   }
 
 private:

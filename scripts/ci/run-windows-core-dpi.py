@@ -29,6 +29,9 @@ SERVICE_DIAGNOSTIC_KEYS = {
     "log_scan_complete", "log_command_dispatched", "log_process_start_failed",
     "log_environment_failed", "log_core_ipc_failed", "log_core_start",
     "log_core_screen_bind_failed", "log_config_failed", "log_dpi_warning",
+    "log_watchdog_request_rejected", "log_core_config_failed", "log_token_lookup_failed",
+    "log_token_duplicate_failed", "log_create_process_as_user_failed",
+    "log_watchdog_outer_exception", "log_watchdog_child_exit",
     "native_sample_seen", "native_sample_failed", "native_child_seen",
     "native_listener_seen", "native_unexpected_listener_seen",
 }
@@ -172,10 +175,15 @@ def parse_service_diagnostics(data):
         record = json.loads(data.decode("ascii"), object_pairs_hook=reject_duplicate_keys)
     except (ValueError, RecursionError):
         return None
-    if not isinstance(record, dict) or set(record) != SERVICE_DIAGNOSTIC_KEYS:
+    code_key = "create_process_as_user_error"
+    if not isinstance(record, dict) or set(record) - {code_key} != SERVICE_DIAGNOSTIC_KEYS:
         return None
-    if not all(type(value) is bool for value in record.values()):
+    if not all(type(record[key]) is bool for key in SERVICE_DIAGNOSTIC_KEYS):
         return None
+    if code_key in record:
+        code = record[code_key]
+        if type(code) is not int or not 0 <= code <= 0xFFFFFFFF or not record["log_create_process_as_user_failed"]:
+            return None
     return record
 
 

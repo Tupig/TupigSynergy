@@ -174,6 +174,9 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
             "log_scan_complete", "log_command_dispatched", "log_process_start_failed",
             "log_environment_failed", "log_core_ipc_failed", "log_core_start",
             "log_core_screen_bind_failed", "log_config_failed", "log_dpi_warning",
+            "log_watchdog_request_rejected", "log_core_config_failed", "log_token_lookup_failed",
+            "log_token_duplicate_failed", "log_create_process_as_user_failed",
+            "log_watchdog_outer_exception", "log_watchdog_child_exit",
             "native_sample_seen", "native_sample_failed", "native_child_seen",
             "native_listener_seen", "native_unexpected_listener_seen",
         ), False)
@@ -214,6 +217,30 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
         for invalid in cases:
             with self.subTest(invalid=invalid):
                 self.assertIsNone(self.runner.parse_service_diagnostics(invalid))
+
+    def test_optional_create_process_error_requires_exact_unsigned_dword(self):
+        self.set_up_fixture()
+        facts = self.service_diagnostics()
+        facts["log_create_process_as_user_failed"] = True
+
+        def encode(record):
+            return json.dumps(record).encode("ascii")
+
+        for code in (0, 5, 87, 4294967295):
+            with self.subTest(code=code):
+                expected = dict(facts, create_process_as_user_error=code)
+                self.assertEqual(self.runner.parse_service_diagnostics(encode(expected)), expected)
+        self.assertEqual(self.runner.parse_service_diagnostics(encode(facts)), facts)
+        for code in (-1, 4294967296, True, False, 87.0, "87", "[87] private", None):
+            with self.subTest(code=code):
+                self.assertIsNone(self.runner.parse_service_diagnostics(encode(
+                    dict(facts, create_process_as_user_error=code))))
+        self.assertIsNone(self.runner.parse_service_diagnostics(encode(dict(
+            facts, create_process_as_user_error=87, error_message="private details"))))
+        self.assertIsNone(self.runner.parse_service_diagnostics(encode(dict(
+            facts, create_process_as_user_error=87, log_create_process_as_user_failed=False))))
+        encoded = encode(dict(facts, create_process_as_user_error=87))
+        self.assertIsNone(self.runner.parse_service_diagnostics(encoded[:-1] + b', "create_process_as_user_error": 5}'))
 
     def test_driver_timeout_keeps_safe_status_and_cleans_owned_tools(self):
         self.set_up_fixture()
