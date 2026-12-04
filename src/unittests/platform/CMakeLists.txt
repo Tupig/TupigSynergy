@@ -112,6 +112,17 @@ foreach(policy Desks Hook Watchdog)
 endforeach()
 
 if(WIN32)
+  # Invoked explicitly by a disposable packaged-core acceptance fixture.
+  add_executable(WindowsCoreDpiProbe EXCLUDE_FROM_ALL WindowsCoreDpiProbe.cpp)
+  set_target_properties(WindowsCoreDpiProbe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+  target_compile_definitions(WindowsCoreDpiProbe PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_link_libraries(WindowsCoreDpiProbe PRIVATE Qt::Core advapi32 iphlpapi user32 ws2_32)
+  add_executable(WindowsCoreDpiDriver EXCLUDE_FROM_ALL WindowsCoreDpiDriver.cpp)
+  set_target_properties(WindowsCoreDpiDriver PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+  target_compile_definitions(WindowsCoreDpiDriver PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_link_libraries(WindowsCoreDpiDriver PRIVATE gui Qt::Widgets Qt::Network)
+  add_dependencies(WindowsCoreDpiDriver WindowsCoreDpiProbe)
+
   # The disposable MSI verifier calls this executable explicitly after installation.
   add_executable(WindowsMsiAccessProbe WindowsMsiAccessProbe.cpp)
   set_target_properties(WindowsMsiAccessProbe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")

@@ -342,6 +342,10 @@ jobs:
         run: |
           "$SYNERGY_CI_CMAKE" --build build --config Release -j8
 
+      - name: Compile Windows core DPI verification tools
+        shell: cmd
+        run: '"%SYNERGY_CI_CMAKE%" --build build --config Release --target WindowsCoreDpiDriver --parallel 4'
+
       - name: Use Windows host fonts for offscreen tests
         shell: cmd
         run: |
