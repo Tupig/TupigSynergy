@@ -53,6 +53,17 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
         runner = HELPER.read_text()
         self.assertIn('"service-layout-stage"', runner)
 
+    def test_service_start_requires_native_listener_and_uses_bounded_dpi_log_after_stop(self):
+        driver = (ROOT / "src/unittests/platform/WindowsCoreDpiDriver.cpp").read_text()
+        readiness = driver.split("core.start(mode);", 1)[1].split("sampleTimer.stop()", 1)[0]
+        self.assertIn("core.processState() == ProcessState::Started", readiness)
+        self.assertIn("core.connectionState() == ConnectionState::Listening", readiness)
+        self.assertIn("service ? nativeChildSeen && nativeListenerSeen && !nativeUnexpectedListenerSeen : coreLog.started", readiness)
+        runtime = driver.split('return fail("correlated-core-stop");', 1)[1]
+        self.assertIn("const auto serviceLogEvidence = logScan ? logScan->read()", runtime)
+        for field in ("log_scan_complete", "log_core_start", "log_dpi_warning"):
+            self.assertIn('serviceLogEvidence.value("' + field + '")', runtime)
+
     def test_package_audit_binds_reconstructed_core_and_msi(self):
         script = (ROOT / "scripts/ci/verify-package-windows.cmake").read_text(encoding="utf-8")
         extraction = script.index('_msi64_payload("${_extract}/payload")')

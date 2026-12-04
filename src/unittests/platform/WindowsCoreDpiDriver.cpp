@@ -619,11 +619,15 @@ int main(int argc, char **argv)
 
   core.setMode(Settings::Server);
   core.start(mode);
-  const bool ready = waitUntil([&] {
-                       return failed || (core.processState() == ProcessState::Started &&
-                                         core.connectionState() == ConnectionState::Listening && coreLog.started);
-                     }) &&
-                     !failed;
+  const bool ready =
+      waitUntil([&] {
+        // Watcher delivery is tested separately from authenticated service startup.
+        const bool startupObserved =
+            service ? nativeChildSeen && nativeListenerSeen && !nativeUnexpectedListenerSeen : coreLog.started;
+        return failed || (core.processState() == ProcessState::Started &&
+                          core.connectionState() == ConnectionState::Listening && startupObserved);
+      }) &&
+      !failed;
   sampleTimer.stop();
   sample.blockSignals(true);
   if (sample.state() != QProcess::NotRunning) {
@@ -700,8 +704,13 @@ int main(int argc, char **argv)
   }
 
   const auto observed = QJsonDocument::fromJson(process.readAllStandardOutput());
+  const auto serviceLogEvidence = logScan ? logScan->read() : QJsonObject{};
+  const bool cleanStartup = service ? serviceLogEvidence.value("log_scan_complete").toBool() &&
+                                          serviceLogEvidence.value("log_core_start").toBool() &&
+                                          !serviceLogEvidence.value("log_dpi_warning").toBool()
+                                    : coreLog.started && !coreLog.dpiWarning;
   if (!observed.isObject() || observed.object().value(QStringLiteral("image_sha256")).toString() != args[3] ||
-      !coreLog.started || coreLog.dpiWarning) {
+      !cleanStartup) {
     return fail("runtime-evidence");
   }
   QJsonObject evidence{
