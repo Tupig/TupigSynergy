@@ -452,7 +452,7 @@ int main(int argc, char **argv)
   if (!started) {
     return fail(QStringLiteral("process_start"));
   }
-  auto process = std::move(*started);
+  const auto &process = *started;
   BoundedCapture stdoutCapture;
   BoundedCapture stderrCapture;
 
