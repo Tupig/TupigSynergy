@@ -370,7 +370,7 @@ jobs:
       - name: Check Windows core DPI evidence contracts
         shell: cmd
         timeout-minutes: 3
-        run: python -B -m unittest -v src.unittests.ci.test_windows_core_dpi_evidence src.unittests.ci.test_windows_core_dpi_lifecycle
+        run: python -B -m unittest -v src.unittests.ci.test_windows_core_dpi_evidence src.unittests.ci.test_windows_core_dpi_lifecycle src.unittests.ci.test_windows_coverage_entry
 
       - name: Compile Windows core DPI verification tools
         shell: cmd
