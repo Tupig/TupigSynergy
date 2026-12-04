@@ -10,7 +10,8 @@
 
 #include "IClipboard.h"
 
-#include "OSXSDKHeaders.h"
+#include "OSXAutoTypes.h"
+#include <type_traits>
 #include <vector>
 
 class IOSXClipboardConverter;
@@ -19,7 +20,11 @@ class IOSXClipboardConverter;
 class OSXClipboard : public IClipboard
 {
 public:
+  using OwnedPasteboard = std::unique_ptr<std::remove_pointer_t<PasteboardRef>, CFDeallocator>;
+
   OSXClipboard();
+  //! Use an explicitly owned Carbon pasteboard reference without opening another pasteboard.
+  explicit OSXClipboard(OwnedPasteboard pasteboard);
   virtual ~OSXClipboard();
 
   //! Test if clipboard is owned by Synergy
@@ -44,7 +49,7 @@ private:
 
   mutable Time m_time;
   ConverterList m_converters;
-  PasteboardRef m_pboard;
+  OwnedPasteboard m_pboard;
 };
 
 //! Clipboard format converter interface
