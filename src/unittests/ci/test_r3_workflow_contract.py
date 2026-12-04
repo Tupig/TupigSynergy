@@ -1996,6 +1996,63 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
         self.assertIn("echo %~1=different", diagnostic)
         self.assertIn("echo %~1=match", diagnostic)
 
+    def test_partial_stage_rollback_service_only_control_brackets_writes_and_keeps_msi_separate(self):
+        raw = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_bytes()
+        self.assertTrue(raw.isascii())
+        self.assertNotRegex(raw.replace(b"\r\n", b""), b"[\r\n]")
+        lifecycle = raw.decode("ascii").replace("\r\n", "\n")
+        rollback = lifecycle.split("\n:partial_stage_rollback\n", 1)[1].split(
+            'set "stage=partial_stage_rollback_transaction"', 1
+        )[0]
+        self.assertIn('call :observe_rollback_service_only || goto :partial_stage_rollback_failed', rollback)
+        control = lifecycle.split("\n:observe_rollback_service_only\n", 1)[1].split(
+            "\n:cleanup_partial_stage_rollback\n", 1
+        )[0]
+        phases = [
+            'call :await_rollback_service stopped',
+            'call :observe_rollback_settings old_stopped',
+            'copy /y',
+            'mklink /H',
+            'call :observe_rollback_settings seeded',
+            'call :await_rollback_service running',
+            'call :observe_rollback_settings restarted',
+            'call :await_rollback_service stopped',
+            'call :observe_rollback_settings restopped',
+            'del /f /q',
+            'call :observe_rollback_settings cleaned',
+        ]
+        end = 0
+        for phase in phases:
+            end = control.index(phase, end) + len(phase)
+        self.assertNotIn("msiexec", control.lower())
+        self.assertNotIn("type ", control.lower())
+        main_comparisons = lifecycle.split('set "stage=partial_stage_rollback_bytes"', 1)[1].split(
+            'set "stage=partial_stage_rollback_registered"', 1,
+        )[0]
+        alias_observation = "call :observe_rollback_settings post_rollback"
+        self.assertLess(main_comparisons.index("sentinel"), main_comparisons.index(alias_observation))
+        self.assertLess(main_comparisons.index(alias_observation), main_comparisons.index("if defined rollback_bytes_failed"))
+
+    def test_partial_stage_rollback_service_probe_confirms_pid_exit_and_emits_no_private_data(self):
+        source = (ROOT / "src/unittests/platform/WindowsMsiAccessProbe.cpp").read_text()
+        self.assertIn("QueryServiceStatusEx", source)
+        self.assertIn("WaitForSingleObject", source)
+        self.assertIn("status.dwCurrentState", source)
+        self.assertIn("status.dwProcessId", source)
+        lifecycle = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_text(encoding="ascii")
+        report = lifecycle.split("\n:observe_rollback_settings\n", 1)[1].split("\n:cleanup_partial_stage_rollback\n", 1)[0]
+        control = lifecycle.split("\n:observe_rollback_service_only\n", 1)[1].split(
+            "\n:await_rollback_service\n", 1
+        )[0]
+        self.assertIn('partial-stage-rollback-service-control.txt', control)
+        self.assertIn("rollback_control_report", report)
+        self.assertIn('if "%rollback_previous_pid%"=="%rollback_service_pid%" exit /b 1', control)
+        self.assertIn('call :observe_rollback_settings running_settled', control)
+        self.assertIn('"%system_bin%\\fc.exe" /b', report)
+        self.assertIn(">nul 2>&1", report)
+        for result in ("=match", "=different", "=missing", "=unreadable"):
+            self.assertIn(result, report)
+
     def test_data_removal_table_contract_accepts_exact_flow_and_rejects_bad_stage_condition(self):
         cmake = shutil.which("cmake")
         self.assertTrue(cmake, "MSI table fixture requires CMake")

@@ -267,18 +267,23 @@ goto :wait_for_explicit_data_removal
 
 :partial_stage_rollback
 rem This deliberately fails after a known log has been staged, then checks rollback restores only test-owned bytes.
+set "stage=partial_stage_rollback_service_control"
+set "rollback_settings=%install_root%\user\service\TuPig Synergy.conf"
+set "rollback_link_path=%install_root%\user\service\partial-stage-rollback-link"
+set "rollback_expected_settings=%evidence%\partial-stage-rollback-known-settings-expected.txt"
+>"%rollback_expected_settings%" echo partial-stage-rollback-known-settings
+call :observe_rollback_service_only || goto :partial_stage_rollback_failed
 set "stage=partial_stage_rollback_fixture"
->"%evidence%\partial-stage-rollback-known-settings-expected.txt" echo partial-stage-rollback-known-settings
 copy /y "%evidence%\partial-stage-rollback-known-settings-expected.txt" "%install_root%\user\service\TuPig Synergy.conf" >nul || goto :failed
 >"%evidence%\partial-stage-rollback-known-log-expected.txt" echo partial-stage-rollback-known-log
 copy /y "%evidence%\partial-stage-rollback-known-log-expected.txt" "%install_root%\logs\service\synergy.log.1" >nul || goto :failed
 >"%evidence%\partial-stage-rollback-sentinel-expected.txt" echo partial-stage-rollback-unrecognized-data-must-remain
 copy /y "%evidence%\partial-stage-rollback-sentinel-expected.txt" "%install_root%\logs\partial-stage-rollback-sentinel.txt" >nul || goto :failed
-set "rollback_link_path=%install_root%\user\service\partial-stage-rollback-link"
 if exist "%rollback_link_path%" goto :failed
 "%ComSpec%" /d /c mklink /H "%rollback_link_path%" "%install_root%\user\service\TuPig Synergy.conf" >nul || goto :failed
 set "rollback_link=%rollback_link_path%"
 if not exist "%rollback_link%" goto :failed
+call :observe_rollback_settings pre_transaction
 set "stage=partial_stage_rollback_transaction"
 start "" /wait "%system_bin%\msiexec.exe" /x "%package%" SYNERGY_REMOVE_DATA=1 /qn /norestart /L*v "%evidence%\partial-stage-rollback.log"
 set "partial_stage_rollback_result=%ERRORLEVEL%"
@@ -291,6 +296,7 @@ set "rollback_bytes_failed="
 call :check_partial_stage_rollback_file known_log "%install_root%\logs\service\synergy.log.1" "%evidence%\partial-stage-rollback-known-log-expected.txt" || set "rollback_bytes_failed=1"
 call :check_partial_stage_rollback_file known_settings "%install_root%\user\service\TuPig Synergy.conf" "%evidence%\partial-stage-rollback-known-settings-expected.txt" || set "rollback_bytes_failed=1"
 call :check_partial_stage_rollback_file sentinel "%install_root%\logs\partial-stage-rollback-sentinel.txt" "%evidence%\partial-stage-rollback-sentinel-expected.txt" || set "rollback_bytes_failed=1"
+call :observe_rollback_settings post_rollback
 if defined rollback_bytes_failed goto :partial_stage_rollback_failed
 set "stage=partial_stage_rollback_registered"
 for %%F in (synergy.exe uninstall.exe) do if not exist "%install_root%\bin\%%F" goto :partial_stage_rollback_failed
@@ -488,6 +494,94 @@ if defined partial_stage_rollback (
 ) else if defined candidate_started start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%evidence%\recovery.log"
 if defined legacy_started start "" /wait "%system_bin%\msiexec.exe" /x "%legacy_msi%" /qn /norestart /L*v "%evidence%\legacy-recovery.log"
 exit /b 1
+
+:observe_rollback_service_only
+rem This control uses only the registered disposable service and the synthetic rollback fixture.
+set "rollback_control_report=%evidence%\partial-stage-rollback-service-control.txt"
+>"%rollback_control_report%" echo control=started || exit /b 1
+if exist "%rollback_link_path%" exit /b 1
+call :await_rollback_service running || exit /b 1
+set "rollback_previous_pid=%rollback_service_pid%"
+"%system_bin%\sc.exe" stop "%service_name%" >nul 2>&1 || exit /b 1
+call :await_rollback_service stopped "%rollback_previous_pid%" || exit /b 1
+call :observe_rollback_settings old_stopped
+copy /y "%rollback_expected_settings%" "%rollback_settings%" >nul || exit /b 1
+set "rollback_link=%rollback_link_path%"
+"%ComSpec%" /d /c mklink /H "%rollback_link_path%" "%rollback_settings%" >nul 2>&1 || exit /b 1
+call :observe_rollback_settings seeded || exit /b 1
+
+"%system_bin%\sc.exe" start "%service_name%" >nul 2>&1 || exit /b 1
+call :await_rollback_service running || exit /b 1
+if "%rollback_previous_pid%"=="%rollback_service_pid%" exit /b 1
+set "rollback_previous_pid=%rollback_service_pid%"
+call :observe_rollback_settings restarted
+rem Give the restarted process a bounded opportunity to flush asynchronous settings writes.
+"%system_bin%\ping.exe" -n 3 127.0.0.1 >nul
+call :read_rollback_service_pid || exit /b 1
+if not "%rollback_previous_pid%"=="%rollback_service_pid%" exit /b 1
+call :observe_rollback_settings running_settled
+"%system_bin%\sc.exe" stop "%service_name%" >nul 2>&1 || exit /b 1
+call :await_rollback_service stopped "%rollback_previous_pid%" || exit /b 1
+call :observe_rollback_settings restopped
+
+del /f /q "%rollback_link%" >nul 2>&1 || exit /b 1
+if exist "%rollback_link_path%" exit /b 1
+set "rollback_link="
+if exist "%rollback_settings%" del /f /q "%rollback_settings%" >nul 2>&1
+call :observe_rollback_settings cleaned
+if exist "%rollback_settings%" exit /b 1
+"%system_bin%\sc.exe" start "%service_name%" >nul 2>&1 || exit /b 1
+call :await_rollback_service running || exit /b 1
+if "%rollback_previous_pid%"=="%rollback_service_pid%" exit /b 1
+set "rollback_previous_pid=%rollback_service_pid%"
+"%system_bin%\ping.exe" -n 3 127.0.0.1 >nul
+call :read_rollback_service_pid || exit /b 1
+if not "%rollback_previous_pid%"=="%rollback_service_pid%" exit /b 1
+>>"%rollback_control_report%" echo control=complete || exit /b 1
+exit /b 0
+
+:await_rollback_service
+set /a rollback_service_wait=0
+:poll_rollback_service
+if "%~1"=="stopped" (
+    "%package_dir%\src\unittests\platform\WindowsMsiAccessProbe.exe" --rollback-service-stopped "%install_root%" "%~2" >nul 2>&1 && exit /b 0
+) else (
+    call :read_rollback_service_pid && exit /b 0
+)
+if %rollback_service_wait% GEQ 20 exit /b 1
+"%system_bin%\ping.exe" -n 2 127.0.0.1 >nul
+set /a rollback_service_wait+=1
+goto :poll_rollback_service
+
+:read_rollback_service_pid
+set "rollback_service_pid="
+for /f "delims=" %%P in ('""%package_dir%\src\unittests\platform\WindowsMsiAccessProbe.exe" --rollback-service-pid "%install_root%""') do set "rollback_service_pid=%%P"
+if not defined rollback_service_pid exit /b 1
+exit /b 0
+
+:observe_rollback_settings
+set "rollback_observation_failed="
+call :classify_rollback_settings "%~1_settings" "%rollback_settings%" || set "rollback_observation_failed=1"
+call :classify_rollback_settings "%~1_alias" "%rollback_link_path%" || set "rollback_observation_failed=1"
+if defined rollback_observation_failed exit /b 1
+exit /b 0
+
+:classify_rollback_settings
+if not exist "%~2" (
+    >>"%rollback_control_report%" echo %~1=missing
+    exit /b 1
+)
+"%system_bin%\fc.exe" /b "%rollback_expected_settings%" "%~2" >nul 2>&1
+if errorlevel 2 (
+    >>"%rollback_control_report%" echo %~1=unreadable
+    exit /b 1
+)
+if errorlevel 1 (
+    >>"%rollback_control_report%" echo %~1=different
+    exit /b 1
+)
+>>"%rollback_control_report%" echo %~1=match || exit /b 1
+exit /b 0
 
 :cleanup_partial_stage_rollback
 if defined rollback_link if exist "%rollback_link%" del /f /q "%rollback_link%" >nul 2>&1
