@@ -93,6 +93,88 @@ class WindowsMsiOccupancyContract(unittest.TestCase):
         self.assertIn('output.contains("NATIVE_ERROR_1610")', source)
         self.assertIn('hasControl(dialog, text, kError1610)', source)
 
+    def test_record_shape_diagnostic_has_explicit_batch_scope(self):
+        raw = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_bytes()
+        self.assertTrue(raw.isascii())
+        self.assertNotIn(b"\n", raw.replace(b"\r\n", b""))
+        batch = raw.decode("ascii")
+        self.assertIn('if /i "%~1"=="--occupancy-rm-shape" goto :occupancy_rm_shape_arguments', batch)
+        self.assertIn(r'%RUNNER_TEMP%\synergy-msi-rm-shape-evidence', batch)
+        self.assertIn('--disposable-rm-shape "%package%" "%occupancy_digest%"', batch)
+        trial = batch.split("\r\n:occupancy_rm_shape_trial\r\n", 1)[1].split("\r\n:occupancy_cleanup\r\n", 1)[0]
+        self.assertIn(r'> "%evidence%\rm-shape-report.txt" 2> "%evidence%\rm-shape-stderr.txt"', trial)
+        self.assertIn('echo cleanup=pass', batch)
+        self.assertIn('if /i not "%RUNNER_OS%"=="Windows" goto :unsafe_host', batch)
+        self.assertIn('if /i not "%RUNNER_ENVIRONMENT%"=="github-hosted" goto :unsafe_host', batch)
+
+    def test_record_shape_snapshot_runs_only_on_hosted_windows_and_publishes_only_the_report(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        opt_in = workflow.split("      inspect-msi-rm-shape:\n", 1)[1].split("      release-notes-zh:", 1)[0]
+        self.assertIn("default: false", opt_in)
+        self.assertIn("type: boolean", opt_in)
+        validate = workflow.split("      - name: Require an isolated Windows snapshot for RM diagnostics", 1)[1].split(
+            "      - name:", 1)[0]
+        for option in ("inputs['inspect-msi-rm-shape']", "inputs['package-type'] != 'snapshot'",
+                       "inputs.platform != 'windows'", "inputs['verify-msi-occupancy']",
+                       "inputs['verify-msi-error-1610']"):
+            self.assertIn(option, validate)
+        windows = workflow.split("  build-windows:\n", 1)[1].split("  build-macos:\n", 1)[0]
+        self.assertIn("runs-on: windows-2022", windows)
+        trial = windows.split("      - name: Inspect the Windows MSI Restart Manager record shape", 1)[1].split(
+            "      - name:", 1)[0]
+        for gate in ("github.event_name == 'workflow_dispatch'", "inputs['package-type'] == 'snapshot'",
+                     "inputs.platform == 'windows'", "inputs['inspect-msi-rm-shape']",
+                     "!inputs['verify-msi-occupancy']", "!inputs['verify-msi-error-1610']",
+                     "runner.os == 'Windows'", "runner.environment == 'github-hosted'",
+                     "steps.windows_legacy_msi.outcome == 'success'"):
+            self.assertIn(gate, trial)
+        self.assertIn("--target WindowsMsiOccupancyProbe", trial)
+        self.assertIn("file_digest", trial)
+        self.assertIn("--occupancy-rm-shape", trial)
+        self.assertEqual(workflow.count("--occupancy-rm-shape"), 1)
+        preserve = windows.split("      - name: Preserve the sanitized Windows MSI record shape report", 1)[1].split(
+            "      - name:", 1)[0]
+        self.assertIn("steps.windows_msi_rm_shape_trial.outcome != 'skipped'", preserve)
+        paths = [line.strip() for line in preserve.splitlines() if "path:" in line or "runner.temp" in line]
+        self.assertEqual(paths, [
+            "path: ${{ runner.temp }}/synergy-msi-rm-shape-evidence/rm-shape-report.txt",
+        ])
+
+    def test_record_shape_cancels_the_classic_files_in_use_fallback(self):
+        source = (ROOT / "src/unittests/platform/WindowsMsiOccupancyProbe.cpp").read_text()
+        callback = source.split("int CALLBACK installerGuard", 1)[1].split("int installUi", 1)[0]
+        fallback = callback.split("message == INSTALLMESSAGE_FILESINUSE", 1)[1].split("return IDCANCEL;", 1)[0]
+        self.assertIn("RM_SHAPE_CLASSIC_FALLBACK", fallback)
+        self.assertIn("INSTALLLOGMODE_RMFILESINUSE | INSTALLLOGMODE_FILESINUSE", source)
+        self.assertIn("!classicFallback", source)
+
+    def test_record_shape_authenticates_before_bounded_reads_and_always_cancels(self):
+        source = (ROOT / "src/unittests/platform/WindowsMsiOccupancyProbe.cpp").read_text()
+        capture = source.split("void reportRmShape", 1)[1].split("int CALLBACK installerGuard", 1)[0]
+        self.assertLess(capture.index("scopedHolder(context"), capture.index("MsiRecordGetFieldCount"))
+        self.assertIn("constexpr UINT maxFields = 8", capture)
+        self.assertIn("recordSlot(record, 0", capture)
+        self.assertIn("qMin(count, maxFields)", capture)
+        callback = source.split("if (context->describeRmShape)", 1)[1].split("holderMatchesRecord", 1)[0]
+        self.assertIn("reportRmShape", callback)
+        self.assertIn("return IDCANCEL;", callback)
+        self.assertNotIn("return IDNO;", callback)
+        self.assertNotIn("return IDOK;", callback)
+        slot = source.split("const char *recordSlot(", 1)[1].split("void reportRmShape", 1)[0]
+        self.assertEqual(slot.count("MsiRecordGetStringW("), 1)
+        self.assertIn("wchar_t value[256]", slot)
+        self.assertIn('return "other";', slot)
+
+    def test_record_shape_artifact_is_an_exact_allowlisted_frame(self):
+        source = (ROOT / "src/unittests/platform/WindowsMsiOccupancyProbe.cpp").read_text()
+        filter_code = source.split("QByteArray validatedRmShape", 1)[1].split("QStringList installerArguments", 1)[0]
+        self.assertIn("rm-shape count=", filter_code)
+        self.assertIn("omitted|empty|pid|title|resource|image|other", filter_code)
+        self.assertIn("if (!shape.isEmpty()", filter_code)
+        self.assertIn("validatedRmShape(output)", source)
+        self.assertIn("RM_SHAPE_DUPLICATE", source)
+        self.assertNotIn("puts(output.constData())", source)
+
 
 if __name__ == "__main__":
     unittest.main()
