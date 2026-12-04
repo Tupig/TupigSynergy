@@ -93,6 +93,41 @@ class WindowsMsiOccupancyContract(unittest.TestCase):
         self.assertIn('output.contains("NATIVE_ERROR_1610")', source)
         self.assertIn('hasControl(dialog, text, kError1610)', source)
 
+    def test_error_1610_accepts_only_the_observed_eight_fields_after_scoping(self):
+        source = (ROOT / "src/unittests/platform/WindowsMsiOccupancyProbe.cpp").read_text()
+        match = source.split("bool soleOwnedRmFields(", 1)[1].split("enum class ProbeMode", 1)[0]
+        self.assertIn("fields.size() == static_cast<qsizetype>(kOwnedRmFieldCount)", match)
+        self.assertIn("fields[0] == QString::number(holderPid)", match)
+        self.assertIn("fields[1] == expected", match)
+        self.assertIn("std::all_of(fields.cbegin() + 2, fields.cend()", match)
+        self.assertIn("field.isEmpty()", match)
+        self.assertIn("kOwnedRmFieldCount = 8", source)
+        reader = source.split("bool holderMatchesRecord(", 1)[1].split("const char *recordSlot(", 1)[0]
+        self.assertIn("fieldCount != kOwnedRmFieldCount", reader)
+        self.assertLess(reader.index("scopedHolder(context"), reader.index("checkedRmField(record"))
+        rejection = reader.split("if (!value)", 1)[1].split("fields.append", 1)[0]
+        self.assertIn("RM_RECORD_READ_REJECTED", rejection)
+        self.assertIn("return false;", rejection)
+
+    def test_error_1610_rejects_classic_fallback_and_never_converts_read_failure_to_empty(self):
+        source = (ROOT / "src/unittests/platform/WindowsMsiOccupancyProbe.cpp").read_text()
+        callback = source.split("int CALLBACK installerGuard", 1)[1].split("int installUi", 1)[0]
+        fallback = callback.split("if (message == INSTALLMESSAGE_FILESINUSE)", 1)[1].split(
+            "if (message == INSTALLMESSAGE_RMFILESINUSE)", 1
+        )[0]
+        self.assertIn("context->sawRmRecord = true", fallback)
+        self.assertIn("RM_SCOPE_REJECTED", fallback)
+        self.assertIn("return IDCANCEL;", fallback)
+        read = source.split("std::optional<QString> checkedRmField(", 1)[1].split("bool holderMatchesRecord(", 1)[0]
+        self.assertEqual(read.count("MsiRecordGetStringW("), 1)
+        self.assertIn("!= ERROR_SUCCESS", read)
+        self.assertIn("length >= 256", read)
+        self.assertIn(r"value[length] != L'\0'", read)
+        self.assertIn("return std::nullopt;", read)
+        install = source.split("int installUi(", 1)[1].split("struct WindowSet", 1)[0]
+        self.assertIn("const bool guardRm = mode != ProbeMode::Occupancy", install)
+        self.assertIn("INSTALLLOGMODE_RMFILESINUSE | INSTALLLOGMODE_FILESINUSE", install)
+
     def test_record_shape_diagnostic_has_explicit_batch_scope(self):
         raw = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_bytes()
         self.assertTrue(raw.isascii())
@@ -161,8 +196,8 @@ class WindowsMsiOccupancyContract(unittest.TestCase):
         self.assertNotIn("return IDNO;", callback)
         self.assertNotIn("return IDOK;", callback)
         slot = source.split("const char *recordSlot(", 1)[1].split("void reportRmShape", 1)[0]
-        self.assertEqual(slot.count("MsiRecordGetStringW("), 1)
-        self.assertIn("wchar_t value[256]", slot)
+        self.assertIn("checkedRmField(record, field)", slot)
+        self.assertIn("wchar_t value[256]", source)
         self.assertIn('return "other";', slot)
 
     def test_record_shape_artifact_is_an_exact_allowlisted_frame(self):

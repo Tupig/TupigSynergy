@@ -190,12 +190,13 @@ bool ownedHolderProcess(HANDLE process)
          );
 }
 
+constexpr UINT kOwnedRmFieldCount = 8;
+
 bool soleOwnedRmFields(const QStringList &fields, const QString &expected, DWORD holderPid)
 {
-  const auto pid = QString::number(holderPid);
-  return !expected.isEmpty() && holderPid != 0 &&
-         (fields == QStringList{expected} || fields == QStringList{expected, pid} ||
-          fields == QStringList{pid, expected});
+  return fields.size() == static_cast<qsizetype>(kOwnedRmFieldCount) && !expected.isEmpty() && holderPid != 0 &&
+         fields[0] == QString::number(holderPid) && fields[1] == expected &&
+         std::all_of(fields.cbegin() + 2, fields.cend(), [](const QString &field) { return field.isEmpty(); });
 }
 
 enum class ProbeMode
@@ -231,10 +232,23 @@ std::optional<QString> scopedHolder(const InstallerContext &context, const QStri
   return name;
 }
 
+std::optional<QString> checkedRmField(MSIHANDLE record, UINT field)
+{
+  wchar_t value[256];
+  std::fill_n(value, 256, L'\1');
+  DWORD length = 256;
+  // A null field can read back as an empty string. A missing terminator, short
+  // buffer, or any other read failure must never become an empty participant slot.
+  if (MsiRecordGetStringW(record, field, value, &length) != ERROR_SUCCESS || length >= 256 || value[length] != L'\0') {
+    return std::nullopt;
+  }
+  return QString::fromWCharArray(value, length);
+}
+
 bool holderMatchesRecord(const InstallerContext &context, MSIHANDLE record)
 {
   const auto fieldCount = MsiRecordGetFieldCount(record);
-  if (fieldCount < 1 || fieldCount > 2) {
+  if (fieldCount != kOwnedRmFieldCount) {
     std::puts("RM_RECORD_SHAPE_REJECTED");
     return false;
   }
@@ -244,8 +258,18 @@ bool holderMatchesRecord(const InstallerContext &context, MSIHANDLE record)
     return false;
   }
   QStringList fields;
+  // Slot 0 is MSI format metadata. Only the eight data slots describe participants.
   for (UINT field = 1; field <= fieldCount; ++field) {
-    fields.append(recordString(record, field));
+    const auto value = checkedRmField(record, field);
+    if (!value) {
+      std::puts("RM_RECORD_READ_REJECTED");
+      return false;
+    }
+    fields.append(*value);
+  }
+  if (WaitForSingleObject(context.holderProcess, 0) != WAIT_TIMEOUT) {
+    std::puts("RM_HOLDER_IDENTITY_REJECTED");
+    return false;
   }
   if (!soleOwnedRmFields(fields, *expected, context.holderPid)) {
     std::puts("RM_RECORD_IDENTITY_REJECTED");
@@ -259,12 +283,11 @@ const char *recordSlot(
     const QString &image
 )
 {
-  wchar_t value[256]{};
-  DWORD length = 256;
-  if (MsiRecordGetStringW(record, field, value, &length) != ERROR_SUCCESS || length >= 256) {
+  const auto value = checkedRmField(record, field);
+  if (!value) {
     return "other";
   }
-  const auto text = QString::fromWCharArray(value, length);
+  const auto &text = *value;
   if (text.isEmpty()) {
     return "empty";
   }
@@ -315,8 +338,9 @@ int CALLBACK installerGuard(void *data, UINT type, MSIHANDLE record)
 {
   const auto message = type & 0xFF000000;
   if (auto *context = static_cast<InstallerContext *>(data)) {
-    if (context->describeRmShape && message == INSTALLMESSAGE_FILESINUSE) {
-      std::puts("RM_SHAPE_CLASSIC_FALLBACK");
+    if (message == INSTALLMESSAGE_FILESINUSE) {
+      context->sawRmRecord = true;
+      std::puts(context->describeRmShape ? "RM_SHAPE_CLASSIC_FALLBACK" : "RM_SCOPE_REJECTED");
       std::fflush(stdout);
       return IDCANCEL;
     }
@@ -397,12 +421,13 @@ int installUi(const QString &package, const QString &expectedDigest, ProbeMode m
   }
   MsiSetInternalUI(INSTALLUILEVEL_FULL, nullptr);
   DWORD filter = INSTALLLOGMODE_ACTIONSTART;
-  if (context.describeRmShape) {
+  const bool guardRm = mode != ProbeMode::Occupancy;
+  if (guardRm) {
     filter |= INSTALLLOGMODE_RMFILESINUSE | INSTALLLOGMODE_FILESINUSE;
-  } else if (holderPid != 0) {
-    filter |= INSTALLLOGMODE_RMFILESINUSE | INSTALLLOGMODE_ERROR | INSTALLLOGMODE_WARNING | INSTALLLOGMODE_USER;
   }
-  const bool guardRm = context.describeRmShape || holderPid != 0;
+  if (mode == ProbeMode::Error1610 && holderPid != 0) {
+    filter |= INSTALLLOGMODE_ERROR | INSTALLLOGMODE_WARNING | INSTALLLOGMODE_USER;
+  }
   if (MsiSetExternalUIRecord(installerGuard, filter, guardRm ? &context : nullptr, nullptr) != ERROR_SUCCESS) {
     return failed("transaction-guard");
   }
@@ -718,11 +743,12 @@ bool runInstaller(
   if (error1610 && !guardControl) {
     std::printf(
         "error-1610: scope_rejected=%d holder_identity_rejected=%d holder_scope_rejected=%d "
-        "record_shape_rejected=%d record_identity_rejected=%d idno_sent=%d native_1610=%d chinese_error=%d\n",
+        "record_shape_rejected=%d record_read_rejected=%d record_identity_rejected=%d idno_sent=%d "
+        "native_1610=%d chinese_error=%d\n",
         output.contains("RM_SCOPE_REJECTED"), output.contains("RM_HOLDER_IDENTITY_REJECTED"),
         output.contains("RM_HOLDER_SCOPE_REJECTED"), output.contains("RM_RECORD_SHAPE_REJECTED"),
-        output.contains("RM_RECORD_IDENTITY_REJECTED"), output.contains("SCOPED_RM_IDNO"),
-        output.contains("NATIVE_ERROR_1610"), sawError1610
+        output.contains("RM_RECORD_READ_REJECTED"), output.contains("RM_RECORD_IDENTITY_REJECTED"),
+        output.contains("SCOPED_RM_IDNO"), output.contains("NATIVE_ERROR_1610"), sawError1610
     );
   }
   std::printf(
@@ -735,8 +761,9 @@ bool runInstaller(
          output.contains("INSTALLER_EXIT 1602") && !output.contains("UNEXPECTED_TRANSACTION_ACTION") &&
          (guardControl ? output.contains("TRANSACTION_GUARD") : cancelQueued && !output.contains("TRANSACTION_GUARD")
          ) &&
-         (!error1610 || guardControl ||
-          (sawError1610 && output.contains("SCOPED_RM_IDNO") && !output.contains("RM_SCOPE_REJECTED")));
+         (!error1610 ||
+          (!output.contains("RM_SCOPE_REJECTED") &&
+           (guardControl ? !output.contains("SCOPED_RM_IDNO") : sawError1610 && output.contains("SCOPED_RM_IDNO"))));
 }
 
 } // namespace
