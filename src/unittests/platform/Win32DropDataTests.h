@@ -37,6 +37,8 @@ private Q_SLOTS:
   // Writer / round-trip
   void buildDropFileBlockRoundTrips();
   void buildDropFileBlockRejectsEmpty();
+  void dropDataObjectTransfersIndependentFileLists();
+  void dropTargetCapturesFinalPayload();
 
 private:
   //! Build a `CF_HDROP` block the way Windows lays one out.
