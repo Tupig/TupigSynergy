@@ -454,15 +454,35 @@ void R3MotionContractTests::buttonStandardActivation()
   auto *animation = button->findChild<QVariantAnimation *>("buttonFeedbackAnimation");
   QVERIFY(animation);
   QCOMPARE(animation->duration(), 110);
-  auto *overlay = button->findChild<QWidget *>("buttonFeedbackOverlay");
+  QPointer<QWidget> overlay = button->findChild<QWidget *>("buttonFeedbackOverlay");
   QVERIFY(overlay);
   QVERIFY(overlay->testAttribute(Qt::WA_TransparentForMouseEvents));
+  QCOMPARE(animation->state(), QAbstractAnimation::Running);
+
+  // A late event-loop wake-up can skip all interior animation times.
+  // Sample the real widget on a controlled clock before resuming normal playback.
+  animation->pause();
+  animation->setCurrentTime(0);
+  const auto start = button->grab().toImage();
+  animation->setCurrentTime(animation->duration() / 2);
+  const auto interior = button->grab().toImage();
+  animation->setCurrentTime(0);
+  animation->resume();
+
   trace.record(ButtonTraceEvent::CaptureEntry);
   const auto frames = collectFrames(*button, 180);
   trace.collecting = false;
   summarizeButtonFrames(trace, frames, activation);
   saveFrames(frames, activation);
-  QVERIFY2(hasIntermediate(frames), "Standard activation must paint a non-endpoint feedback frame");
+  QTRY_VERIFY_WITH_TIMEOUT(overlay.isNull(), 1000);
+  const auto end = button->grab().toImage();
+  saveFrames({start, interior, end}, activation + QStringLiteral("-controlled"));
+  const auto startDifference = differentFramePixels(interior, start);
+  const auto endDifference = differentFramePixels(interior, end);
+  qInfo().nospace() << "MD3 controlled activation=" << activation << " startDiff=" << startDifference
+                    << " endDiff=" << endDifference;
+  QVERIFY2(startDifference > 0, "Standard activation interior frame must differ from the starting image");
+  QVERIFY2(endDifference > 0, "Standard activation interior frame must differ from the completed image");
   QCOMPARE(clicked.count(), 1);
   QCOMPARE(button->geometry(), geometry);
   QCOMPARE(QApplication::focusWidget(), focus);
