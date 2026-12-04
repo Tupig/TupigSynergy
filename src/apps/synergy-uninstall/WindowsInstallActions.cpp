@@ -141,6 +141,17 @@ bool trustedNode(const path &location, PSID trustedInstaller, bool checkContents
       FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr
   ));
   if (file.valid()) {
+    std::array<wchar_t, 32768> finalPath{};
+    const auto finalLength = GetFinalPathNameByHandleW(
+        file.get(), finalPath.data(), static_cast<DWORD>(finalPath.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS
+    );
+    const std::wstring expected = L"\\\\?\\" + location.native();
+    if (!finalLength || finalLength >= finalPath.size() ||
+        CompareStringOrdinal(
+            finalPath.data(), static_cast<int>(finalLength), expected.c_str(), static_cast<int>(expected.size()), TRUE
+        ) != CSTR_EQUAL) {
+      return false;
+    }
     return trustedHandle(file.get(), trustedInstaller, checkContents, checkInheritance);
   }
   const auto error = GetLastError();
@@ -166,20 +177,34 @@ bool trustedTree(const path &root, PSID trustedInstaller)
   return !error;
 }
 
-bool trustedInstallRoot(MSIHANDLE install)
+std::optional<path> transactionInstallRoot(MSIHANDLE install)
 {
   std::wstring target(32768, L'\0');
   DWORD size = static_cast<DWORD>(target.size());
   if (MsiGetTargetPathW(install, L"INSTALL_ROOT", target.data(), &size) != ERROR_SUCCESS || !size ||
       size >= target.size()) {
-    return false;
+    return std::nullopt;
   }
   target.resize(size);
   const path normalized = path(target).lexically_normal();
   const path root = normalized.has_filename() ? normalized : normalized.parent_path();
+  return root.empty() ? std::nullopt : std::optional<path>(root);
+}
+
+bool samePath(const path &left, const path &right)
+{
+  const auto leftText = left.native();
+  const auto rightText = right.native();
+  return CompareStringOrdinal(
+             leftText.c_str(), static_cast<int>(leftText.size()), rightText.c_str(), static_cast<int>(rightText.size()),
+             TRUE
+         ) == CSTR_EQUAL;
+}
+
+bool trustedInstallRoot(const path &root, bool allowMissing = false)
+{
   const path drive = root.root_path();
-  if (!root.is_absolute() || drive.native().size() != 3 ||
-      CompareStringOrdinal(root.filename().c_str(), -1, kProductDirectory, -1, TRUE) != CSTR_EQUAL ||
+  if (!root.is_absolute() || drive.native().size() != 3 || root == drive ||
       GetDriveTypeW(drive.c_str()) != DRIVE_FIXED) {
     return false;
   }
@@ -206,7 +231,7 @@ bool trustedInstallRoot(MSIHANDLE install)
       const auto error = GetLastError();
       // If the child still has to be created, an ordinary user must not be
       // able to get there first and substitute a junction or directory.
-      valid = (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) &&
+      valid = allowMissing && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) &&
               trustedNode(current, trustedInstaller, true, true);
       break;
     }
@@ -221,6 +246,12 @@ bool trustedInstallRoot(MSIHANDLE install)
   }
   LocalFree(trustedInstaller);
   return valid;
+}
+
+bool trustedInstallRoot(MSIHANDLE install)
+{
+  const auto root = transactionInstallRoot(install);
+  return root && trustedInstallRoot(*root, true);
 }
 
 std::wstring installerProperty(MSIHANDLE install, const wchar_t *key)
@@ -248,10 +279,7 @@ path registeredRoot(const std::wstring &productCode)
   location.resize(size);
   const path root = path(location).lexically_normal();
   const auto directory = root.has_filename() ? root : root.parent_path();
-  return directory.is_absolute() &&
-                 CompareStringOrdinal(directory.filename().c_str(), -1, kProductDirectory, -1, TRUE) == CSTR_EQUAL
-             ? directory
-             : path{};
+  return directory.is_absolute() ? directory : path{};
 }
 
 bool isRelatedProduct(const std::wstring &productCode)
@@ -279,6 +307,17 @@ path knownFolder(REFKNOWNFOLDERID identity)
 }
 
 bool plainFilePath(const path &location);
+
+enum class DataRemovalSelectionFailure
+{
+  None,
+  UnrelatedProduct,
+  RegisteredRoot,
+  TargetMismatch,
+  VolumeRoot,
+  UnprotectedRoot,
+  CandidateEnumeration
+};
 
 bool registeredLocalProfiles(std::set<path> &profiles)
 {
@@ -367,17 +406,32 @@ bool addInstalledAccountFiles(std::set<path> &files, const path &directory, bool
   return !error;
 }
 
-bool selectedFiles(MSIHANDLE install, std::set<path> &files)
+bool selectedFiles(MSIHANDLE install, std::set<path> &files, DataRemovalSelectionFailure &failure)
 {
   const auto predecessor = installerProperty(install, L"WIX_UPGRADE_DETECTED");
   const bool fullUninstall =
       installerProperty(install, L"SYNERGY_REMOVE_DATA") == L"1" && installerProperty(install, L"REMOVE") == L"ALL";
   const auto productCode = fullUninstall ? installerProperty(install, L"ProductCode") : predecessor;
   if (!isRelatedProduct(productCode)) {
+    failure = DataRemovalSelectionFailure::UnrelatedProduct;
     return false;
   }
   const auto root = registeredRoot(productCode);
   if (root.empty()) {
+    failure = DataRemovalSelectionFailure::RegisteredRoot;
+    return false;
+  }
+  const auto target = transactionInstallRoot(install);
+  if (!target || !samePath(*target, root)) {
+    failure = DataRemovalSelectionFailure::TargetMismatch;
+    return false;
+  }
+  if (root == root.root_path()) {
+    failure = DataRemovalSelectionFailure::VolumeRoot;
+    return false;
+  }
+  if (!trustedInstallRoot(root)) {
+    failure = DataRemovalSelectionFailure::UnprotectedRoot;
     return false;
   }
 
@@ -388,8 +442,12 @@ bool selectedFiles(MSIHANDLE install, std::set<path> &files)
       files.insert(root / L"user/shared/service-input" / name);
     }
     addKnownLogs(files, root / L"logs/service");
-    return addInstalledAccountFiles(files, root / L"user/accounts", false) &&
-           addInstalledAccountFiles(files, root / L"logs/accounts", true);
+    const bool selected = addInstalledAccountFiles(files, root / L"user/accounts", false) &&
+                          addInstalledAccountFiles(files, root / L"logs/accounts", true);
+    if (!selected) {
+      failure = DataRemovalSelectionFailure::CandidateEnumeration;
+    }
+    return selected;
   }
 
   std::error_code error;
@@ -400,6 +458,7 @@ bool selectedFiles(MSIHANDLE install, std::set<path> &files)
   const auto profile = knownFolder(FOLDERID_Profile);
   const auto windows = knownFolder(FOLDERID_Windows);
   if (error || programData.empty() || profile.empty() || windows.empty()) {
+    failure = DataRemovalSelectionFailure::CandidateEnumeration;
     return false;
   }
   // Do not follow filenames found in settings. The original user-selected
@@ -414,6 +473,7 @@ bool selectedFiles(MSIHANDLE install, std::set<path> &files)
   }
   std::set<path> profiles{profile};
   if (!registeredLocalProfiles(profiles)) {
+    failure = DataRemovalSelectionFailure::CandidateEnumeration;
     return false;
   }
   for (const auto &registeredProfile : profiles) {
@@ -712,6 +772,37 @@ UINT cleanupError(MSIHANDLE install, INSTALLMESSAGE severity = INSTALLMESSAGE_ER
   );
 }
 
+UINT prepareError(MSIHANDLE install, const wchar_t *reason)
+{
+  if (const MSIHANDLE record = MsiCreateRecord(0)) {
+    MsiRecordSetStringW(record, 0, reason);
+    MsiProcessMessage(install, INSTALLMESSAGE_INFO, record);
+    MsiCloseHandle(record);
+  }
+  return cleanupError(install);
+}
+
+const wchar_t *selectionFailureReason(DataRemovalSelectionFailure failure)
+{
+  switch (failure) {
+  case DataRemovalSelectionFailure::UnrelatedProduct:
+    return L"DATA_REMOVAL_PREPARE_REJECT:unrelated-product";
+  case DataRemovalSelectionFailure::RegisteredRoot:
+    return L"DATA_REMOVAL_PREPARE_REJECT:registered-root";
+  case DataRemovalSelectionFailure::TargetMismatch:
+    return L"DATA_REMOVAL_PREPARE_REJECT:target-mismatch";
+  case DataRemovalSelectionFailure::VolumeRoot:
+    return L"DATA_REMOVAL_PREPARE_REJECT:volume-root";
+  case DataRemovalSelectionFailure::UnprotectedRoot:
+    return L"DATA_REMOVAL_PREPARE_REJECT:unprotected-root";
+  case DataRemovalSelectionFailure::CandidateEnumeration:
+    return L"DATA_REMOVAL_PREPARE_REJECT:candidate-enumeration";
+  case DataRemovalSelectionFailure::None:
+    return L"DATA_REMOVAL_PREPARE_REJECT:selection";
+  }
+  return L"DATA_REMOVAL_PREPARE_REJECT:selection";
+}
+
 UINT runRemoval(MSIHANDLE install, RemovalPhase phase)
 {
   const auto pending = decodeRemoval(install);
@@ -731,8 +822,8 @@ extern "C" __declspec(dllexport) UINT WINAPI ValidateInstallRoot(MSIHANDLE insta
   }
   return reportInstallFailure(
       install, PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE
-                   ? L"请选择本地磁盘上名为 TuPig Synergy 的安装文件夹。安装目录必须支持权限保护，而且仅管理员可修改。"
-                   : L"Choose a TuPig Synergy folder on a local drive with Windows permissions. Only administrators "
+                   ? L"请选择本地磁盘上受 Windows 权限保护的安装文件夹。仅管理员可修改安装目录。"
+                   : L"Choose an installation folder on a local drive with Windows permissions. Only administrators "
                      L"may modify the installation directory."
   );
 }
@@ -740,35 +831,36 @@ extern "C" __declspec(dllexport) UINT WINAPI ValidateInstallRoot(MSIHANDLE insta
 extern "C" __declspec(dllexport) UINT WINAPI PrepareDataRemoval(MSIHANDLE install)
 {
   std::set<path> files;
-  if (!selectedFiles(install, files)) {
-    return cleanupError(install);
+  DataRemovalSelectionFailure selectionFailure = DataRemovalSelectionFailure::None;
+  if (!selectedFiles(install, files, selectionFailure)) {
+    return prepareError(install, selectionFailureReason(selectionFailure));
   }
   if (files.empty()) {
     return ERROR_SUCCESS;
   }
   if (!installerProperty(install, L"RollbackDisabled").empty() ||
       !installerProperty(install, L"DISABLEROLLBACK").empty()) {
-    return cleanupError(install);
+    return prepareError(install, L"DATA_REMOVAL_PREPARE_REJECT:rollback-disabled");
   }
   GUID guid{};
   std::array<wchar_t, 39> id{};
   if (FAILED(CoCreateGuid(&guid)) || StringFromGUID2(guid, id.data(), static_cast<int>(id.size())) == 0) {
-    return cleanupError(install);
+    return prepareError(install, L"DATA_REMOVAL_PREPARE_REJECT:guid");
   }
   std::wstring data = id.data();
   data.append(1, L'\n');
   for (const auto &file : files) {
     if (!plainFilePath(file)) {
-      return cleanupError(install);
+      return prepareError(install, L"DATA_REMOVAL_PREPARE_REJECT:candidate-path");
     }
     data.append(file.native()).append(1, L'\n');
   }
   if (data.size() >= 32768) {
-    return cleanupError(install);
+    return prepareError(install, L"DATA_REMOVAL_PREPARE_REJECT:payload-size");
   }
   for (auto *key : {L"RollbackDataRemoval", L"StageDataRemoval", L"CommitDataRemoval"}) {
     if (MsiSetPropertyW(install, key, data.c_str()) != ERROR_SUCCESS) {
-      return cleanupError(install);
+      return prepareError(install, L"DATA_REMOVAL_PREPARE_REJECT:deferred-property");
     }
   }
   return ERROR_SUCCESS;

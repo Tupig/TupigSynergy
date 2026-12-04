@@ -1820,6 +1820,30 @@ class GitHubDeliverySuccessorContract(unittest.TestCase):
 class MsiDataRemovalTableContractTests(unittest.TestCase):
     """Exercise the read-only data-removal MSI-table verifier with isolated tables."""
 
+    def test_data_removal_checks_the_protected_registered_root_instead_of_its_name(self):
+        # The native MSI scenario installs under custom names. This source
+        # contract also protects the identity checks used to select that root.
+        actions = (ROOT / "src/apps/synergy-uninstall/WindowsInstallActions.cpp").read_text()
+        registered_root = actions.split("path registeredRoot", 1)[1].split("bool isRelatedProduct", 1)[0]
+        self.assertNotIn("directory.filename()", registered_root)
+        self.assertIn("return directory.is_absolute() ? directory : path{};", registered_root)
+        selection = actions.split("bool selectedFiles", 1)[1].split("bool plainFilePath", 1)[0]
+        self.assertIn("!target || !samePath(*target, root)", selection)
+        self.assertIn("!trustedInstallRoot(root)", selection)
+        self.assertIn("DataRemovalSelectionFailure::VolumeRoot", selection)
+        self.assertIn("isRelatedProduct(productCode)", selection)
+        self.assertIn("bool allowMissing = false", actions)
+        self.assertIn("GetFinalPathNameByHandleW", actions)
+        self.assertIn("FILE_NAME_NORMALIZED | VOLUME_NAME_DOS", actions)
+        validate_root = actions.split("UINT WINAPI ValidateInstallRoot", 1)[1].split("UINT WINAPI PrepareDataRemoval", 1)[0]
+        self.assertNotIn("named TuPig Synergy", validate_root)
+        self.assertNotIn("名为 TuPig Synergy", validate_root)
+        prepare = actions.split("UINT WINAPI PrepareDataRemoval", 1)[1].split("UINT WINAPI RollbackDataRemoval", 1)[0]
+        for label in ("unrelated-product", "registered-root", "target-mismatch", "volume-root", "unprotected-root"):
+            self.assertIn("DATA_REMOVAL_PREPARE_REJECT:" + label, actions)
+        self.assertNotIn("root.native()", prepare)
+        self.assertNotIn("productCode", prepare)
+
     def test_wix_embeds_the_existing_data_removal_transaction_and_packages_its_dll(self):
         patch = (ROOT / "deploy/windows/wix-patch.xml.in").read_text()
         deployment = (ROOT / "deploy/windows/deploy.cmake").read_text()
