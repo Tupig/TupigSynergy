@@ -1876,7 +1876,8 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
                 encoding="ascii",
             )
 
-        def fixture(directory, bad_stage_condition=False, stage_before_upgrade_removal=False, leaked_profile_path=False):
+        def fixture(directory, bad_stage_condition=False, stage_before_upgrade_removal=False, leaked_profile_path=False,
+                    bad_hidden_target=False):
             directory.mkdir()
             properties = [("SecureCustomProperties", "INSTALL_ROOT;SYNERGY_REMOVE_DATA"),
                           ("MsiHiddenProperties", "RollbackDataRemoval;StageDataRemoval;CommitDataRemoval")]
@@ -1886,12 +1887,14 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
                         properties)
             write_table(directory, "Binary", ("Name", "Data"), ("s72", "v0"),
                         (("SynergyInstallActions", "#fixture"),))
-            write_table(directory, "CustomAction", ("Action", "Type", "Source", "Target"),
-                        ("s72", "i2", "S64", "S255"), (
-                            ("PrepareDataRemoval", "1", "SynergyInstallActions", "PrepareDataRemoval"),
-                            ("RollbackDataRemoval", "3361", "SynergyInstallActions", "RollbackDataRemoval"),
-                            ("StageDataRemoval", "3105", "SynergyInstallActions", "StageDataRemoval"),
-                            ("CommitDataRemoval", "3617", "SynergyInstallActions", "CommitDataRemoval"),
+            # Match the schema emitted by WiX for the shipped Windows MSI.
+            write_table(directory, "CustomAction", ("Action", "Type", "Source", "Target", "ExtendedType"),
+                        ("s72", "i2", "S72", "S255", "I4"), (
+                            ("SetARPINSTALLLOCATION", "51", "ARPINSTALLLOCATION", "[INSTALL_ROOT]", ""),
+                            ("PrepareDataRemoval", "1", "SynergyInstallActions", "PrepareDataRemoval", ""),
+                            ("RollbackDataRemoval", "11521", "SynergyInstallActions", "RollbackDataRemoval", ""),
+                            ("StageDataRemoval", "3105" if bad_hidden_target else "11265", "SynergyInstallActions", "StageDataRemoval", ""),
+                            ("CommitDataRemoval", "11777", "SynergyInstallActions", "CommitDataRemoval", ""),
                         ))
             stage_condition = 'SYNERGY_REMOVE_DATA="1"' if bad_stage_condition else "StageDataRemoval"
             write_table(directory, "InstallExecuteSequence", ("Action", "Condition", "Sequence"),
@@ -1925,6 +1928,8 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
             fixture(bad_condition, bad_stage_condition=True)
             fixture(bad_order, stage_before_upgrade_removal=True)
             fixture(leaked_path, leaked_profile_path=True)
+            bad_type = root / "bad-hidden-target"
+            fixture(bad_type, bad_hidden_target=True)
             accepted = verify(positive)
             rejected_condition = verify(bad_condition)
             rejected_order = verify(bad_order)
@@ -1936,6 +1941,9 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
             self.assertIn("sequence", rejected_order.stdout + rejected_order.stderr)
             self.assertNotEqual(rejected_path.returncode, 0, rejected_path.stdout + rejected_path.stderr)
             self.assertIn("absolute path", rejected_path.stdout + rejected_path.stderr)
+            rejected_type = verify(bad_type)
+            self.assertNotEqual(rejected_type.returncode, 0, rejected_type.stdout + rejected_type.stderr)
+            self.assertIn("invalid native CustomAction/StageDataRemoval", rejected_type.stdout + rejected_type.stderr)
 
 
 if __name__ == "__main__":
