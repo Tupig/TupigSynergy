@@ -90,6 +90,13 @@ elseif(APPLE)
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
   )
   create_test(
+    NAME OSXKeyOutputFlagsTests
+    DEPENDS platform
+    LIBS base arch
+    SOURCE OSXKeyOutputFlagsTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
+  create_test(
     NAME OSXKeyResourceTests
     DEPENDS platform
     LIBS app
