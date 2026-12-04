@@ -3,6 +3,12 @@ permissions:
   contents: read
 on:
   workflow_dispatch:
+    inputs:
+      inspect-private-clipboard:
+        description: "Measure the synthetic clipboard probe in a disposable private Windows station."
+        default: false
+        required: false
+        type: boolean
   pull_request:
     branches: [main]
     paths:
@@ -11,6 +17,8 @@ on:
       - scripts/ci/windows-coverage-baseline.bat
       - scripts/ci/windows-coverage-entry.cmake
       - scripts/ci/windows-coverage-objects.cmake
+      - scripts/ci/windows-coverage-private-clipboard.bat
+      - scripts/ci/windows-coverage-private-clipboard.cmake
 jobs:
   windows-coverage:
     runs-on: windows-2022
@@ -35,6 +43,7 @@ jobs:
           qt-version: 6.10.3
           vcpkg-triplet: x64-windows-release
       - name: Build and test coverage baseline
+        id: windows_coverage_baseline
         shell: cmd
         env:
           SYNERGY_CI_VCPKG_CONFIG: ${{ steps.get-deps.outputs.vcpkg-cmake-config }}
@@ -61,3 +70,32 @@ jobs:
             build-coverage/src/unittests/test-results/ConfigReadTests.txt
             build-coverage/src/unittests/test-results/SocketMultiplexerTests.txt
           if-no-files-found: warn
+
+      - name: Measure private Windows clipboard coverage
+        if: >-
+          ${{ github.event_name == 'workflow_dispatch' && inputs['inspect-private-clipboard'] &&
+              steps.windows_coverage_baseline.outcome == 'success' }}
+        id: private_clipboard_coverage
+        shell: cmd
+        timeout-minutes: 15
+        run: scripts\ci\windows-coverage-private-clipboard.bat --hosted-private-clipboard
+      - name: Upload private Windows clipboard coverage status
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs['inspect-private-clipboard'] }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-private-clipboard-coverage-status
+          path: build-coverage/clipboard-coverage/result.txt
+          if-no-files-found: ignore
+      - name: Upload private Windows clipboard coverage evidence
+        if: ${{ steps.private_clipboard_coverage.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-private-clipboard-coverage-evidence
+          path: |
+            build-coverage/clipboard-coverage/objects.tsv
+            build-coverage/clipboard-coverage/line-delta.tsv
+            build-coverage/clipboard-coverage/summary.txt
+            build-coverage/clipboard-coverage/clipboard-native-*.profraw
+            build-coverage/clipboard-coverage/clipboard-only.profdata
+            build-coverage/clipboard-coverage/merged-entry-clipboard.profdata
+          if-no-files-found: error

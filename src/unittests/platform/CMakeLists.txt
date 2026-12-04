@@ -127,6 +127,15 @@ if(WIN32)
   target_compile_definitions(WindowsMsiOccupancyProbe PRIVATE NOMINMAX UNICODE _UNICODE)
   target_link_libraries(WindowsMsiOccupancyProbe PRIVATE Qt::Core msi rstrtmgr user32)
 
+  # Explicit isolated probe. It never joins default CTest or the product payload.
+  add_executable(WindowsPrivateClipboardProbe EXCLUDE_FROM_ALL WindowsPrivateClipboardProbe.cpp)
+  set_target_properties(WindowsPrivateClipboardProbe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+  target_compile_definitions(WindowsPrivateClipboardProbe PRIVATE NOMINMAX UNICODE _UNICODE)
+  target_link_libraries(WindowsPrivateClipboardProbe PRIVATE platform base arch advapi32 bcrypt user32)
+  if(MINGW)
+    target_link_options(WindowsPrivateClipboardProbe PRIVATE -municode)
+  endif()
+
   # The disposable MSI verifier calls this executable explicitly after installation.
   add_executable(WindowsMsiAccessProbe WindowsMsiAccessProbe.cpp)
   set_target_properties(WindowsMsiAccessProbe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
