@@ -1887,9 +1887,10 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
         self.assertTrue(cmake, "MSI table fixture requires CMake")
         verifier = ROOT / "scripts/ci/verify-msi-install-root.cmake"
 
-        def write_table(directory, name, columns, types, rows):
+        def write_table(directory, name, columns, types, rows, codepage=None):
+            metadata = (name, columns[0]) if codepage is None else (codepage, name, columns[0])
             (directory / (name + ".idt")).write_text(
-                "\t".join(columns) + "\n" + "\t".join(types) + "\n" + name + "\t" + columns[0] + "\n" +
+                "\t".join(columns) + "\n" + "\t".join(types) + "\n" + "\t".join(metadata) + "\n" +
                 "\n".join("\t".join(row) for row in rows) + "\n",
                 encoding="ascii",
             )
@@ -1897,12 +1898,13 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
         def fixture(directory, bad_stage_condition=False, stage_before_upgrade_removal=False, leaked_profile_path=False,
                     bad_hidden_target=False):
             directory.mkdir()
-            properties = [("SecureCustomProperties", "INSTALL_ROOT;SYNERGY_REMOVE_DATA"),
+            properties = [("ARPCONTACT", "https://github.com/Tupig/Tupig_synergy/issues"),
+                          ("SecureCustomProperties", "INSTALL_ROOT;SYNERGY_REMOVE_DATA"),
                           ("MsiHiddenProperties", "CommitDataRemoval;RollbackDataRemoval;StageDataRemoval")]
             if leaked_profile_path:
                 properties.append(("RollbackDataRemoval", r"C:\\Users\\fixture\\AppData\\Roaming\\TuPig Synergy"))
             write_table(directory, "Property", ("Property", "Value"), ("s72", "l0"),
-                        properties)
+                        properties, codepage="936")
             write_table(directory, "Binary", ("Name", "Data"), ("s72", "v0"),
                         (("SynergyInstallActions", "#fixture"),))
             # Match the schema emitted by WiX for the shipped Windows MSI.
@@ -1971,6 +1973,16 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
             rejected_unmasked = verify(unmasked)
             self.assertNotEqual(rejected_unmasked.returncode, 0)
             self.assertIn("property is not hidden: StageDataRemoval", " ".join(rejected_unmasked.stderr.split()))
+            bad_metadata = root / "bad-metadata"
+            shutil.copytree(positive, bad_metadata)
+            property_table = bad_metadata / "Property.idt"
+            property_table.write_text(
+                property_table.read_text().replace("936\tProperty\tProperty", "936\tProperty\tOtherKey"),
+                encoding="ascii",
+            )
+            rejected_metadata = verify(bad_metadata)
+            self.assertNotEqual(rejected_metadata.returncode, 0)
+            self.assertIn("invalid native Property metadata", rejected_metadata.stderr)
 
 
 if __name__ == "__main__":

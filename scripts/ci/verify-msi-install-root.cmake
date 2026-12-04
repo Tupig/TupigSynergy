@@ -14,6 +14,8 @@ function(_removal_table_rows directory table header types key result)
     message(FATAL_ERROR "MSI_DATA_REMOVAL_CONTRACT malformed native ${table} export")
   endif()
   list(POP_FRONT rows observed_header observed_types observed_key)
+  # MsiDatabaseExport prefixes the table/key row of localizable tables with a code page.
+  string(REGEX REPLACE "^[0-9]+\t" "" observed_key "${observed_key}")
   if(NOT observed_header STREQUAL header OR NOT observed_types STREQUAL types OR NOT observed_key STREQUAL key)
     message(FATAL_ERROR "MSI_DATA_REMOVAL_CONTRACT invalid native ${table} metadata")
   endif()
@@ -46,7 +48,7 @@ function(_removal_reject_actual_paths table rows)
     # The evidence tables must describe the MSI schema and action labels only.
     # Runtime CustomActionData is intentionally never exported: it can contain
     # the account profiles discovered on the target machine.
-    if(row MATCHES "[A-Za-z]:[/\\\\]")
+    if(row MATCHES "(^|[^A-Za-z0-9_])[A-Za-z]:[/\\\\]")
       message(FATAL_ERROR "MSI_DATA_REMOVAL_CONTRACT native ${table} export contains an absolute path")
     endif()
   endforeach()
