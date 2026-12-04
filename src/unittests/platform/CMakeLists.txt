@@ -3,6 +3,14 @@
 
 if (WIN32)
   create_test(
+    NAME WindowsInstalledLogsTests
+    DEPENDS common
+    SOURCE WindowsInstalledLogsTests.cpp
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+  )
+  set_tests_properties(WindowsInstalledLogsTests PROPERTIES TIMEOUT 90)
+
+  create_test(
     NAME MSWindowsClipboardTests
     DEPENDS platform
     LIBS base arch
