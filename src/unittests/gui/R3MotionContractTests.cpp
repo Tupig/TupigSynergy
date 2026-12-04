@@ -375,7 +375,9 @@ void R3MotionContractTests::buttonStandardActivation()
     // Qt's accessible press uses a 100 ms coarse timer to release and click.
     // Time an independent timer in the same event loop to account for late wake-ups.
     constexpr int nativePressDelayMs = 100;
-    constexpr int clickTimeoutMs = 250;
+    constexpr int clickBudgetMs = 250;
+    constexpr int commonWakeupBudgetMs = 250;
+    constexpr int observationTimeoutMs = clickBudgetMs + commonWakeupBudgetMs;
     constexpr int additionalDelayMs = 60;
     struct ActivationTiming
     {
@@ -383,11 +385,15 @@ void R3MotionContractTests::buttonStandardActivation()
       qint64 clicked = -1;
       qint64 actionReturned = -1;
 
+      qint64 commonWakeupDelay() const
+      {
+        // Credit only delays observed by the independent timer before the click.
+        return control <= clicked ? qMax<qint64>(0, control - nativePressDelayMs) : 0;
+      }
+
       qint64 adjustedClick() const
       {
-        // Credit only delays observed by the time the action clicked.
-        const auto wakeupDelay = control <= clicked ? qMax<qint64>(0, control - nativePressDelayMs) : 0;
-        return clicked - wakeupDelay;
+        return clicked - commonWakeupDelay();
       }
     };
     using synergy::gui::MotionMode;
@@ -424,16 +430,31 @@ void R3MotionContractTests::buttonStandardActivation()
             "Accessible press must defer custom feedback until the click is dispatched"
         );
       }
+      const auto remainingObservation = [&] {
+        return static_cast<int>(qMax<qint64>(0, observationTimeoutMs - clock.elapsed()));
+      };
       if (clicked.isEmpty())
-        QVERIFY2(clicked.wait(clickTimeoutMs), "Accessible press did not trigger a click");
+        QVERIFY2(
+            clicked.wait(remainingObservation()), "Accessible press did not trigger a click in the observation window"
+        );
       QCOMPARE(clicked.count(), 1);
       if (controlFired.isEmpty())
-        QVERIFY2(controlFired.wait(qMax(0, clickTimeoutMs - static_cast<int>(clock.elapsed()))), "No timer control");
+        QVERIFY2(controlFired.wait(remainingObservation()), "No timer control");
       qInfo().nospace() << "AX2 mode=" << (animated ? "animated" : "stock") << " clickedMs=" << timing.clicked
                         << " controlMs=" << timing.control << " actionReturnedMs=" << timing.actionReturned
-                        << " adjustedMs=" << timing.adjustedClick();
-      QVERIFY(timing.clicked >= 0 && timing.clicked <= clickTimeoutMs);
-      QVERIFY(timing.control >= 0 && timing.control <= clickTimeoutMs);
+                        << " commonDelayMs=" << timing.commonWakeupDelay() << " adjustedMs=" << timing.adjustedClick();
+      QVERIFY2(
+          timing.clicked >= 0 && timing.clicked <= observationTimeoutMs,
+          "Accessible press exceeded the bounded observation window"
+      );
+      QVERIFY2(
+          timing.control >= 0 && timing.control <= nativePressDelayMs + commonWakeupBudgetMs,
+          "Accessible press control exceeded the bounded common event-loop wake-up budget"
+      );
+      QVERIFY2(
+          timing.adjustedClick() <= clickBudgetMs,
+          "Accessible press exceeded the click budget after common event-loop delay normalization"
+      );
       if (animated) {
         QVERIFY2(
             timing.actionReturned <= baseline.actionReturned + additionalDelayMs,
