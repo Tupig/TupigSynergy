@@ -29,6 +29,11 @@ on:
           - "all"
           - windows
           - macos
+      verify-msi-occupancy:
+        description: "Run the disposable Chinese Windows Installer occupancy check for a snapshot."
+        required: false
+        default: false
+        type: boolean
       release-notes-zh:
         description: "Chinese release notes (required for releases). Use short Markdown bullets."
         required: false
@@ -625,6 +630,31 @@ jobs:
         shell: cmd
         timeout-minutes: 8
         run: scripts\ci\verify-msi-install-layout.bat --upgrade-no-argument build "%ProgramFiles%\TuPig Synergy MSI No Argument Upgrade Test" "%RUNNER_TEMP%\synergy-msi-no-argument-upgrade-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi"
+
+      - name: Verify the Chinese Windows MSI occupancy list
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' && inputs['verify-msi-occupancy'] && steps.windows_legacy_msi.outcome == 'success' }}
+        id: windows_occupancy_trial
+        shell: cmd
+        timeout-minutes: 8
+        run: |
+          "%SYNERGY_CI_CMAKE%" --build build --config Release --target WindowsMsiOccupancyProbe --parallel 4 || exit /b 1
+          python -B -c "from hashlib import file_digest; from pathlib import Path; msi, = Path('build').glob('*.msi'); print(file_digest(msi.open('rb'), 'sha256').hexdigest())" > "%RUNNER_TEMP%\synergy-occupancy-candidate.sha256" || exit /b 1
+          set /p "SYNERGY_OCCUPANCY_DIGEST="<"%RUNNER_TEMP%\synergy-occupancy-candidate.sha256"
+          call scripts\ci\verify-msi-install-layout.bat --occupancy-ui build "%ProgramFiles%\TuPig Synergy MSI Occupancy Test" "%RUNNER_TEMP%\synergy-msi-occupancy-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi" "%SYNERGY_OCCUPANCY_DIGEST%"
+          exit /b %ERRORLEVEL%
+
+      - name: Preserve Windows MSI occupancy evidence
+        if: ${{ always() && steps.windows_occupancy_trial.outcome != 'skipped' && github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' && inputs['verify-msi-occupancy'] }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-msi-occupancy-public-evidence
+          path: |
+            ${{ runner.temp }}/synergy-occupancy-candidate.sha256
+            ${{ runner.temp }}/synergy-msi-occupancy-evidence/occupancy-ui.txt
+            ${{ runner.temp }}/synergy-msi-occupancy-evidence/scenario-result.txt
+            ${{ runner.temp }}/synergy-msi-occupancy-evidence/occupancy-service-removed.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Preserve Windows MSI upgrade results
         if: ${{ always() }}
