@@ -166,6 +166,55 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
         self.assertNotIn("private token", evidence)
         self.assertNotIn("secret stdout", evidence)
 
+    def service_diagnostics(self):
+        return dict.fromkeys((
+            "daemon_connection_failed", "process_starting_seen", "process_started_seen",
+            "connection_listening_seen", "started_and_listening_seen", "process_started_current",
+            "connection_listening_current", "core_error_seen", "filetail_any_line", "filetail_start",
+            "log_scan_complete", "log_command_dispatched", "log_process_start_failed",
+            "log_environment_failed", "log_core_ipc_failed", "log_core_start",
+            "log_core_screen_bind_failed", "log_config_failed", "log_dpi_warning",
+            "native_sample_seen", "native_sample_failed", "native_child_seen",
+            "native_listener_seen", "native_unexpected_listener_seen",
+        ), False)
+
+    def test_service_failure_preserves_only_validated_booleans(self):
+        self.set_up_fixture()
+        facts = self.service_diagnostics()
+        facts["native_child_seen"] = True
+        facts["log_command_dispatched"] = True
+        calls = [
+            subprocess.CompletedProcess([], 0, self.fragment("desktop"), b""),
+            subprocess.CompletedProcess([], 1, json.dumps(facts).encode("ascii"),
+                                        b"FAILED authenticated-core-start\nraw private data\n"),
+        ]
+        with patch.object(self.runner.subprocess, "run", side_effect=calls):
+            self.assertFalse(self.run_fixture())
+        status = json.loads((self.evidence / "status.json").read_text(encoding="ascii"))
+        self.assertEqual(status["roles"]["service"]["start_diagnostics"], facts)
+        self.assertTrue(status["tools_removed"])
+        self.assertNotIn("raw private data", json.dumps(status))
+        self.assertFalse((self.evidence / "report.json").exists())
+
+    def test_service_diagnostics_reject_malformed_duplicate_or_sensitive_fields(self):
+        self.set_up_fixture()
+        valid = self.service_diagnostics()
+        raw = json.dumps(valid).encode("ascii")
+        cases = (
+            b"raw private data",
+            raw + b'\n{"private": true}',
+            b" " * 4096 + raw,
+            raw[:-1] + b', "native_child_seen": true}',
+            json.dumps(dict(valid, native_child_seen=1)).encode("ascii"),
+            json.dumps(dict(valid, native_child_seen=r"C:\private\path")).encode("ascii"),
+            json.dumps(dict(valid, token="private")).encode("ascii"),
+            json.dumps({key: value for key, value in valid.items() if key != "native_child_seen"}).encode("ascii"),
+        )
+        self.assertEqual(self.runner.parse_service_diagnostics(raw), valid)
+        for invalid in cases:
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(self.runner.parse_service_diagnostics(invalid))
+
     def test_driver_timeout_keeps_safe_status_and_cleans_owned_tools(self):
         self.set_up_fixture()
         timeout = subprocess.TimeoutExpired(["private argument"], 120, output=b"private output")

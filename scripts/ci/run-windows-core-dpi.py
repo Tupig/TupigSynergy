@@ -22,6 +22,17 @@ DRIVER_FAILURES = {
     "runtime-evidence", "service-baseline-idle", "service-fixture-cleanup", "service-input-cleanup-unconfirmed",
     "service-input-digest", "service-input-root", "service-stop-unconfirmed-inputs-retained",
 }
+SERVICE_DIAGNOSTIC_KEYS = {
+    "daemon_connection_failed", "process_starting_seen", "process_started_seen",
+    "connection_listening_seen", "started_and_listening_seen", "process_started_current",
+    "connection_listening_current", "core_error_seen", "filetail_any_line", "filetail_start",
+    "log_scan_complete", "log_command_dispatched", "log_process_start_failed",
+    "log_environment_failed", "log_core_ipc_failed", "log_core_start",
+    "log_core_screen_bind_failed", "log_config_failed", "log_dpi_warning",
+    "native_sample_seen", "native_sample_failed", "native_child_seen",
+    "native_listener_seen", "native_unexpected_listener_seen",
+}
+
 VERIFY = runpy.run_path(str(Path(__file__).with_name("verify-windows-core-dpi.py")))
 
 
@@ -148,6 +159,26 @@ def observe(driver, role, core_hash, env):
     return result, stages
 
 
+def parse_service_diagnostics(data):
+    def reject_duplicate_keys(items):
+        record = dict(items)
+        if len(record) != len(items):
+            raise ValueError("duplicate diagnostic key")
+        return record
+
+    if len(data) > 4096:
+        return None
+    try:
+        record = json.loads(data.decode("ascii"), object_pairs_hook=reject_duplicate_keys)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(record, dict) or set(record) != SERVICE_DIAGNOSTIC_KEYS:
+        return None
+    if not all(type(value) is bool for value in record.values()):
+        return None
+    return record
+
+
 def run_fixture(build, package, install, evidence):
     checked_path(evidence.parent, stat.S_ISDIR)
     evidence.mkdir()
@@ -178,6 +209,10 @@ def run_fixture(build, package, install, evidence):
             result, stages = observe(bin_dir / TOOLS[0], role, core_hash, env)
             diagnostics["roles"][role] = {"exit_code": result.returncode, "driver_stages": stages}
             if result.returncode:
+                if role == "service" and "authenticated-core-start" in stages:
+                    facts = parse_service_diagnostics(result.stdout)
+                    if facts is not None:
+                        diagnostics["roles"][role]["start_diagnostics"] = facts
                 raise FixtureFailure("driver-exit")
             fragment = json.loads(result.stdout)
             if not isinstance(fragment, dict) or set(fragment) != {"role", "evidence"} or fragment["role"] != role:

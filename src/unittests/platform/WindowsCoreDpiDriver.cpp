@@ -8,6 +8,7 @@
 #include "gui/core/CoreProcess.h"
 #include "gui/ipc/CoreIpcClient.h"
 #include "gui/ipc/DaemonIpcClient.h"
+#include "platform/FileIdentity.h"
 
 #include <QApplication>
 #include <QCryptographicHash>
@@ -16,18 +17,23 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalSocket>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QTcpServer>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTimer>
 #include <QUuid>
 
+#include <algorithm>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <string>
 
 #ifdef Q_OS_WIN
@@ -69,6 +75,128 @@ struct CoreLog
     started |= line.contains(QStringLiteral("server started successfully, waiting for clients"), Qt::CaseInsensitive);
     dpiWarning |= line.contains(QStringLiteral("SetProcessDpiAwarenessContext() failed"), Qt::CaseInsensitive);
   }
+};
+
+struct LogCursor
+{
+  synergy::platform::FileIdentity identity;
+  qint64 offset;
+};
+
+class StartupLogScan
+{
+public:
+  StartupLogScan(const QString &path, const QString &expectedDirectory) : m_target(path)
+  {
+    const QFileInfo target(path);
+    const auto parent = target.isDir() ? path : target.absolutePath();
+    if (expectedDirectory.compare(parent, Qt::CaseInsensitive) != 0 ||
+        QFileInfo(expectedDirectory).canonicalFilePath().compare(expectedDirectory, Qt::CaseInsensitive) != 0) {
+      m_target.clear();
+      return;
+    }
+    m_complete = visit([this](QFile &file, const synergy::platform::FileIdentity &identity) {
+      m_baseline.insert(file.fileName(), {identity, file.size()});
+      return true;
+    });
+  }
+
+  QJsonObject read()
+  {
+    constexpr qint64 maximumBytes = 128 * 1024;
+    qint64 remaining = maximumBytes;
+    qsizetype originalFilesSeen = 0;
+    QByteArray events;
+    const auto scan = visit([&](QFile &file, const synergy::platform::FileIdentity &identity) {
+      qint64 offset = 0;
+      const auto old = m_baseline.constFind(file.fileName());
+      if (old != m_baseline.cend()) {
+        ++originalFilesSeen;
+        if (old->identity != identity || file.size() < old->offset) {
+          return false;
+        }
+        offset = old->offset;
+      }
+      if (!file.seek(offset)) {
+        return false;
+      }
+      const auto append = file.read(remaining + 1);
+      if (append.size() > remaining || file.error() != QFile::NoError) {
+        return false;
+      }
+      remaining -= append.size();
+      events += append.toLower();
+      events += '\n';
+      return true;
+    });
+    return {
+        {"log_scan_complete", m_complete && scan && originalFilesSeen == m_baseline.size()},
+        {"log_command_dispatched",
+         events.contains("running command (elevated):") || events.contains("running command (not elevated):")},
+        {"log_process_start_failed",
+         events.contains("daemon failed to run command") || events.contains("daemon failed to start process")},
+        {"log_environment_failed", events.contains("could not create environment block")},
+        {"log_core_ipc_failed", events.contains("core ipc server failed to write its hello token") ||
+                                    events.contains("ipc server failed to listen")},
+        {"log_core_start", events.contains("server started successfully, waiting for clients")},
+        {"log_core_screen_bind_failed", events.contains("primary screen unavailable") ||
+                                            events.contains("failed to start server") ||
+                                            events.contains("cannot listen for clients")},
+        {"log_config_failed", events.contains("cannot apply watchdog command:") ||
+                                  events.contains("failed to load config:") ||
+                                  events.contains("cannot read configuration")},
+        {"log_dpi_warning", events.contains("setprocessdpiawarenesscontext() failed")},
+    };
+  }
+
+private:
+  template <class Action> bool visit(Action action) const
+  {
+    const QFileInfo target(m_target);
+    if (target.isSymLink() || target.isJunction() ||
+        target.canonicalFilePath().compare(m_target, Qt::CaseInsensitive)) {
+      return false;
+    }
+
+    QFileInfoList files;
+    if (target.isDir()) {
+      static const QRegularExpression segment(QStringLiteral("^[0-9]{14}(?:-[0-9]{2})?\\.log$"));
+      const QDir dir(m_target);
+      for (const auto &entry : dir.entryInfoList(QDir::Files, QDir::Name)) {
+        if (segment.match(entry.fileName()).hasMatch()) {
+          files.append(entry);
+        }
+      }
+    } else if (target.isFile()) {
+      files.append(target);
+    } else {
+      return false;
+    }
+    if (files.isEmpty() || files.size() > 16) {
+      return false;
+    }
+
+    bool complete = true;
+    for (const auto &fileInfo : files) {
+      if (fileInfo.isSymLink() || fileInfo.isJunction() ||
+          fileInfo.canonicalFilePath().compare(fileInfo.absoluteFilePath(), Qt::CaseInsensitive)) {
+        complete = false;
+        continue;
+      }
+      QFile file(fileInfo.absoluteFilePath());
+      if (!file.open(QIODevice::ReadOnly)) {
+        complete = false;
+        continue;
+      }
+      const auto identity = synergy::platform::fileIdentity(file);
+      complete &= identity && action(file, *identity);
+    }
+    return complete;
+  }
+
+  QString m_target;
+  QHash<QString, LogCursor> m_baseline;
+  bool m_complete = false;
 };
 
 struct StagedInput
@@ -269,6 +397,7 @@ int main(int argc, char **argv)
   DaemonIpcClient daemon;
   std::unique_ptr<synergy::gui::FileTail> serviceLog;
   QString reportedLogPath;
+  bool filetailAnyLine = false;
   if (service) {
     const auto logs = QFileInfo(bin.filePath(QStringLiteral("../logs/service"))).canonicalFilePath();
     QObject::connect(&daemon, &DaemonIpcClient::connected, &daemon, &DaemonIpcClient::requestLogPath);
@@ -283,6 +412,7 @@ int main(int argc, char **argv)
     }
     serviceLog = std::make_unique<synergy::gui::FileTail>(reportedLogPath);
     QObject::connect(serviceLog.get(), &synergy::gui::FileTail::newLine, &app, [&](const QString &line) {
+      filetailAnyLine = true;
       coreLog.observe(line);
     });
   }
@@ -292,8 +422,24 @@ int main(int argc, char **argv)
   bool requestedStop = false;
   bool ended = false;
   bool failed = false;
+  bool daemonConnectionFailed = false;
+  bool processStartingSeen = false;
+  bool processStartedSeen = false;
+  bool connectionListeningSeen = false;
+  bool startedAndListeningSeen = false;
+  const auto latchReadyStates = [&] {
+    const bool started = core.processState() == ProcessState::Started;
+    const bool listening = core.connectionState() == ConnectionState::Listening;
+    processStartedSeen |= started;
+    connectionListeningSeen |= listening;
+    startedAndListeningSeen |= started && listening;
+  };
+  QObject::connect(&core, &CoreProcess::daemonIpcClientConnectionFailed, &app, [&] { daemonConnectionFailed = true; });
+  QObject::connect(&core, &CoreProcess::connectionStateChanged, &app, latchReadyStates);
   QObject::connect(&core, &CoreProcess::error, &app, [&](auto) { failed = true; });
   QObject::connect(&core, &CoreProcess::processStateChanged, &app, [&](ProcessState state) {
+    processStartingSeen |= state == ProcessState::Starting;
+    latchReadyStates();
     if (!service && requestedStop && state == ProcessState::RetryPending) {
       QMetaObject::invokeMethod(&core, [&] { core.stop(mode); }, Qt::QueuedConnection);
     }
@@ -341,13 +487,81 @@ int main(int argc, char **argv)
     }
   });
 
+  std::optional<StartupLogScan> logScan;
+  QProcess sample;
+  QTimer sampleTimer;
+  bool nativeSampleSeen = false;
+  bool nativeSampleFailed = false;
+  bool nativeChildSeen = false;
+  bool nativeListenerSeen = false;
+  bool nativeUnexpectedListenerSeen = false;
+  if (service) {
+    logScan.emplace(reportedLogPath, QDir::cleanPath(bin.filePath(QStringLiteral("../logs/service"))));
+    QObject::connect(&sample, &QProcess::errorOccurred, &app, [&](auto) { nativeSampleFailed = true; });
+    QObject::connect(
+        &sample, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), &app,
+        [&](int code, QProcess::ExitStatus status) {
+          const auto bits = sample.readAllStandardOutput().trimmed();
+          sample.readAllStandardError();
+          if (code != 0 || status != QProcess::NormalExit || bits.size() != 4 ||
+              std::any_of(bits.cbegin(), bits.cend(), [](char bit) { return bit != '0' && bit != '1'; })) {
+            nativeSampleFailed = true;
+            return;
+          }
+          nativeSampleSeen = true;
+          nativeChildSeen |= bits[0] == '1';
+          nativeListenerSeen |= bits[1] == '1';
+          nativeUnexpectedListenerSeen |= bits[2] == '1';
+          nativeSampleFailed |= bits[3] == '0';
+        }
+    );
+    const auto sampleOnce = [&] {
+      if (sample.state() == QProcess::NotRunning) {
+        sample.start(
+            observer, {QStringLiteral("--disposable"), QStringLiteral("--service-sample"), QString::number(daemonPid),
+                       QString::number(port), image}
+        );
+      }
+    };
+    QObject::connect(&sampleTimer, &QTimer::timeout, &app, sampleOnce);
+    sampleOnce();
+    sampleTimer.start(250);
+  }
+
   core.setMode(Settings::Server);
   core.start(mode);
-  if (!waitUntil([&] {
-        return failed || (core.processState() == ProcessState::Started &&
-                          core.connectionState() == ConnectionState::Listening && coreLog.started);
-      }) ||
-      failed) {
+  const bool ready = waitUntil([&] {
+                       return failed || (core.processState() == ProcessState::Started &&
+                                         core.connectionState() == ConnectionState::Listening && coreLog.started);
+                     }) &&
+                     !failed;
+  sampleTimer.stop();
+  sample.blockSignals(true);
+  if (sample.state() != QProcess::NotRunning) {
+    nativeSampleFailed = true;
+    sample.kill();
+    sample.waitForFinished(500);
+  }
+  if (!ready) {
+    if (logScan) {
+      auto diagnostic = logScan->read();
+      diagnostic.insert("daemon_connection_failed", daemonConnectionFailed);
+      diagnostic.insert("process_starting_seen", processStartingSeen);
+      diagnostic.insert("process_started_seen", processStartedSeen);
+      diagnostic.insert("connection_listening_seen", connectionListeningSeen);
+      diagnostic.insert("started_and_listening_seen", startedAndListeningSeen);
+      diagnostic.insert("process_started_current", core.processState() == ProcessState::Started);
+      diagnostic.insert("connection_listening_current", core.connectionState() == ConnectionState::Listening);
+      diagnostic.insert("core_error_seen", failed);
+      diagnostic.insert("filetail_any_line", filetailAnyLine);
+      diagnostic.insert("filetail_start", coreLog.started);
+      diagnostic.insert("native_sample_seen", nativeSampleSeen);
+      diagnostic.insert("native_sample_failed", nativeSampleFailed);
+      diagnostic.insert("native_child_seen", nativeChildSeen);
+      diagnostic.insert("native_listener_seen", nativeListenerSeen);
+      diagnostic.insert("native_unexpected_listener_seen", nativeUnexpectedListenerSeen);
+      std::puts(QJsonDocument(diagnostic).toJson(QJsonDocument::Compact).constData());
+    }
     return fail("authenticated-core-start");
   }
 

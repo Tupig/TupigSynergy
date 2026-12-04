@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -80,36 +81,44 @@ QString processImage(HANDLE process)
   return QFileInfo(QString::fromWCharArray(path.data(), size)).canonicalFilePath();
 }
 
-bool noDaemonCore(DWORD daemon, const QString &image)
+std::optional<DWORD> daemonCorePid(DWORD daemon, const QString &image)
 {
   const auto snapshotHandle = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
   if (snapshotHandle == INVALID_HANDLE_VALUE) {
-    return false;
+    return std::nullopt;
   }
   const Handle snapshot(snapshotHandle, CloseHandle);
   PROCESSENTRY32W entry{};
   entry.dwSize = sizeof(entry);
   if (!Process32FirstW(snapshot.get(), &entry)) {
-    return false;
+    return std::nullopt;
   }
+  DWORD pid = 0;
   do {
     if (entry.th32ParentProcessID != daemon) {
       continue;
     }
     const Handle child(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID), CloseHandle);
     const auto path = child ? processImage(child.get()) : QString();
-    if (path.isEmpty() || path.compare(image, Qt::CaseInsensitive) == 0) {
-      return false;
+    if (path.isEmpty()) {
+      return std::nullopt;
+    }
+    if (path.compare(image, Qt::CaseInsensitive) == 0) {
+      if (pid != 0) {
+        return std::nullopt;
+      }
+      pid = entry.th32ProcessID;
     }
   } while (Process32NextW(snapshot.get(), &entry));
-  return GetLastError() == ERROR_NO_MORE_FILES;
+  return GetLastError() == ERROR_NO_MORE_FILES ? std::optional<DWORD>(pid) : std::nullopt;
 }
 
 enum class Listener
 {
   Missing,
   Exact,
-  Unexpected
+  Unexpected,
+  Unavailable
 };
 
 template <class Table, class Check> bool readTcpListeners(ULONG family, Check check)
@@ -142,22 +151,28 @@ template <class Table, class Check> bool readTcpListeners(ULONG family, Check ch
 Listener listenerState(DWORD &pid, quint16 port)
 {
   bool exact = false;
+  bool unexpected = false;
   const bool ipv4 = readTcpListeners<MIB_TCPTABLE_OWNER_PID>(AF_INET, [&](const auto &row) {
     if (ntohs(static_cast<u_short>(row.dwLocalPort)) != port) {
       return true;
     }
     if (row.dwOwningPid == 0 || (pid != 0 && row.dwOwningPid != pid) || row.dwLocalAddr != htonl(INADDR_LOOPBACK) ||
         exact) {
-      return false;
+      unexpected = true;
+      return true;
     }
     pid = row.dwOwningPid;
     exact = true;
     return true;
   });
   const bool ipv6 = readTcpListeners<MIB_TCP6TABLE_OWNER_PID>(AF_INET6, [&](const auto &row) {
-    return ntohs(static_cast<u_short>(row.dwLocalPort)) != port;
+    unexpected |= ntohs(static_cast<u_short>(row.dwLocalPort)) == port;
+    return true;
   });
   if (!ipv4 || !ipv6) {
+    return Listener::Unavailable;
+  }
+  if (unexpected) {
     return Listener::Unexpected;
   }
   return exact ? Listener::Exact : Listener::Missing;
@@ -185,11 +200,34 @@ int checkServiceIdle(const QStringList &args)
   const auto image = QFileInfo(args[4]).canonicalFilePath();
   const auto daemon = registeredDaemon();
   DWORD pid = 0;
-  if (!portOk || !port || image.isEmpty() || !daemon || !noDaemonCore(daemon, image) ||
+  if (!portOk || !port || image.isEmpty() || !daemon || daemonCorePid(daemon, image) != DWORD{0} ||
       listenerState(pid, port) != Listener::Missing || registeredDaemon() != daemon) {
     return fail("service-idle");
   }
   std::printf("%lu\n", static_cast<unsigned long>(daemon));
+  return 0;
+}
+
+int sampleServiceStart(const QStringList &args)
+{
+  bool parentOk = false;
+  bool portOk = false;
+  const auto parent = args[3].toUInt(&parentOk);
+  const auto port = args[4].toUShort(&portOk);
+  const auto image = QFileInfo(args[5]).canonicalFilePath();
+  if (!parentOk || !parent || !portOk || !port || image.isEmpty() || registeredDaemon() != parent) {
+    return fail("service-sample");
+  }
+  const auto child = daemonCorePid(parent, image);
+  if (!child || registeredDaemon() != parent) {
+    return fail("service-sample");
+  }
+  DWORD listenerPid = *child;
+  const auto listener = listenerState(listenerPid, port);
+  const bool exact = listener == Listener::Exact && *child != 0;
+  const bool unexpected = listener == Listener::Unexpected || (listener == Listener::Exact && *child == 0);
+  // Internal fixed-width flags only. Never serialize live process identities.
+  std::printf("%d%d%d%d\n", *child != 0, exact, unexpected, listener != Listener::Unavailable);
   return 0;
 }
 
@@ -201,6 +239,9 @@ int main(int argc, char **argv)
   const auto args = app.arguments();
   if (args.size() == 5 && args[1] == QStringLiteral("--disposable") && args[2] == QStringLiteral("--service-idle")) {
     return checkServiceIdle(args);
+  }
+  if (args.size() == 6 && args[1] == QStringLiteral("--disposable") && args[2] == QStringLiteral("--service-sample")) {
+    return sampleServiceStart(args);
   }
   if (args.size() != 7 || args[1] != QStringLiteral("--disposable") ||
       (args[2] != QStringLiteral("desktop") && args[2] != QStringLiteral("service"))) {
