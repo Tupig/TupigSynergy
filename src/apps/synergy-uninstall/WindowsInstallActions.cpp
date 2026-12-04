@@ -562,10 +562,6 @@ public:
   {
     return m_valid;
   }
-  HANDLE handle() const
-  {
-    return m_handles.back()->get();
-  }
 
 private:
   std::vector<std::unique_ptr<FileHandle>> m_handles;
@@ -605,15 +601,17 @@ bool renameKnownFile(const path &source, const path &target, DataRemovalFailure 
     failure = DataRemovalFailure::TargetParent;
     return false;
   }
-  const auto name = target.filename().native();
+  // Use the fully qualified Win32 form while both ancestor chains remain pinned.
+  auto destination = target;
+  const auto &name = destination.make_preferred().native();
   const auto nameBytes = name.size() * sizeof(wchar_t);
-  const auto size = sizeof(FILE_RENAME_INFO) + nameBytes;
+  const auto size = offsetof(FILE_RENAME_INFO, FileName) + nameBytes + sizeof(wchar_t);
   auto buffer = std::make_unique<std::byte[]>(size);
   auto *details = reinterpret_cast<FILE_RENAME_INFO *>(buffer.get());
   details->ReplaceIfExists = FALSE;
-  details->RootDirectory = to.handle();
+  details->RootDirectory = nullptr;
   details->FileNameLength = static_cast<DWORD>(nameBytes);
-  std::memcpy(details->FileName, name.data(), nameBytes);
+  std::memcpy(details->FileName, name.c_str(), nameBytes + sizeof(wchar_t));
   // Keep the original file ACL for rollback. The staged directory permits
   // access only to SYSTEM and Administrators. Refuse replacement on rollback.
   if (SetFileInformationByHandle(file.get(), FileRenameInfo, details, static_cast<DWORD>(size))) {

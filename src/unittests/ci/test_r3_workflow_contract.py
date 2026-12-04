@@ -1862,6 +1862,23 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
         self.assertNotIn("CustomActionData", runtime_diagnostics)
         self.assertNotIn("GetLastError", runtime_diagnostics)
 
+    def test_data_removal_uses_a_pinned_absolute_win32_rename(self):
+        actions = (ROOT / "src/apps/synergy-uninstall/WindowsInstallActions.cpp").read_text()
+        pinned = actions.split("class PinnedParent", 1)[1].split("bool renameKnownFile", 1)[0]
+        self.assertIn("if (!plainFilePath(item))", pinned)
+        self.assertIn("FILE_SHARE_READ", pinned)
+        self.assertNotIn("FILE_SHARE_DELETE", pinned)
+        self.assertIn("FILE_FLAG_OPEN_REPARSE_POINT", pinned)
+        self.assertIn("FILE_ATTRIBUTE_REPARSE_POINT", pinned)
+        rename = actions.split("bool renameKnownFile", 1)[1].split("struct PendingRemoval", 1)[0]
+        self.assertIn("const PinnedParent from(source);", rename)
+        self.assertIn("const PinnedParent to(target);", rename)
+        self.assertIn("info.nNumberOfLinks != 1", rename)
+        self.assertIn("details->ReplaceIfExists = FALSE;", rename)
+        self.assertIn("details->RootDirectory = nullptr;", rename)
+        self.assertIn("destination.make_preferred().native()", rename)
+        self.assertIn("SetFileInformationByHandle(file.get(), FileRenameInfo", rename)
+
     def test_wix_embeds_the_existing_data_removal_transaction_and_packages_its_dll(self):
         patch = (ROOT / "deploy/windows/wix-patch.xml.in").read_text()
         deployment = (ROOT / "deploy/windows/deploy.cmake").read_text()
