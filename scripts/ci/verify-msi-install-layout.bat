@@ -8,9 +8,11 @@ set "legacy_started="
 set "candidate_started="
 set "candidate_no_argument="
 set "occupancy_ui="
+set "occupancy_error_1610="
 if /i "%~1"=="--upgrade-disposable" goto :upgrade_arguments
 if /i "%~1"=="--upgrade-no-argument" goto :upgrade_no_argument
 if /i "%~1"=="--occupancy-ui" goto :occupancy_arguments
+if /i "%~1"=="--occupancy-error-1610" goto :occupancy_1610_arguments
 if /i not "%~1"=="--disposable" goto :usage
 if not "%~5"=="" goto :usage
 goto :common_arguments
@@ -36,6 +38,16 @@ if /i not "%GITHUB_ACTIONS%"=="true" goto :unsafe_host
 if /i not "%~f3"=="%ProgramFiles%\TuPig Synergy MSI Occupancy Test" goto :unsafe_host
 if not defined RUNNER_TEMP goto :unsafe_host
 if /i not "%~f4"=="%RUNNER_TEMP%\synergy-msi-occupancy-evidence" goto :unsafe_host
+goto :occupancy_inputs
+
+:occupancy_1610_arguments
+if /i not "%GITHUB_ACTIONS%"=="true" goto :unsafe_host
+if /i not "%~f3"=="%ProgramFiles%\TuPig Synergy MSI Error 1610 Test" goto :unsafe_host
+if not defined RUNNER_TEMP goto :unsafe_host
+if /i not "%~f4"=="%RUNNER_TEMP%\synergy-msi-error-1610-evidence" goto :unsafe_host
+set "occupancy_error_1610=1"
+
+:occupancy_inputs
 if "%~5"=="" goto :usage
 if "%~6"=="" goto :usage
 if not "%~7"=="" goto :usage
@@ -213,7 +225,14 @@ exit /b 0
 :occupancy_trial
 set "stage=occupancy_ui"
 set "candidate_started=1"
+if defined occupancy_error_1610 goto :occupancy_1610_trial
 "%package_dir%\src\unittests\platform\WindowsMsiOccupancyProbe.exe" --disposable "%package%" "%occupancy_digest%" > "%evidence%\occupancy-ui.txt" 2>&1 || goto :failed
+goto :occupancy_cleanup
+
+:occupancy_1610_trial
+"%package_dir%\src\unittests\platform\WindowsMsiOccupancyProbe.exe" --disposable-1610 "%package%" "%occupancy_digest%" > "%evidence%\occupancy-ui.txt" 2>&1 || goto :failed
+
+:occupancy_cleanup
 set "candidate_started="
 set "stage=legacy_occupancy_recovery"
 call :await_running_service "%evidence%\legacy-service-post-ui.txt" || goto :failed
@@ -385,4 +404,5 @@ echo Usage: %~nx0 --disposable package-directory custom-install-directory eviden
 echo Usage: %~nx0 --upgrade-disposable package-directory custom-install-directory evidence-directory official-2.1.23-msi
 echo Usage: %~nx0 --upgrade-no-argument package-directory custom-install-directory evidence-directory official-2.1.23-msi
 echo Usage: %~nx0 --occupancy-ui package-directory fixed-occupancy-install-directory evidence-directory official-2.1.23-msi candidate-sha256
+echo Usage: %~nx0 --occupancy-error-1610 package-directory fixed-1610-install-directory evidence-directory official-2.1.23-msi candidate-sha256
 exit /b 2
