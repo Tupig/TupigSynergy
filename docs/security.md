@@ -80,9 +80,9 @@ those assets have no attestation. The next release build will.
 
 The workflow also starts a Release build every day at 08:23 China time (UTC+8; cron `23 0 * * *` in UTC). It does not compile or publish when tag `v<X.Y.Z>` already records that commit.
 
-The portable Windows archive does not contain `synergy-daemon.exe`. The daemon
-is a separate process installed by the MSI. Nothing in this tree registers
-the Windows service by itself.
+The portable Windows archive contains `synergy.exe` for desktop GUI and core
+roles, but does not register its `--service` role. The MSI alone registers the
+Windows service; nothing in this tree registers it by itself.
 
 Every distributed package carries the third-party runtime libraries, Qt
 plugins, CRT and license notices its applications need; a build runner's
@@ -162,7 +162,7 @@ gh attestation verify <file> --repo Tupig/Tupig_synergy
 
 工作流每天 8:23（北京时间，UTC+8；cron 是 UTC 的 `23 0 * * *`）也会启动一次 Release 构建。标签 `v<X.Y.Z>` 已经记下这次提交时，不编译、不发布。
 
-Windows 便携包不含 `synergy-daemon.exe`。daemon 是独立进程，由 MSI 安装。本仓库没有任何代码自行注册 Windows 服务。
+Windows 便携包包含 GUI 与 core 角色所用的 `synergy.exe`，但不会注册其 `--service` 角色。Windows 服务只由 MSI 注册；本仓库没有任何代码自行注册服务。
 
 每个交付包都内置其应用所需的第三方运行库、Qt 插件、CRT 与许可声明；构建机的搜索路径不得为缺失依赖兜底。包验证会解包到一次性载荷目录，逐个检查 PE/Mach-O/ELF 依赖与目标架构，并在隔离设置下启动 GUI、core 与 TLS 路径。Windows MSI 验证是只读的 WiX 5.0.2 source/data 导出审计：不执行 `msiexec /a`、不安装服务、不运行自定义操作。Flatpak 交付是包含 app、runtime 与 extensions 的离线 OSTree 仓库归档（按架构提供）。
 
@@ -171,7 +171,7 @@ Windows 便携包不含 `synergy-daemon.exe`。daemon 是独立进程，由 MSI 
 ### 其他边界
 
 - 拖放传文件默认关闭（`fileTransfer/enabled`）。
-- `synergy-daemon` 可以把 core 启动到 Windows 安全桌面。UAC 和登录界面需要这个能力，所以 daemon 保持独立进程。
+- `synergy.exe --service` 可以把 core 启动到 Windows 安全桌面。UAC 和登录界面需要这个能力；服务与 GUI/core 仍是独立进程。
 - `.github/workflows/codeql.yml` 在 push、pull request 和每周定时跑代码扫描。
 - Dependabot 安全更新、secret scanning 和 push protection 已开启。
 

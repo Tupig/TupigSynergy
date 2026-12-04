@@ -64,7 +64,7 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
         for field in ("log_scan_complete", "log_core_start", "log_dpi_warning"):
             self.assertIn('serviceLogEvidence.value("' + field + '")', runtime)
 
-    def test_package_audit_binds_reconstructed_core_and_msi(self):
+    def test_package_audit_binds_reconstructed_image_and_msi(self):
         script = (ROOT / "scripts/ci/verify-package-windows.cmake").read_text(encoding="utf-8")
         extraction = script.index('_msi64_payload("${_extract}/payload")')
         self.assertIn("dpi-runtime-inputs.txt", script)
@@ -72,7 +72,7 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
         self.assertLess(extraction, receipt)
         self.assertIn('file(SHA256 "${_package}" _dpi_msi_before)', script[:extraction])
         self.assertIn('file(SHA256 "${_package}" _dpi_msi_after)', script[extraction:receipt])
-        self.assertIn('file(SHA256 "${_core}" _dpi_core_sha256)', script[extraction:receipt])
+        self.assertIn('file(SHA256 "${_app}" _dpi_image_sha256)', script[extraction:receipt])
 
     def set_up_fixture(self):
         self.assertTrue(HELPER.is_file(), "phase runner missing")
@@ -87,16 +87,16 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
         self.package.parent.mkdir()
         self.package.write_bytes(b"fixture msi")
         audit = self.build / "package-verification" / self.package.name
-        core = audit / "payload/install/bin/synergy-core.exe"
-        core.parent.mkdir(parents=True)
-        core.write_bytes(b"fixture core")
-        self.msi_hash, self.core_hash = digest(self.package), digest(core)
-        (audit / "dpi-runtime-inputs.txt").write_text(f"{self.msi_hash}\n{self.core_hash}\n", encoding="ascii")
-        self.core = core
+        image = audit / "payload/install/bin/synergy.exe"
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b"fixture image")
+        self.msi_hash, self.image_hash = digest(self.package), digest(image)
+        (audit / "dpi-runtime-inputs.txt").write_text(f"{self.msi_hash}\n{self.image_hash}\n", encoding="ascii")
+        self.image = image
         self.install = work / "install"
         self.bin = self.install / "bin"
         self.bin.mkdir(parents=True)
-        (self.bin / "synergy-core.exe").write_bytes(core.read_bytes())
+        (self.bin / "synergy.exe").write_bytes(image.read_bytes())
         (self.bin / "synergy.install").touch()
         self.tools = self.build / "src/unittests/platform"
         self.tools.mkdir(parents=True)
@@ -119,7 +119,7 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
         evidence = {
             "authenticated_start": True, "authenticated_stop": True,
             "startup_seen": True, "dpi_warning": False,
-            "probe": {"pid": 123, "parent_pid": 234, "port": 34567, "image_sha256": self.core_hash,
+            "probe": {"pid": 123, "parent_pid": 234, "port": 34567, "image_sha256": self.image_hash,
                       "dpi_context": "PerMonitorV2", "exit_code": 0, "listener_removed": True},
         }
         if role == "service":
@@ -131,10 +131,10 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
         calls = []
 
         def invoke(args, **options):
-            name, disposable, role, core_hash = args
+            name, disposable, role, image_hash = args
             calls.append(role)
             self.assertEqual(name, self.bin / "WindowsCoreDpiDriver.exe")
-            self.assertEqual((disposable, core_hash), ("--disposable", self.core_hash))
+            self.assertEqual((disposable, image_hash), ("--disposable", self.image_hash))
             self.assertEqual(options["cwd"], self.bin)
             self.assertEqual(options["env"]["PATH"], f"{self.system / 'System32'};{self.system}")
             self.assertFalse({"QT_QPA_PLATFORM", "QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "GH_TOKEN"}
@@ -145,22 +145,22 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
         with patch.object(self.runner.subprocess, "run", side_effect=invoke):
             self.assertTrue(self.run_fixture())
         self.assertEqual(calls, ["desktop", "service"])
-        self.assertEqual({p.name for p in self.bin.iterdir()}, {"synergy-core.exe", "synergy.install"})
+        self.assertEqual({p.name for p in self.bin.iterdir()}, {"synergy.exe", "synergy.install"})
         report = json.loads((self.evidence / "report.json").read_text(encoding="ascii"))
-        self.assertEqual((report["source"], report["package_sha256"], report["core_sha256"]),
-                         (SHA, self.msi_hash, self.core_hash))
+        self.assertEqual((report["source"], report["package_sha256"], report["image_sha256"]),
+                         (SHA, self.msi_hash, self.image_hash))
         self.assertNotIn("private unrelated", "".join(p.read_text(encoding="ascii") for p in self.evidence.iterdir()))
 
-    def test_msi_or_core_mismatch_stops_before_staging(self):
-        for changed in ("msi", "core"):
+    def test_msi_or_image_mismatch_stops_before_staging(self):
+        for changed in ("msi", "image"):
             with self.subTest(changed=changed):
                 self.set_up_fixture()
-                target = self.package if changed == "msi" else self.core
+                target = self.package if changed == "msi" else self.image
                 target.write_bytes(b"unexpected bytes")
                 with patch.object(self.runner.subprocess, "run") as invoke:
                     self.assertFalse(self.run_fixture())
                 invoke.assert_not_called()
-                self.assertEqual({p.name for p in self.bin.iterdir()}, {"synergy-core.exe", "synergy.install"})
+                self.assertEqual({p.name for p in self.bin.iterdir()}, {"synergy.exe", "synergy.install"})
 
     def test_rejects_existing_tools_without_touching_them(self):
         self.set_up_fixture()
@@ -181,7 +181,7 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
         ]
         with patch.object(self.runner.subprocess, "run", side_effect=calls):
             self.assertFalse(self.run_fixture())
-        self.assertEqual({p.name for p in self.bin.iterdir()}, {"synergy-core.exe", "synergy.install"})
+        self.assertEqual({p.name for p in self.bin.iterdir()}, {"synergy.exe", "synergy.install"})
         self.assertTrue((self.evidence / "desktop.json").is_file())
         self.assertFalse((self.evidence / "report.json").exists())
         evidence = "".join(p.read_text(encoding="ascii") for p in self.evidence.iterdir())
@@ -277,7 +277,7 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
         self.assertIn('"failure": "timeout"', status)
         self.assertIn('"tools_removed": true', status)
         self.assertNotIn("private", status)
-        self.assertEqual({p.name for p in self.bin.iterdir()}, {"synergy-core.exe", "synergy.install"})
+        self.assertEqual({p.name for p in self.bin.iterdir()}, {"synergy.exe", "synergy.install"})
 
     def test_replaced_tool_is_retained_and_cleanup_fails_closed(self):
         self.set_up_fixture()
@@ -303,7 +303,7 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
                 patch.object(self.runner.subprocess, "run") as invoke:
             self.assertFalse(self.run_fixture())
         invoke.assert_not_called()
-        self.assertEqual({p.name for p in self.bin.iterdir()}, {"synergy-core.exe", "synergy.install"})
+        self.assertEqual({p.name for p in self.bin.iterdir()}, {"synergy.exe", "synergy.install"})
 
 
 if __name__ == "__main__":
