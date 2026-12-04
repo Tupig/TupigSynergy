@@ -175,6 +175,7 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
             "log_environment_failed", "log_core_ipc_failed", "log_core_start",
             "log_core_screen_bind_failed", "log_config_failed", "log_dpi_warning",
             "log_watchdog_request_rejected", "log_core_config_failed", "log_token_lookup_failed",
+            "log_core_config_path_missing", "log_core_config_open_failed", "log_core_config_parse_failed",
             "log_token_duplicate_failed", "log_create_process_as_user_failed",
             "log_watchdog_outer_exception", "log_watchdog_child_exit",
             "native_sample_seen", "native_sample_failed", "native_child_seen",
@@ -186,6 +187,7 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
         facts = self.service_diagnostics()
         facts["native_child_seen"] = True
         facts["log_command_dispatched"] = True
+        facts["log_core_config_open_failed"] = True
         calls = [
             subprocess.CompletedProcess([], 0, self.fragment("desktop"), b""),
             subprocess.CompletedProcess([], 1, json.dumps(facts).encode("ascii"),

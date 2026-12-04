@@ -30,6 +30,7 @@ SERVICE_DIAGNOSTIC_KEYS = {
     "log_environment_failed", "log_core_ipc_failed", "log_core_start",
     "log_core_screen_bind_failed", "log_config_failed", "log_dpi_warning",
     "log_watchdog_request_rejected", "log_core_config_failed", "log_token_lookup_failed",
+    "log_core_config_path_missing", "log_core_config_open_failed", "log_core_config_parse_failed",
     "log_token_duplicate_failed", "log_create_process_as_user_failed",
     "log_watchdog_outer_exception", "log_watchdog_child_exit",
     "native_sample_seen", "native_sample_failed", "native_child_seen",

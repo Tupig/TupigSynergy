@@ -156,8 +156,11 @@ public:
     const bool watchdogRequestRejected =
         events.contains("cannot apply watchdog command:") ||
         events.contains("config file must be a relative path under the settings directory:");
-    const bool coreConfigFailed =
-        events.contains("failed to load config:") || events.contains("cannot read configuration");
+    const bool coreConfigPathMissing = events.contains("no configuration path provided");
+    const bool coreConfigOpenFailed = events.contains("cannot open configuration");
+    const bool coreConfigParseFailed = events.contains("cannot read configuration");
+    const bool coreConfigFailed = coreConfigPathMissing || coreConfigOpenFailed || coreConfigParseFailed ||
+                                  events.contains("failed to load config:");
     const bool createProcessFailed = events.contains("daemon failed to run command, error:");
     static const QRegularExpression outerFailure(
         QStringLiteral(
@@ -183,6 +186,9 @@ public:
         {"log_config_failed", watchdogRequestRejected || coreConfigFailed},
         {"log_watchdog_request_rejected", watchdogRequestRejected},
         {"log_core_config_failed", coreConfigFailed},
+        {"log_core_config_path_missing", coreConfigPathMissing},
+        {"log_core_config_open_failed", coreConfigOpenFailed},
+        {"log_core_config_parse_failed", coreConfigParseFailed},
         {"log_token_lookup_failed", events.contains("cannot get user token without winlogon.exe") ||
                                         events.contains("found winlogon.exe but failed to open process handle") ||
                                         events.contains("could not open token, process handle:") ||
