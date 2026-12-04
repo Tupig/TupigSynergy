@@ -2,6 +2,7 @@
 
 #include "base/FinalAction.h"
 #include "common/Constants.h"
+#include "common/IpcToken.h"
 #include "common/Settings.h"
 #include "gui/FileTail.h"
 #include "gui/config/ServerConfig.h"
@@ -328,7 +329,10 @@ quint32 idleDaemon(const QString &observer, quint16 port, const QString &image)
   return check.readAllStandardOutput().trimmed().toUInt();
 }
 
-bool stageFixture(const QString &settingsPath, const QString &layoutPath, quint16 port, bool service)
+bool stageFixture(
+    const QString &settingsPath, const QString &layoutPath, const QString &externalLayoutPath, quint16 port,
+    bool service
+)
 {
   QFile layout(layoutPath);
   const QByteArray content = "section: screens\n\tDpiProbe:\nend\nsection: options\n\tclipboardSharing = false\nend\n";
@@ -351,7 +355,7 @@ bool stageFixture(const QString &settingsPath, const QString &layoutPath, quint1
   config.setValue(Settings::Security::TlsEnabled, false);
   config.setValue(Settings::FileTransfer::Enabled, false);
   config.setValue(Settings::Server::ExternalConfig, true);
-  config.setValue(Settings::Server::ExternalConfigFile, layoutPath);
+  config.setValue(Settings::Server::ExternalConfigFile, externalLayoutPath);
   config.setValue(Settings::Log::ToFile, false);
   config.sync();
   return config.status() == QSettings::NoError;
@@ -408,12 +412,14 @@ int main(int argc, char **argv)
   const auto port = reservation.serverPort();
 
   QTemporaryDir fixture;
-  const auto fixtureName = QStringLiteral("dpi-probe-%1.conf").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
-  const auto settingsPath = fixture.filePath(fixtureName);
-  if (!fixture.isValid() ||
-      !stageFixture(settingsPath, fixture.filePath(QStringLiteral("server.conf")), port, service)) {
+  if (!fixture.isValid()) {
     return fail("fixture-settings");
   }
+  const auto fixtureStem = QStringLiteral("dpi-probe-%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+  const auto fixtureName = fixtureStem + QStringLiteral(".conf");
+  const auto settingsPath = fixture.filePath(fixtureName);
+  const auto layoutPath = fixture.filePath(QStringLiteral("server.conf"));
+  QString serviceLayoutPath;
   // Read the production system root before overriding the settings file.
   // Legacy CoreProcess copies the fixture basename; the unified build stages
   // fixed service inputs under the MSI's protected user/shared directory.
@@ -432,16 +438,26 @@ int main(int argc, char **argv)
                      privateInput.canonicalPath().compare(privateInput.absolutePath(), Qt::CaseInsensitive) != 0))) {
       return fail("service-input-root");
     }
-    staged = unified ? QList<StagedInput>{{privateInput.filePath(QStringLiteral("core.conf")), settingsPath, {}},
-                                          {privateInput.filePath(QStringLiteral("server.conf")),
-                                           fixture.filePath(QStringLiteral("server.conf")), {}}}
-                     : QList<StagedInput>{{shared.filePath(fixtureName), settingsPath, {}}};
+    if (unified) {
+      staged = {
+          {privateInput.filePath(QStringLiteral("core.conf")), settingsPath, {}},
+          {privateInput.filePath(QStringLiteral("server.conf")), layoutPath, {}},
+      };
+    } else {
+      serviceLayoutPath = shared.filePath(fixtureStem + QStringLiteral("-server.conf"));
+      staged = {{shared.filePath(fixtureName), settingsPath, {}}};
+    }
     for (const auto &file : staged) {
       const QFileInfo existing(file.path);
       if (existing.exists() || existing.isSymLink() || existing.isJunction()) {
         return fail("preexisting-service-input");
       }
     }
+  }
+  if (!stageFixture(
+          settingsPath, layoutPath, serviceLayoutPath.isEmpty() ? layoutPath : serviceLayoutPath, port, service
+      )) {
+    return fail("fixture-settings");
   }
   Settings::setSettingsFile(settingsPath);
   Settings::setStateFile(fixture.filePath(QStringLiteral("state.ini")));
@@ -546,6 +562,19 @@ int main(int argc, char **argv)
       fail("service-input-cleanup-unconfirmed");
     }
   });
+
+  // Legacy service startup only copies the settings INI. Give its external layout
+  // the same protected root and ACL, while keeping the desktop fixture private.
+  if (!serviceLayoutPath.isEmpty()) {
+    const auto digest = fileDigest(layoutPath);
+    if (digest.isEmpty() || !QFile::copy(layoutPath, serviceLayoutPath)) {
+      return fail("service-layout-stage");
+    }
+    staged.append({serviceLayoutPath, layoutPath, digest});
+    if (!synergy::restrictSecretFilePermissions(serviceLayoutPath)) {
+      return fail("service-layout-stage");
+    }
+  }
 
   std::optional<StartupLogScan> logScan;
   QProcess sample;

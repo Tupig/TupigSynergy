@@ -20,7 +20,7 @@ DRIVER_FAILURES = {
     "authenticated-service-log", "core-endpoint-preflight", "correlated-core-stop", "fixture-settings",
     "loopback-fixture", "native-observer-ready", "package-hash", "package-layout", "preexisting-service-input",
     "runtime-evidence", "service-baseline-idle", "service-fixture-cleanup", "service-input-cleanup-unconfirmed",
-    "service-input-digest", "service-input-root", "service-stop-unconfirmed-inputs-retained",
+    "service-input-digest", "service-input-root", "service-layout-stage", "service-stop-unconfirmed-inputs-retained",
 }
 SERVICE_DIAGNOSTIC_KEYS = {
     "daemon_connection_failed", "process_starting_seen", "process_started_seen",

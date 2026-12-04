@@ -40,6 +40,19 @@ class WindowsDpiLifecycleContracts(unittest.TestCase):
             step = workflow.split(f"- name: {command}\n", 1)[1].split("\n      - name:", 1)[0]
             self.assertEqual("--dpi-runtime" in step, "installation and removal" in command)
 
+    def test_legacy_service_layout_is_created_under_service_root_and_owned_by_cleanup(self):
+        driver = (ROOT / "src/unittests/platform/WindowsCoreDpiDriver.cpp").read_text()
+        self.assertIn('serviceLayoutPath = shared.filePath(fixtureStem + QStringLiteral("-server.conf"))', driver)
+        self.assertIn("serviceLayoutPath.isEmpty() ? layoutPath : serviceLayoutPath", driver)
+        guarded = driver.split("const auto cleanup = synergy::finally", 1)[1].split("core.start(mode);", 1)[0]
+        copy = guarded.index("QFile::copy(layoutPath, serviceLayoutPath)")
+        track = guarded.index("staged.append({serviceLayoutPath, layoutPath, digest})")
+        protect = guarded.index("restrictSecretFilePermissions(serviceLayoutPath)")
+        self.assertLess(copy, track)
+        self.assertLess(track, protect)
+        runner = HELPER.read_text()
+        self.assertIn('"service-layout-stage"', runner)
+
     def test_package_audit_binds_reconstructed_core_and_msi(self):
         script = (ROOT / "scripts/ci/verify-package-windows.cmake").read_text(encoding="utf-8")
         extraction = script.index('_msi64_payload("${_extract}/payload")')
