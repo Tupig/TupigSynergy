@@ -54,6 +54,8 @@ private Q_SLOTS:
   void handlesAppendAndTruncation();
   void switchesPath();
   void followsRotatingDirectory();
+  void reconcilesDirectoryWithoutWatcherSignals();
+  void followsOnlySelectedFileAfterLeavingDirectory();
   void handlesDirectoryNotificationForTrackedFile();
   void waitsForCompleteUtf8Line_data();
   void waitsForCompleteUtf8Line();
@@ -184,6 +186,57 @@ void FileTailTests::followsRotatingDirectory()
   writeFile(second, QStringLiteral("new\n"));
   writeFile(first, QStringLiteral("late\n"), QIODevice::Append);
   QTRY_COMPARE_WITH_TIMEOUT(lines(spy), QStringList({QStringLiteral("late"), QStringLiteral("new")}), 2000);
+}
+
+void FileTailTests::reconcilesDirectoryWithoutWatcherSignals()
+{
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const auto first = temp.filePath(QStringLiteral("20261128120000.log"));
+  const auto second = temp.filePath(QStringLiteral("20261128120001.log"));
+  writeFile(first, QStringLiteral("existing\n"));
+  FileTail tail(temp.path());
+  auto *watcher = tail.findChild<QFileSystemWatcher *>();
+  QVERIFY(watcher);
+  const QSignalBlocker block(watcher);
+  QSignalSpy spy(&tail, &FileTail::newLine);
+
+  writeFile(first, QStringLiteral("第一"), QIODevice::Append);
+  QVERIFY(QMetaObject::invokeMethod(&tail, "handlePathChanged", Qt::DirectConnection, Q_ARG(QString, temp.path())));
+  QVERIFY(spy.isEmpty());
+  writeFile(first, QStringLiteral("行\n"), QIODevice::Append);
+  const QStringList firstExpected{QStringLiteral("第一行")};
+  QTRY_COMPARE_WITH_TIMEOUT(lines(spy), firstExpected, 3000);
+
+  writeFile(first, QStringLiteral("before rotation\n"), QIODevice::Append);
+  writeFile(second, QStringLiteral("new segment\n"));
+  const QStringList expected{
+      QStringLiteral("第一行"), QStringLiteral("before rotation"), QStringLiteral("new segment")
+  };
+  QTRY_COMPARE_WITH_TIMEOUT(lines(spy), expected, 3000);
+  QVERIFY(QMetaObject::invokeMethod(&tail, "handlePathChanged", Qt::DirectConnection, Q_ARG(QString, temp.path())));
+  QCOMPARE(lines(spy), expected);
+}
+
+void FileTailTests::followsOnlySelectedFileAfterLeavingDirectory()
+{
+  QTemporaryDir temp;
+  QVERIFY(temp.isValid());
+  const auto first = temp.filePath(QStringLiteral("20261128120000.log"));
+  const auto second = temp.filePath(QStringLiteral("20261128120001.log"));
+  writeFile(first, QStringLiteral("existing\n"));
+  FileTail tail(temp.path());
+  auto *watcher = tail.findChild<QFileSystemWatcher *>();
+  QVERIFY(watcher);
+  const QSignalBlocker block(watcher);
+  QSignalSpy spy(&tail, &FileTail::newLine);
+
+  tail.setWatchedFile(first);
+  writeFile(second, QStringLiteral("different segment\n"));
+  writeFile(first, QStringLiteral("selected file\n"), QIODevice::Append);
+  QVERIFY(QMetaObject::invokeMethod(&tail, "handlePathChanged", Qt::DirectConnection, Q_ARG(QString, temp.path())));
+  const QStringList expected{QStringLiteral("selected file")};
+  QCOMPARE(lines(spy), expected);
 }
 
 void FileTailTests::handlesDirectoryNotificationForTrackedFile()

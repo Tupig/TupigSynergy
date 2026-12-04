@@ -15,6 +15,7 @@
 
 class QFile;
 class QFileSystemWatcher;
+class QTimer;
 
 namespace synergy::gui {
 
@@ -39,6 +40,7 @@ private:
   void readCompleteLines(QFile &file);
 
   QFileSystemWatcher *m_watcher = nullptr;
+  QTimer *m_directoryRefresh = nullptr;
   QString m_filePath;
   QString m_directoryPath;
   qint64 m_lastPos = 0;
