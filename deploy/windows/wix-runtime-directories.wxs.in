@@ -1,6 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Fragment>
+    <DirectoryRef Id="INSTALL_ROOT">
+      <Directory Id="SynergyUser" Name="user">
+        <Directory Id="SynergyUserAccounts" Name="accounts" />
+        <Directory Id="SynergyUserShared" Name="shared">
+          <Directory Id="SynergyServiceInput" Name="service-input" />
+        </Directory>
+        <Directory Id="SynergyUserService" Name="service" />
+        <Directory Id="SynergyUserDefaults" Name="defaults" />
+      </Directory>
+    </DirectoryRef>
     <ComponentGroup Id="SynergyRuntimeDirectories">
       <Component Id="SynergyInstallRootPermissions" Directory="INSTALL_ROOT"
         Guid="FA9C319F-7C66-4F72-8A85-283AAC975BB8" KeyPath="yes">
@@ -8,6 +18,24 @@
       </Component>
       <Component Id="SynergyBinPermissions" Directory="CM_DP_bin" Guid="7486FB2D-64E6-4503-B160-27A4EB6C5585" KeyPath="yes">
         <CreateFolder><PermissionEx Sddl="@_wix_program_permissions@" /></CreateFolder>
+      </Component>
+      <Component Id="SynergyUserPermissions" Directory="SynergyUser" Guid="B123DB61-30E9-4F20-84BE-6F8DF0A2FBBB" KeyPath="yes">
+        <CreateFolder><PermissionEx Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;IU)" /></CreateFolder>
+      </Component>
+      <Component Id="SynergyUserAccountsPermissions" Directory="SynergyUserAccounts" Guid="C2C2CEEE-C32E-4042-B8F6-B045818F1FBE" KeyPath="yes">
+        <CreateFolder><PermissionEx Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200ad;;;AU)" /></CreateFolder>
+      </Component>
+      <Component Id="SynergyUserSharedPermissions" Directory="SynergyUserShared" Guid="E20636EC-4E85-4489-8009-4498CBA5BCDA" KeyPath="yes">
+        <CreateFolder><PermissionEx Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;IU)" /></CreateFolder>
+      </Component>
+      <Component Id="SynergyServiceInputPermissions" Directory="SynergyServiceInput" Guid="3EFCFD9E-BEFA-4323-9B2E-EC82AB84E388" KeyPath="yes">
+        <CreateFolder><PermissionEx Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" /></CreateFolder>
+      </Component>
+      <Component Id="SynergyUserServicePermissions" Directory="SynergyUserService" Guid="BD0AA281-5B0D-45DC-A98D-1151EBA15FEE" KeyPath="yes">
+        <CreateFolder><PermissionEx Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" /></CreateFolder>
+      </Component>
+      <Component Id="SynergyUserDefaultsPermissions" Directory="SynergyUserDefaults" Guid="DBF40F01-5C0E-48CB-9E5E-EB510B376356" KeyPath="yes">
+        <CreateFolder><PermissionEx Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;IU)" /></CreateFolder>
       </Component>
 @_wix_plugin_component@
     </ComponentGroup>

@@ -14,7 +14,7 @@ if(length LESS 4 OR NOT remainder EQUAL 0)
 endif()
 
 if(PROGRAM_DIRECTORY STREQUAL "bin")
-  set(required_paths bin/synergy.exe bin/synergy-core.exe bin/synergy-daemon.exe bin/uninstall.exe)
+  set(required_paths bin/synergy.exe bin/uninstall.exe)
 else()
   set(required_paths plugins/platforms/qwindows.dll)
 endif()

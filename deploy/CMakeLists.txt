@@ -45,3 +45,10 @@ include(${CMAKE_SOURCE_DIR}/deploy/PackageFileName.cmake)
 message(STATUS "Package Basename: ${CPACK_PACKAGE_FILE_NAME}")
 
 include(CPack)
+
+# The MSI embeds this helper as a Binary-table stream rather than installing it
+# in the application payload. CPack's package target does not otherwise build
+# uninstalled targets, so make the package dependency explicit.
+if(WIN32 AND TARGET package AND TARGET synergy-install-actions)
+  add_dependencies(package synergy-install-actions)
+endif()

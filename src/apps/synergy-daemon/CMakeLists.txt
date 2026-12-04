@@ -3,8 +3,9 @@
 # SPDX-FileCopyrightText: (C) 2009 - 2012 Nick Bolton
 # SPDX-License-Identifier: MIT
 
-# Daemon is only needed on Windows for elevating processes to deal with UAC.
-if(WIN32)
+# The Windows GUI target builds the service role into synergy.exe.
+# Keep the standalone daemon for headless builds.
+if(WIN32 AND NOT BUILD_GUI)
   set(target ${CMAKE_PROJECT_NAME}-daemon)
   set(filename synergy-daemon)
 

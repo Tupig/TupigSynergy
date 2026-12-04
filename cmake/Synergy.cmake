@@ -105,10 +105,8 @@ endif()
 # Usage: set_output_name(<target> [SUFFIX <suffix>])
 # Example: set_output_name(synergy-core SUFFIX "-core")   -> synergy-core(.exe)
 #
-# synergy-core and synergy-daemon stay unversioned. The GUI and the watchdog
-# locate them by those exact names (Constants.h.in, WiX service/firewall ids).
-# The Windows GUI file is the exception: synergy_<X.Y.Z>.exe, with X.Y.Z taken
-# from Version.cmake (SYNERGY_GUI_EXE_NAME). Do not hardcode the digits here.
+# CMake target suffixes remain useful for non-Windows helpers. A Windows GUI
+# build packages one stable synergy.exe for GUI, core and service roles.
 function(set_output_name TARGET)
   cmake_parse_arguments(ARG "" "SUFFIX" "" ${ARGN})
 
@@ -121,8 +119,8 @@ function(set_output_name TARGET)
   message(STATUS "Set output name for ${TARGET}: ${_output_name}")
 endfunction()
 
-# Windows GUI iron rule: synergy_<automatic version>.exe. Digits come only from
-# Version.cmake. No -dev suffix and no Daemon prefix.
+# Retained package metadata version. The Windows image name is always
+# synergy.exe; do not derive a filename from this value.
 set(SYNERGY_GUI_VERSION "${SYNERGY_VERSION_MAJOR}.${SYNERGY_VERSION_MINOR}.${SYNERGY_VERSION_PATCH}")
 if(SYNERGY_VERSION_STAGE)
   string(APPEND SYNERGY_GUI_VERSION "-${SYNERGY_VERSION_STAGE}")
