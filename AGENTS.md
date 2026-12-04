@@ -133,25 +133,19 @@ Package verification extracts a disposable payload without installing dependenci
 
 This section is the authoritative list. The following are deliberate, not defects:
 
-- **`synergy-daemon.exe` must stay a separate process.** It runs as a Windows service (session 0) and
-  duplicates `winlogon.exe` / `logonui.exe` tokens to start the core on the secure desktop. Folding it
-  into the GUI would silently drop UAC-prompt and login-screen support.
-- **`synergy-core.exe` stays separate from the GUI.** The GUI launches it as a child process
-  (`CoreProcess.cpp`). Merging them is possible for desktop mode only.
-- **The portable package deliberately omits the daemon** (`deploy/windows/pre-cpack.cmake.in`); a
-  portable archive cannot register a service. Do not "restore" it.
-- **The Windows GUI file is `synergy_<X.Y.Z>.exe`.** `X.Y.Z` comes from `Version.cmake`
-  (`SYNERGY_GUI_EXE_NAME`). Do not hardcode it, and do not put `-dev` or `Daemon` in that name.
-  `synergy-core` and `synergy-daemon` stay unversioned: `Constants.h.in` `kCoreBinName` /
-  `kDaemonBinName`, the Linux `.desktop` `Exec=`, and the WiX service/firewall component IDs
-  look those two up by those exact names. A stable-name `synergy.exe` **copy** is also installed
-  and used by the shortcuts and the post-install launch: Windows remembers notification-area
-  visibility per executable path, so pointing users at the versioned file would re-hide the tray
-  icon after every upgrade. The versioned file remains the MSI component identity.
+- **Windows installs one stable application image, `bin/synergy.exe`, plus `uninstall.exe`.** It starts
+  the GUI by default, the sharing core with `--core`, and the service with `--service`; each role still
+  runs in its own process. The service remains in session 0 and preserves secure-desktop support.
+  Standalone core and daemon targets remain development/test-only and are not MSI payload files.
+- **The portable package does not register a service.** It runs desktop sharing only; do not restore
+  a service image or self-registration path.
+- **The Windows installed application file is `synergy.exe`.** Do not install a versioned GUI copy or
+  legacy `synergy-core.exe`/`synergy-daemon.exe` images. WiX service, firewall, shortcut and post-install
+  launch entries use the stable application image; macOS and Linux retain their existing entrypoints.
 - **macOS ships a `.app` bundle inside a `.dmg`**, not a bare binary — signing and notarization require
   the bundle layout.
 - **Nothing in this codebase registers the Windows service, and that is deliberate.**
-  `synergy-daemon.exe` cannot install itself: there is no `--install-service` option and no
+  `synergy.exe` cannot install itself: there is no `--install-service` option and no
   `CreateService` call. The MSI provides registration via `ServiceInstall`. Do not implement a
   self-install option to satisfy older documentation — `docs/troubleshooting.md` documents the real
   (MSI or `sc create`) procedures.
@@ -288,23 +282,16 @@ manifest 仍是发布构建与所有本地构建的唯一真源。该例外附�
 
 本节即权威清单。以下均为**有意设计**，不是缺陷：
 
-- **`synergy-daemon.exe` 必须保持独立进程。** 它以 Windows 服务（会话 0）运行，通过复制
-  `winlogon.exe` / `logonui.exe` 令牌把 core 启动到安全桌面。若合并进 GUI，会静默失去 UAC 提示与
-  登录界面支持。
-- **`synergy-core.exe` 与 GUI 保持分离。** GUI 以子进程方式启动它（`CoreProcess.cpp`）。仅在桌面
-  模式下才谈得上合并。
-- **便携包有意不含 daemon**（`deploy/windows/pre-cpack.cmake.in`）；便携归档无法注册服务。不要
-  「恢复」它。
-- **Windows GUI 文件名是 `synergy_<X.Y.Z>.exe`。** `X.Y.Z` 只来自 `Version.cmake`
-  （`SYNERGY_GUI_EXE_NAME`），不要写死，也不要带 `-dev` 或 `Daemon`。
-  `synergy-core` 与 `synergy-daemon` 仍不带版本号：`Constants.h.in` 的 `kCoreBinName` /
-  `kDaemonBinName`、Linux `.desktop` 的 `Exec=`、WiX 服务与防火墙组件 ID 都按这两个固定名字查找。
-  安装时**额外**复制一份稳定命名的 `synergy.exe`，快捷方式与安装后启动都指向它：Windows 按
-  可执行文件路径记住通知区可见性，指向版本化文件会导致每次升级后托盘图标重新被隐藏。版本化文件
-  仍是 MSI 组件身份。
+- **Windows 安装版只装一个固定路径的主程序 `bin/synergy.exe` 和 `uninstall.exe`。** 默认启动界面，
+  `--core` 启动共享核心，`--service` 启动服务；三种角色仍在独立进程中运行。服务保持会话 0 与安全桌面
+  支持。独立 core 和 daemon 构建目标仅供开发/测试，不能进入 MSI。
+- **便携包不注册服务。** 它运行桌面共享；不要为其恢复服务映像或自注册逻辑。
+- **Windows 安装版应用文件是 `synergy.exe`。** 不得安装版本化 GUI 副本、`synergy-core.exe` 或
+  `synergy-daemon.exe`。WiX 服务、防火墙、快捷方式和安装后启动均使用稳定主程序；macOS 与 Linux 保留
+  各自现有入口。
 - **macOS 交付的是 `.dmg` 内的 `.app` bundle**，而非裸二进制 —— 签名与公证都要求 bundle 结构。
 - **本代码库中没有任何地方注册 Windows 服务，这是有意为之。**
-  `synergy-daemon.exe` 无法自行安装：既无 `--install-service` 选项，也无 `CreateService` 调用。
+  `synergy.exe` 无法自行安装：既无 `--install-service` 选项，也无 `CreateService` 调用。
   服务注册由 MSI 通过 `ServiceInstall` 提供。不要为了让旧文档「成真」而去实现自安装选项 ——
   `docs/troubleshooting.md` 记录的是真实做法（MSI 或 `sc create`）。
 

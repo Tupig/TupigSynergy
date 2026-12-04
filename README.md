@@ -88,9 +88,9 @@ graph TB
 
 </div>
 
-The diagram names CMake targets. On disk the Windows GUI file is `synergy_<X.Y.Z>.exe`. Linux keeps an unversioned `synergy` binary. macOS ships `TuPig Synergy.app`. `synergy-core` and `synergy-daemon` stay unversioned on every platform.
+The diagram names CMake targets. Windows packages one stable `synergy.exe`: it starts the GUI by default, the core with `--core`, and the service with `--service`. Linux keeps an unversioned `synergy` binary. macOS ships `TuPig Synergy.app`; their core helpers remain separate.
 
-图中是 CMake 目标名。Windows 上 GUI 文件是 `synergy_<X.Y.Z>.exe`。Linux 的 GUI 仍是不带版本号的 `synergy`。macOS 交付 `TuPig Synergy.app`。`synergy-core` 与 `synergy-daemon` 在各平台都不带版本号。
+图中是 CMake 目标名。Windows 包只含一个稳定文件 `synergy.exe`：默认启动界面，`--core` 启动核心，`--service` 启动服务。Linux 的 GUI 仍是不带版本号的 `synergy`。macOS 交付 `TuPig Synergy.app`，两者的 core helper 保持独立。
 
 ---
 
@@ -135,7 +135,7 @@ scripts\build.bat release
 
 | Platform / 平台 | GUI | Core | Daemon |
 |---|---|---|---|
-| Windows | `build\bin\Release\synergy_<X.Y.Z>.exe` | `build\bin\Release\synergy-core.exe` | `build\bin\Release\synergy-daemon.exe` |
+| Windows | `build\bin\Release\synergy.exe` (default) | `build\bin\Release\synergy.exe --core` | `build\bin\Release\synergy.exe --service` |
 | Linux | `build/bin/synergy` | `build/bin/synergy-core` | — |
 | macOS | `build/bin/TuPig Synergy.app` | `build/bin/synergy-core` | — |
 
@@ -145,14 +145,14 @@ macOS 上 `./scripts/build.sh` 使用预设 `macos-release`（`arm64-osx`）。G
 
 ### Run / 运行
 
-日常使用打开 GUI。GUI 文件名按上表模式由 `cmake/Version.cmake` 生成；下面列出 core 命令。`server` 和 `client` 是位置参数，必须写上。没有 `--debug`，也没有 `--no-daemon`。详细键名见 [docs/configuration.md](docs/configuration.md)。
+日常使用打开 GUI。Windows 通过稳定的 `synergy.exe` 进入其他角色；下面列出 core 命令。`server` 和 `client` 是位置参数，必须写上。没有 `--debug`，也没有 `--no-daemon`。详细键名见 [docs/configuration.md](docs/configuration.md)。
 
-Open the GUI for normal use. Its filename follows the table above and is generated from `cmake/Version.cmake`; core commands are listed below. `server` and `client` are required positional arguments. There is no `--debug` flag and no `--no-daemon` flag. Key names are in [docs/configuration.md](docs/configuration.md).
+Open the GUI for normal use. On Windows, the stable `synergy.exe` selects the other roles; core commands are listed below. `server` and `client` are required positional arguments. There is no `--debug` flag and no `--no-daemon` flag. Key names are in [docs/configuration.md](docs/configuration.md).
 
 ```bat
-build\bin\Release\synergy-core.exe --version
-build\bin\Release\synergy-core.exe server
-build\bin\Release\synergy-core.exe client --settings "%APPDATA%\TuPig Synergy\TuPig Synergy.conf"
+build\bin\Release\synergy.exe --core --version
+build\bin\Release\synergy.exe --core server
+build\bin\Release\synergy.exe --core client --settings "%APPDATA%\TuPig Synergy\TuPig Synergy.conf"
 ```
 
 ```bash

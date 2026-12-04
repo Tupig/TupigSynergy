@@ -9,7 +9,7 @@ outputs:
     description: "Synergy version (e.g. 1.21.0, 1.21.0-snapshot+r42, 1.21.0-dev)"
     value: ${{ steps.compute.outputs.version }}
   base:
-    description: "X.Y.Z from Version.cmake, used as synergy_<base>.exe"
+    description: "X.Y.Z from Version.cmake, used in package and release metadata"
     value: ${{ steps.compute.outputs.base }}
   patch:
     description: "Committed patch component used for this build"

@@ -10,6 +10,7 @@
 #include "base/IJob.h"
 #include "base/Stopwatch.h"
 #include "base/mt/CondVar.h"
+#include "base/mt/Lock.h"
 #include "base/mt/Mutex.h"
 #include "base/mt/Thread.h"
 
@@ -129,6 +130,22 @@ void CondVarTests::waitTimesOutWithoutSignal()
   QVERIFY(!ready.wait(0.05));
   QVERIFY(!static_cast<bool>(ready));
   mutex.unlock();
+}
+
+void CondVarTests::waitWithExpiredDeadlineTimesOutWithoutSignal()
+{
+  Mutex mutex;
+  CondVar<bool> ready(&mutex, false);
+
+  Stopwatch timer;
+  QTRY_VERIFY(timer.getTime() > 0.0);
+  timer.stop();
+  // A positive deadline earlier than the frozen elapsed time is already expired.
+  const double deadline = timer.getTime() / 2.0;
+
+  const Lock lock(&mutex);
+  QVERIFY(!ready.wait(timer, deadline));
+  QVERIFY(!static_cast<bool>(ready));
 }
 
 void CondVarTests::broadcastWakesAllWaiters()

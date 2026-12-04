@@ -11,7 +11,7 @@ set(filename synergy-gui)
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
 if(WIN32)
-  set(EXE_DESCRIPTION "${CMAKE_PROJECT_PROPER_NAME} GUI configuration tool")
+  set(EXE_DESCRIPTION "${CMAKE_PROJECT_PROPER_NAME} mouse and keyboard sharing")
   set(EXE_ICON "IDI_ICON1 ICON DISCARDABLE \"${CMAKE_SOURCE_DIR}/src/apps/res/branding/synergy.ico\" ")
   configure_file(${CMAKE_SOURCE_DIR}/src/apps/res/windows.rc.in synergy.rc)
   set(platform_extra synergy.rc)
@@ -57,14 +57,20 @@ target_link_libraries(
 target_compile_definitions(${target} PRIVATE SYNERGY_EXTRA_HEADER)
 target_include_directories(${target} PRIVATE ${CMAKE_SOURCE_DIR}/src/lib)
 
-# Set output name with version
+# Use a stable output name for desktop and service paths.
 include(${CMAKE_SOURCE_DIR}/cmake/Synergy.cmake)
 set_output_name(${target})
-# Windows GUI file name is an iron rule: synergy_<X.Y.Z>.exe. The digits are
-# SYNERGY_GUI_EXE_NAME from Version.cmake, not a literal checked in here.
-# synergy-core.exe and synergy-daemon.exe stay unversioned.
 if(WIN32)
-  set_target_properties(${target} PROPERTIES OUTPUT_NAME "${SYNERGY_GUI_EXE_NAME}")
+  target_sources(${target} PRIVATE
+    ../synergy-core/synergy-core.cpp
+    ../synergy-core/CoreArgParser.cpp
+    ../synergy-core/synergy-core.exe.manifest
+    ../synergy-daemon/DaemonApp.cpp
+    ../synergy-daemon/DaemonApp.h
+    ../synergy-daemon/synergy-daemon.cpp
+  )
+  target_compile_definitions(${target} PRIVATE SYNERGY_UNIFIED_WINDOWS_MAIN)
+  target_link_libraries(${target} arch base client io net platform server app ${libs})
 endif()
 # On Apple the .app folder must be named "TuPig Synergy.app" (install/CPack
 # paths use CMAKE_PROJECT_PROPER_NAME); override set_output_name's synergy.
@@ -78,14 +84,6 @@ install(
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
   BUNDLE DESTINATION .
 )
-
-if(WIN32)
-  # Windows remembers notification-area visibility per executable path. The
-  # versioned GUI file therefore looks like a new app after every update and
-  # its tray icon is hidden again. Install a stable-name copy and point the
-  # shortcuts at it; the versioned file stays for MSI component identity.
-  install(PROGRAMS $<TARGET_FILE:${target}> DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME synergy.exe)
-endif()
 
 if(WIN32)
   # 注意：此处曾设置 LINK_FLAGS "/NODEFAULTLIB:LIBCMT"。该标志让链接器忽略静态 CRT，
@@ -119,11 +117,6 @@ if(WIN32)
       COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
         ${QT_DEPENDS_DIR}
         $<TARGET_FILE_DIR:${target}>
-    )
-
-    install(
-      DIRECTORY ${QT_DEPENDS_DIR}/
-      DESTINATION ${CMAKE_INSTALL_LIBDIR}
     )
   endif()
 

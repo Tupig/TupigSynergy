@@ -15,6 +15,10 @@
 #include <QUuid>
 
 #if defined(Q_OS_WIN)
+#include "platform/win32/WindowsDataPaths.h"
+
+#include <optional>
+
 namespace {
 const auto kServiceLaunchIdOption = QCommandLineOption(QStringLiteral("service-launch-id"), {}, QStringLiteral("id"));
 const auto kServiceLaunchOption = QCommandLineOption(QStringLiteral("service-launch"));
@@ -60,6 +64,18 @@ bool CoreArgParser::parse()
   if (!m_clientMode && !m_serverMode)
     return false;
 
+#ifdef Q_OS_WIN
+  std::optional<synergy::platform::WindowsServiceInputPin> pinnedInput;
+  if (Settings::isWindowsInstalledLayout() && !serviceLaunchId().isEmpty()) {
+    const auto path = m_parser.value(CoreArgs::configOption);
+    if (path == Settings::windowsServiceConfigFile())
+      pinnedInput.emplace(path);
+    if (!pinnedInput || !pinnedInput->isValid()) {
+      qCritical("Cannot open the managed Windows service configuration.");
+      return false;
+    }
+  }
+#endif
   if (m_parser.isSet(CoreArgs::configOption)) {
     Settings::setSettingsFile(m_parser.value(CoreArgs::configOption));
   }

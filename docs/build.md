@@ -131,7 +131,7 @@ Build artifacts are **64-bit only**. `vcpkg.json` sets `"supports": "x64 | arm64
 
 x86_64 and x64 name the same 64-bit Intel/AMD architecture. They are not 32-bit.
 
-A pull request into `main` validates only Windows x64 and macOS arm64. Manual snapshots select Windows, macOS or both without publishing. The Windows GUI filename remains `synergy_<X.Y.Z>.exe`, derived from the committed base version. Only a manual exact-tag `package-type=release` run publishes Windows/macOS packages under the fixed-version procedure above; no schedule or published-Release event starts publication.
+A pull request into `main` validates only Windows x64 and macOS arm64. Manual snapshots select Windows, macOS or both without publishing. Windows ships one stable `synergy.exe`, which selects the GUI by default, the core with `--core`, and the service with `--service`. Only a manual exact-tag `package-type=release` run publishes Windows/macOS packages under the fixed-version procedure above; no schedule or published-Release event starts publication.
 
 The macOS and Linux vcpkg overlays use their platform system runtime (`VCPKG_CRT_LINKAGE=dynamic`) while retaining static Qt/OpenSSL libraries (`VCPKG_LIBRARY_LINKAGE=static`). This differs from the Windows release triplet, which uses `/MT`, and from CI's shared Qt distribution.
 
@@ -163,9 +163,9 @@ on Windows, macOS and Linux; a local build alone does not establish cross-platfo
 
 The following components are enabled by default:
 
-- ✅ TuPig Synergy GUI (`synergy_<X.Y.Z>.exe` on Windows, `synergy` on Linux, `TuPig Synergy.app` on macOS)
-- ✅ TuPig Synergy Core (`synergy-core`, unversioned)
-- ✅ Daemon for Windows UAC handling (`synergy-daemon`, Windows only, unversioned)
+- ✅ TuPig Synergy (`synergy.exe` on Windows; `synergy` on Linux; `TuPig Synergy.app` on macOS)
+- ✅ Windows core and service roles through `synergy.exe --core` and `synergy.exe --service`
+- ✅ Separate core helper on macOS and Linux (`synergy-core`)
 - ✅ Build-time Unit Tests (Qt Test + CTest)
 
 ### CMake Configuration Options
@@ -229,25 +229,24 @@ Output:
 
 | File | Role |
 |------|------|
-| `build\bin\Release\synergy_<X.Y.Z>.exe` | GUI. `X.Y.Z` is `SYNERGY_VERSION_MAJOR.MINOR.PATCH` plus an optional stage. |
-| `build\bin\Release\synergy-core.exe` | Core. The GUI looks this name up; do not version it. |
-| `build\bin\Release\synergy-daemon.exe` | Windows service helper. Also unversioned. The portable 7Z omits it. |
+| `build\bin\Release\synergy.exe` | Stable Windows image. It starts the GUI by default, the core with `--core`, and the Windows service with `--service`. |
+| `build\bin\Release\uninstall.exe` | MSI uninstaller. The portable 7Z omits it and never registers the Windows service. |
 
-Check the binaries. `X.Y.Z` below is the current `Version.cmake` value, 1.21.2:
+Check each Windows role:
 
 ```bat
-build\bin\Release\synergy_1.21.2.exe --version
-build\bin\Release\synergy-core.exe --version
-build\bin\Release\synergy-daemon.exe --version
-build\bin\Release\synergy-core.exe server
+build\bin\Release\synergy.exe --version
+build\bin\Release\synergy.exe --core --version
+build\bin\Release\synergy.exe --service --version
+build\bin\Release\synergy.exe --core server
 ```
 
-`synergy-core --version` prints the product version and `protocol v1.8`. The GUI prints `TuPig Synergy: 1.21.2`. The daemon prints `1.21.2` only. Flags are listed in [configuration.md](configuration.md#command-line).
+The core role prints the product version and `protocol v1.8`. The GUI prints `TuPig Synergy: 1.21.2`. The service role prints `1.21.2` only. Flags are listed in [configuration.md](configuration.md#command-line).
 
 #### Windows code signing
 
-Release CI signs `synergy_<X.Y.Z>.exe`, `synergy-core.exe`, `synergy-daemon.exe`, and the
-MSI through [SignPath Foundation](https://signpath.org/). The private key stays on
+Release CI signs `synergy.exe` and `uninstall.exe` before packaging the MSI through
+[SignPath Foundation](https://signpath.org/). The private key stays on
 SignPath's HSM. This repository never stores a certificate, a password, or a token.
 The portable 7Z is built from those signed executables; the archive itself is not an
 Authenticode file. A local Release build stays unsigned, because the Foundation key
@@ -630,7 +629,7 @@ Qt6，打包策略不变。真实 Qt 选择、下载量、耗时、构建及包�
 
 x86_64 与 x64 都是 64 位 Intel/AMD，不是 32 位。
 
-面向 `main` 的PR仅验证Windows x64和macOS arm64。手动snapshot选择Windows、macOS或两者，不发布。Windows GUI仍按已提交基础版本命名 `synergy_<X.Y.Z>.exe`。仅准确标签的手动 `package-type=release` 按上文固定版本流程交付Windows/macOS包；不再由定时任务或已公开Release事件启动发布。
+面向 `main` 的PR仅验证Windows x64和macOS arm64。手动snapshot选择Windows、macOS或两者，不发布。Windows 只交付稳定的 `synergy.exe`：默认界面、`--core` 核心和 `--service` 服务。仅准确标签的手动 `package-type=release` 按上文固定版本流程交付Windows/macOS包；不再由定时任务或已公开Release事件启动发布。
 
 macOS 与 Linux 的 vcpkg overlay 使用平台系统运行库（`VCPKG_CRT_LINKAGE=dynamic`），Qt/OpenSSL 仍保持静态库（`VCPKG_LIBRARY_LINKAGE=static`）。这与 Windows 发布 triplet 的 `/MT`、以及 CI 的共享 Qt 分发分别不同。
 
@@ -654,9 +653,9 @@ CMake 显式列出每个编译单元。拆分源码时必须保留平台条件�
 
 ### 默认启用组件
 
-- ✅ TuPig Synergy GUI（Windows 为 `synergy_<X.Y.Z>.exe`，Linux 为 `synergy`，macOS 为 `TuPig Synergy.app`）
-- ✅ TuPig Synergy 核心（`synergy-core`，不带版本号）
-- ✅ Windows UAC 守护进程（`synergy-daemon`，仅 Windows，不带版本号）
+- ✅ TuPig Synergy（Windows 为 `synergy.exe`，Linux 为 `synergy`，macOS 为 `TuPig Synergy.app`）
+- ✅ Windows 核心与服务角色：`synergy.exe --core`、`synergy.exe --service`
+- ✅ macOS 与 Linux 的独立核心 helper（`synergy-core`）
 - ✅ 编译时单元测试 (Qt Test + CTest)
 
 ### CMake 配置选项
@@ -711,24 +710,23 @@ Visual Studio 对应的预设。Visual Studio 2022 使用 `windows-msvc-release`
 
 | 文件 | 作用 |
 |------|------|
-| `build\bin\Release\synergy_<X.Y.Z>.exe` | GUI。`X.Y.Z` 来自 `SYNERGY_VERSION_MAJOR.MINOR.PATCH`，若有 stage 再追加。 |
-| `build\bin\Release\synergy-core.exe` | 核心。GUI 按这个固定名字查找，不要加版本号。 |
-| `build\bin\Release\synergy-daemon.exe` | Windows 服务辅助进程，同样不带版本号。便携 7Z 故意不含它。 |
+| `build\bin\Release\synergy.exe` | 稳定 Windows 映像。默认启动界面，`--core` 启动核心，`--service` 启动 Windows 服务。 |
+| `build\bin\Release\uninstall.exe` | MSI 卸载器。便携 7Z 不含它，也不会注册 Windows 服务。 |
 
-检查产物。下面的 `1.21.2` 是当前 `Version.cmake` 的值：
+检查每个 Windows 角色：
 
 ```bat
-build\bin\Release\synergy_1.21.2.exe --version
-build\bin\Release\synergy-core.exe --version
-build\bin\Release\synergy-daemon.exe --version
-build\bin\Release\synergy-core.exe server
+build\bin\Release\synergy.exe --version
+build\bin\Release\synergy.exe --core --version
+build\bin\Release\synergy.exe --service --version
+build\bin\Release\synergy.exe --core server
 ```
 
-`synergy-core --version` 同时打印产品版本和 `protocol v1.8`。GUI 打印 `TuPig Synergy: 1.21.2`。daemon 只打印 `1.21.2`。参数说明见 [configuration.md](configuration.md#命令行)。
+core 角色同时打印产品版本和 `protocol v1.8`。GUI 打印 `TuPig Synergy: 1.21.2`。service 角色只打印 `1.21.2`。参数说明见 [configuration.md](configuration.md#命令行)。
 
 #### Windows 代码签名
 
-Release CI 通过 [SignPath Foundation](https://signpath.org/) 签名 `synergy_<X.Y.Z>.exe`、`synergy-core.exe`、`synergy-daemon.exe` 和 MSI。私钥留在 SignPath 的 HSM 上。本仓库不存放证书、密码或令牌。便携 7Z 由这些已签名的可执行文件打成，压缩包本身不是 Authenticode 文件。本地 Release 构建不签名，因为 Foundation 的私钥不能拿到开发机上用。
+Release CI 通过 [SignPath Foundation](https://signpath.org/) 在打包 MSI 前签名 `synergy.exe` 与 `uninstall.exe`。私钥留在 SignPath 的 HSM 上。本仓库不存放证书、密码或令牌。便携 7Z 由已签名的 `synergy.exe` 打成，压缩包本身不是 Authenticode 文件。本地 Release 构建不签名，因为 Foundation 的私钥不能拿到开发机上用。
 
 只有下面三项 GitHub Actions 值都设置了才签名（Settings、Secrets and variables、Actions）：
 

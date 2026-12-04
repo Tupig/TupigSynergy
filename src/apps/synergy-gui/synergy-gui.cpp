@@ -55,6 +55,15 @@
 #include "XDGPortalRegistry.h"
 #endif
 
+#ifdef SYNERGY_UNIFIED_WINDOWS_MAIN
+#include <string_view>
+
+namespace synergy::windows {
+int runCore(int argc, char **argv);
+int runService(int argc, char **argv);
+} // namespace synergy::windows
+#endif
+
 using namespace synergy::gui;
 
 const static auto kHeader = QStringLiteral("%1: %2\n").arg(kAppName, kDisplayVersion);
@@ -247,6 +256,15 @@ static int runGui(int argc, char *argv[])
 
 int main(int argc, char *argv[])
 {
+#ifdef SYNERGY_UNIFIED_WINDOWS_MAIN
+  if (argc > 1) {
+    const std::string_view selector(argv[1]);
+    if (selector == kWindowsCoreArgument)
+      return synergy::windows::runCore(argc, argv);
+    if (selector == kWindowsServiceArgument)
+      return synergy::windows::runService(argc, argv);
+  }
+#endif
   const int exitCode = runGui(argc, argv);
 #ifdef Q_OS_MACOS
   if (exitCode == s_exitSuccess && !diagnostic::launchPendingRestart())

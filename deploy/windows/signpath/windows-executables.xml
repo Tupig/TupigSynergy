@@ -3,13 +3,10 @@
   <!-- ZIP produced by actions/upload-artifact from sign-stage\in\*.exe.
        Slug in the SignPath project must be windows-executables. -->
   <zip-file>
-    <pe-file path="synergy_*.exe" max-matches="1">
+    <pe-file path="synergy.exe">
       <authenticode-sign/>
     </pe-file>
-    <pe-file path="synergy-core.exe">
-      <authenticode-sign/>
-    </pe-file>
-    <pe-file path="synergy-daemon.exe">
+    <pe-file path="uninstall.exe">
       <authenticode-sign/>
     </pe-file>
   </zip-file>
