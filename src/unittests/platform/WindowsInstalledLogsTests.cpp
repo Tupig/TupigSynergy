@@ -282,6 +282,7 @@ public:
 private:
   std::optional<QTemporaryDir> m_temp;
   QString m_rootPath;
+  QString m_child;
   QByteArray m_owner = QUuid::createUuid().toByteArray(QUuid::WithoutBraces);
 };
 
