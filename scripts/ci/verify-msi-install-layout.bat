@@ -8,9 +8,12 @@ set "legacy_started="
 set "candidate_started="
 set "candidate_no_argument="
 set "explicit_data_removal="
+set "partial_stage_rollback="
+set "rollback_link="
 if /i "%~1"=="--upgrade-disposable" goto :upgrade_arguments
 if /i "%~1"=="--upgrade-no-argument" goto :upgrade_no_argument
 if /i "%~1"=="--remove-data-disposable" goto :remove_data_arguments
+if /i "%~1"=="--rollback-data-disposable" goto :rollback_data_arguments
 if /i not "%~1"=="--disposable" goto :usage
 if not "%~5"=="" goto :usage
 goto :common_arguments
@@ -35,6 +38,11 @@ if not "%~5"=="" goto :usage
 set "explicit_data_removal=1"
 goto :common_arguments
 
+:rollback_data_arguments
+if not "%~5"=="" goto :usage
+set "partial_stage_rollback=1"
+goto :common_arguments
+
 :common_arguments
 if "%~4"=="" goto :usage
 set "package_dir=%~f2"
@@ -52,6 +60,9 @@ for %%F in ("%package_dir%\*.msi") do if exist "%%~fF" (
 if not defined package goto :usage
 if exist "%install_root%" goto :unsafe_host
 if exist "%evidence%" goto :unsafe_host
+if defined partial_stage_rollback (
+    call :verify_partial_stage_rollback_ownership || goto :unsafe_host
+)
 "%system_bin%\sc.exe" query "%service_name%" >nul 2>&1
 if not "%ERRORLEVEL%"=="1060" goto :unsafe_host
 "%system_bin%\reg.exe" query "%arp%" /s /f "%service_name%" /d /e /reg:64 >nul 2>&1
@@ -171,6 +182,7 @@ set "stage=registry"
 "%system_bin%\reg.exe" query "%arp%" /s /f "%install_root%" /d /reg:64 > "%evidence%\registered-location.txt" || goto :failed
 "%system_bin%\findstr.exe" /i /l /c:"InstallLocation" "%evidence%\registered-location.txt" >nul || goto :failed
 if defined explicit_data_removal goto :explicit_maintenance_data_removal
+if defined partial_stage_rollback goto :partial_stage_rollback
 
 set "stage=removal"
 start "" /wait "%install_root%\bin\uninstall.exe" /unknown >nul 2>&1
@@ -252,6 +264,81 @@ if %remove_wait% GEQ 20 goto :failed
 "%system_bin%\ping.exe" -n 2 127.0.0.1 >nul
 set /a remove_wait+=1
 goto :wait_for_explicit_data_removal
+
+:partial_stage_rollback
+rem This deliberately fails after a known log has been staged, then checks rollback restores only test-owned bytes.
+set "stage=partial_stage_rollback_fixture"
+>"%evidence%\partial-stage-rollback-known-settings-expected.txt" echo partial-stage-rollback-known-settings
+copy /y "%evidence%\partial-stage-rollback-known-settings-expected.txt" "%install_root%\user\service\TuPig Synergy.conf" >nul || goto :failed
+>"%evidence%\partial-stage-rollback-known-log-expected.txt" echo partial-stage-rollback-known-log
+copy /y "%evidence%\partial-stage-rollback-known-log-expected.txt" "%install_root%\logs\service\synergy.log.1" >nul || goto :failed
+>"%evidence%\partial-stage-rollback-sentinel-expected.txt" echo partial-stage-rollback-unrecognized-data-must-remain
+copy /y "%evidence%\partial-stage-rollback-sentinel-expected.txt" "%install_root%\logs\partial-stage-rollback-sentinel.txt" >nul || goto :failed
+set "rollback_link_path=%install_root%\user\service\partial-stage-rollback-link"
+if exist "%rollback_link_path%" goto :failed
+"%ComSpec%" /d /c mklink /H "%rollback_link_path%" "%install_root%\user\service\TuPig Synergy.conf" >nul || goto :failed
+set "rollback_link=%rollback_link_path%"
+if not exist "%rollback_link%" goto :failed
+set "stage=partial_stage_rollback_transaction"
+start "" /wait "%system_bin%\msiexec.exe" /x "%package%" SYNERGY_REMOVE_DATA=1 /qn /norestart /L*v "%evidence%\partial-stage-rollback.log"
+set "partial_stage_rollback_result=%ERRORLEVEL%"
+>"%evidence%\partial-stage-rollback-msi-exit-code.txt" echo %partial_stage_rollback_result%
+if not "%partial_stage_rollback_result%"=="1603" goto :partial_stage_rollback_failed
+set "stage=partial_stage_rollback_log"
+cmake "-DMSI_LOG=%evidence%\partial-stage-rollback.log" -P "%~dp0verify-msi-partial-stage-rollback-log.cmake" || goto :partial_stage_rollback_failed
+set "stage=partial_stage_rollback_bytes"
+if not exist "%install_root%\logs\service\synergy.log.1" goto :partial_stage_rollback_failed
+"%system_bin%\fc.exe" /b "%evidence%\partial-stage-rollback-known-log-expected.txt" "%install_root%\logs\service\synergy.log.1" >nul || goto :partial_stage_rollback_failed
+if not exist "%install_root%\user\service\TuPig Synergy.conf" goto :partial_stage_rollback_failed
+"%system_bin%\fc.exe" /b "%evidence%\partial-stage-rollback-known-settings-expected.txt" "%install_root%\user\service\TuPig Synergy.conf" >nul || goto :partial_stage_rollback_failed
+if not exist "%install_root%\logs\partial-stage-rollback-sentinel.txt" goto :partial_stage_rollback_failed
+"%system_bin%\fc.exe" /b "%evidence%\partial-stage-rollback-sentinel-expected.txt" "%install_root%\logs\partial-stage-rollback-sentinel.txt" >nul || goto :partial_stage_rollback_failed
+set "stage=partial_stage_rollback_registered"
+for %%F in (synergy.exe uninstall.exe) do if not exist "%install_root%\bin\%%F" goto :partial_stage_rollback_failed
+"%system_bin%\reg.exe" query "%arp%" /s /f "%install_root%" /d /reg:64 > "%evidence%\partial-stage-rollback-registered-location.txt" || goto :partial_stage_rollback_failed
+"%system_bin%\findstr.exe" /i /l /c:"InstallLocation" "%evidence%\partial-stage-rollback-registered-location.txt" >nul || goto :partial_stage_rollback_failed
+"%system_bin%\sc.exe" qc "%service_name%" > "%evidence%\partial-stage-rollback-service.txt" || goto :partial_stage_rollback_failed
+"%system_bin%\find.exe" /i "%install_root%\bin\synergy.exe" "%evidence%\partial-stage-rollback-service.txt" >nul || goto :partial_stage_rollback_failed
+"%system_bin%\find.exe" /i "--service" "%evidence%\partial-stage-rollback-service.txt" >nul || goto :partial_stage_rollback_failed
+set "stage=partial_stage_rollback_cleanup"
+del /f /q "%rollback_link%" || goto :partial_stage_rollback_failed
+if exist "%rollback_link%" goto :partial_stage_rollback_failed
+start "" /wait "%system_bin%\msiexec.exe" /x "%package%" SYNERGY_REMOVE_DATA=1 /qn /norestart /L*v "%evidence%\partial-stage-rollback-recovery.log"
+set "partial_stage_rollback_cleanup_result=%ERRORLEVEL%"
+>"%evidence%\partial-stage-rollback-recovery-msi-exit-code.txt" echo %partial_stage_rollback_cleanup_result%
+if not "%partial_stage_rollback_cleanup_result%"=="0" goto :partial_stage_rollback_failed
+set "candidate_started="
+set /a remove_wait=0
+:wait_for_partial_stage_rollback_removal
+"%system_bin%\sc.exe" query "%service_name%" > "%evidence%\partial-stage-rollback-service-removed.txt" 2>&1
+if not "%ERRORLEVEL%"=="1060" goto :partial_stage_rollback_removal_wait
+if exist "%install_root%\bin\synergy.exe" goto :partial_stage_rollback_removal_wait
+if exist "%install_root%\bin\uninstall.exe" goto :partial_stage_rollback_removal_wait
+if exist "%install_root%\user\service\TuPig Synergy.conf" goto :partial_stage_rollback_removal_wait
+if exist "%install_root%\logs\service\synergy.log.1" goto :partial_stage_rollback_removal_wait
+if not exist "%install_root%\logs\partial-stage-rollback-sentinel.txt" goto :partial_stage_rollback_failed
+"%system_bin%\fc.exe" /b "%evidence%\partial-stage-rollback-sentinel-expected.txt" "%install_root%\logs\partial-stage-rollback-sentinel.txt" >nul || goto :partial_stage_rollback_failed
+del /f /q "%install_root%\logs\partial-stage-rollback-sentinel.txt" || goto :partial_stage_rollback_failed
+if exist "%install_root%\logs\partial-stage-rollback-sentinel.txt" goto :partial_stage_rollback_failed
+if not "%standard_account_result%"=="0" (
+    >"%evidence%\scenario-result.txt" echo failure standard_account_access
+    echo ERROR: Standard account access check failed.
+    exit /b 1
+)
+>"%evidence%\scenario-result.txt" echo pass partial_stage_rollback
+echo PASS: controlled partial data-removal stage failure restored test-owned bytes before cleanup.
+exit /b 0
+:partial_stage_rollback_removal_wait
+if %remove_wait% GEQ 20 goto :partial_stage_rollback_failed
+"%system_bin%\ping.exe" -n 2 127.0.0.1 >nul
+set /a remove_wait+=1
+goto :wait_for_partial_stage_rollback_removal
+
+:partial_stage_rollback_failed
+>"%evidence%\scenario-result.txt" echo failure %stage%
+echo ERROR: partial-stage rollback assertion failed.
+call :cleanup_partial_stage_rollback
+exit /b 1
 
 rem This sibling directory is owned by the disposable test, never by the MSI.
 :verify_unowned_destination
@@ -397,9 +484,27 @@ if "%stage%"=="payload" (
 )
 >"%evidence%\scenario-result.txt" echo failure %stage%
 echo ERROR: MSI layout or lifecycle check failed at stage %stage%. Logs: "%evidence%"
-if defined candidate_started start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%evidence%\recovery.log"
+if defined partial_stage_rollback (
+    call :cleanup_partial_stage_rollback
+) else if defined candidate_started start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%evidence%\recovery.log"
 if defined legacy_started start "" /wait "%system_bin%\msiexec.exe" /x "%legacy_msi%" /qn /norestart /L*v "%evidence%\legacy-recovery.log"
 exit /b 1
+
+:cleanup_partial_stage_rollback
+if defined rollback_link if exist "%rollback_link%" del /f /q "%rollback_link%" >nul 2>&1
+if not defined candidate_started exit /b 0
+start "" /wait "%system_bin%\msiexec.exe" /x "%package%" SYNERGY_REMOVE_DATA=1 /qn /norestart /L*v "%evidence%\partial-stage-rollback-recovery.log"
+set "partial_stage_rollback_recovery_result=%ERRORLEVEL%"
+>"%evidence%\partial-stage-rollback-recovery-msi-exit-code.txt" echo %partial_stage_rollback_recovery_result%
+if "%partial_stage_rollback_recovery_result%"=="0" exit /b 0
+start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%evidence%\partial-stage-rollback-fallback-recovery.log"
+>"%evidence%\partial-stage-rollback-fallback-recovery-msi-exit-code.txt" echo %ERRORLEVEL%
+exit /b 0
+
+:verify_partial_stage_rollback_ownership
+if /i not "%install_root%"=="%ProgramFiles%\TuPig Synergy MSI Partial Stage Rollback Test" exit /b 1
+if /i not "%evidence%"=="%package_dir%\r3-test-evidence\windows-msi-partial-stage-rollback" exit /b 1
+exit /b 0
 
 :unsafe_host
 echo ERROR: Use a fresh, elevated disposable Windows test host and unused directories.
@@ -408,6 +513,7 @@ exit /b 1
 :usage
 echo Usage: %~nx0 --disposable package-directory custom-install-directory evidence-directory
 echo Usage: %~nx0 --remove-data-disposable package-directory custom-install-directory evidence-directory
+echo Usage: %~nx0 --rollback-data-disposable package-directory custom-install-directory evidence-directory
 echo Usage: %~nx0 --upgrade-disposable package-directory custom-install-directory evidence-directory official-2.1.23-msi
 echo Usage: %~nx0 --upgrade-no-argument package-directory custom-install-directory evidence-directory official-2.1.23-msi
 exit /b 2

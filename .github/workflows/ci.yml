@@ -609,6 +609,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Verify Windows MSI partial-stage rollback restores data
+        if: ${{ !cancelled() && steps.windows_package_smoke.outcome == 'success' }}
+        shell: cmd
+        timeout-minutes: 5
+        run: scripts\ci\verify-msi-install-layout.bat --rollback-data-disposable build "%ProgramFiles%\TuPig Synergy MSI Partial Stage Rollback Test" build\r3-test-evidence\windows-msi-partial-stage-rollback
+
+      - name: Preserve Windows MSI partial-stage rollback results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-msi-partial-stage-rollback-results
+          path: build/r3-test-evidence/windows-msi-partial-stage-rollback/**
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Fetch previous official Windows MSI
         id: windows_legacy_msi
         if: ${{ !cancelled() && steps.windows_package_smoke.outcome == 'success' }}

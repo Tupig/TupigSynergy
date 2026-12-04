@@ -1941,6 +1941,50 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
         no_argument_dispatch = lifecycle.split("\n:upgrade_no_argument\n", 1)[1].split("\n:remove_data_arguments\n", 1)[0]
         self.assertIn("goto :common_arguments", no_argument_dispatch)
 
+    def test_partial_stage_rollback_requires_an_invoked_rollback_entrypoint(self):
+        """A scheduled rollback action is not evidence that deferred rollback ran."""
+        cmake = shutil.which("cmake")
+        self.assertTrue(cmake, "MSI rollback-log fixture requires CMake")
+        verifier = ROOT / "scripts/ci/verify-msi-partial-stage-rollback-log.cmake"
+        self.assertTrue(verifier.is_file(), "partial-stage rollback verifier is missing")
+
+        def verify_log(contents, expected):
+            with tempfile.TemporaryDirectory() as temporary:
+                log = Path(temporary) / "transaction.log"
+                log.write_text(contents, encoding="utf-8")
+                result = subprocess.run(
+                    [cmake, "-DMSI_LOG=" + str(log), "-P", str(verifier)],
+                    text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                )
+                self.assertEqual(result.returncode == 0, expected, result.stdout + result.stderr)
+
+        invoked_rollback = "Invoking remote custom action. DLL: BinaryData, Entrypoint: RollbackDataRemoval\n"
+        stage_rejection = "DATA_REMOVAL_STAGE_REJECT:source-identity\n"
+        verify_log(stage_rejection + invoked_rollback, True)
+        verify_log(stage_rejection + "Action start 12:00:00: RollbackDataRemoval.\n", False)
+        verify_log(invoked_rollback, False)
+        verify_log(stage_rejection + invoked_rollback +
+                   "Invoking remote custom action. DLL: BinaryData, Entrypoint: CommitDataRemoval\n", False)
+
+    def test_partial_stage_rollback_lifecycle_is_isolated_and_byte_checked(self):
+        lifecycle = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_text(encoding="ascii")
+        workflow = WORKFLOW.read_text()
+        rollback_log_verifier = (ROOT / "scripts/ci/verify-msi-partial-stage-rollback-log.cmake").read_text()
+
+        self.assertIn('"--rollback-data-disposable"', lifecycle)
+        self.assertIn("partial_stage_rollback", lifecycle)
+        self.assertIn("mklink /H", lifecycle)
+        self.assertIn("partial-stage-rollback-link", lifecycle)
+        self.assertIn("DATA_REMOVAL_STAGE_REJECT:source-identity", rollback_log_verifier)
+        self.assertIn("Invoking remote custom action", rollback_log_verifier)
+        self.assertIn("Entrypoint: RollbackDataRemoval", rollback_log_verifier)
+        self.assertIn("verify-msi-partial-stage-rollback-log.cmake", lifecycle)
+        self.assertIn('"%system_bin%\\fc.exe" /b', lifecycle)
+        self.assertIn('SYNERGY_REMOVE_DATA=1', lifecycle)
+        self.assertIn("Verify Windows MSI partial-stage rollback restores data", workflow)
+        self.assertIn('--rollback-data-disposable build "%ProgramFiles%\\TuPig Synergy MSI Partial Stage Rollback Test"', workflow)
+        self.assertIn("windows-msi-partial-stage-rollback", workflow)
+
     def test_data_removal_table_contract_accepts_exact_flow_and_rejects_bad_stage_condition(self):
         cmake = shutil.which("cmake")
         self.assertTrue(cmake, "MSI table fixture requires CMake")
