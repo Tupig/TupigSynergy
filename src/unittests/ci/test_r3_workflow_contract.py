@@ -1984,6 +1984,17 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
         self.assertIn("Verify Windows MSI partial-stage rollback restores data", workflow)
         self.assertIn('--rollback-data-disposable build "%ProgramFiles%\\TuPig Synergy MSI Partial Stage Rollback Test"', workflow)
         self.assertIn("windows-msi-partial-stage-rollback", workflow)
+        byte_checks = lifecycle.split('set "stage=partial_stage_rollback_bytes"', 1)[1].split(
+            'set "stage=partial_stage_rollback_registered"', 1
+        )[0]
+        for label in ("known_log", "known_settings", "sentinel"):
+            self.assertIn(f'call :check_partial_stage_rollback_file {label} ', byte_checks)
+        self.assertEqual(byte_checks.count('|| set "rollback_bytes_failed=1"'), 3)
+        self.assertIn('if defined rollback_bytes_failed goto :partial_stage_rollback_failed', byte_checks)
+        diagnostic = lifecycle.split("\n:check_partial_stage_rollback_file\n", 1)[1].split("\n:verify_partial_stage", 1)[0]
+        self.assertIn("echo %~1=missing", diagnostic)
+        self.assertIn("echo %~1=different", diagnostic)
+        self.assertIn("echo %~1=match", diagnostic)
 
     def test_data_removal_table_contract_accepts_exact_flow_and_rejects_bad_stage_condition(self):
         cmake = shutil.which("cmake")

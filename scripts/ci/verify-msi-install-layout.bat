@@ -287,12 +287,11 @@ if not "%partial_stage_rollback_result%"=="1603" goto :partial_stage_rollback_fa
 set "stage=partial_stage_rollback_log"
 cmake "-DMSI_LOG=%evidence%\partial-stage-rollback.log" -P "%~dp0verify-msi-partial-stage-rollback-log.cmake" || goto :partial_stage_rollback_failed
 set "stage=partial_stage_rollback_bytes"
-if not exist "%install_root%\logs\service\synergy.log.1" goto :partial_stage_rollback_failed
-"%system_bin%\fc.exe" /b "%evidence%\partial-stage-rollback-known-log-expected.txt" "%install_root%\logs\service\synergy.log.1" >nul || goto :partial_stage_rollback_failed
-if not exist "%install_root%\user\service\TuPig Synergy.conf" goto :partial_stage_rollback_failed
-"%system_bin%\fc.exe" /b "%evidence%\partial-stage-rollback-known-settings-expected.txt" "%install_root%\user\service\TuPig Synergy.conf" >nul || goto :partial_stage_rollback_failed
-if not exist "%install_root%\logs\partial-stage-rollback-sentinel.txt" goto :partial_stage_rollback_failed
-"%system_bin%\fc.exe" /b "%evidence%\partial-stage-rollback-sentinel-expected.txt" "%install_root%\logs\partial-stage-rollback-sentinel.txt" >nul || goto :partial_stage_rollback_failed
+set "rollback_bytes_failed="
+call :check_partial_stage_rollback_file known_log "%install_root%\logs\service\synergy.log.1" "%evidence%\partial-stage-rollback-known-log-expected.txt" || set "rollback_bytes_failed=1"
+call :check_partial_stage_rollback_file known_settings "%install_root%\user\service\TuPig Synergy.conf" "%evidence%\partial-stage-rollback-known-settings-expected.txt" || set "rollback_bytes_failed=1"
+call :check_partial_stage_rollback_file sentinel "%install_root%\logs\partial-stage-rollback-sentinel.txt" "%evidence%\partial-stage-rollback-sentinel-expected.txt" || set "rollback_bytes_failed=1"
+if defined rollback_bytes_failed goto :partial_stage_rollback_failed
 set "stage=partial_stage_rollback_registered"
 for %%F in (synergy.exe uninstall.exe) do if not exist "%install_root%\bin\%%F" goto :partial_stage_rollback_failed
 "%system_bin%\reg.exe" query "%arp%" /s /f "%install_root%" /d /reg:64 > "%evidence%\partial-stage-rollback-registered-location.txt" || goto :partial_stage_rollback_failed
@@ -499,6 +498,19 @@ set "partial_stage_rollback_recovery_result=%ERRORLEVEL%"
 if "%partial_stage_rollback_recovery_result%"=="0" exit /b 0
 start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%evidence%\partial-stage-rollback-fallback-recovery.log"
 >"%evidence%\partial-stage-rollback-fallback-recovery-msi-exit-code.txt" echo %ERRORLEVEL%
+exit /b 0
+
+:check_partial_stage_rollback_file
+if not exist "%~2" (
+    >>"%evidence%\partial-stage-rollback-byte-results.txt" echo %~1=missing
+    exit /b 1
+)
+"%system_bin%\fc.exe" /b "%~3" "%~2" >nul 2>&1
+if not "%ERRORLEVEL%"=="0" (
+    >>"%evidence%\partial-stage-rollback-byte-results.txt" echo %~1=different
+    exit /b 1
+)
+>>"%evidence%\partial-stage-rollback-byte-results.txt" echo %~1=match
 exit /b 0
 
 :verify_partial_stage_rollback_ownership
