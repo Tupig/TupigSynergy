@@ -18,6 +18,13 @@ private Q_SLOTS:
   void failedConnectionCanRetry();
   void nullableReadDiscards();
   void closedTlsSocketIgnoresReadyRead();
+  void bindRejectsInvalidAndInUseAddresses();
+  void acceptedPlainSocketIsImmediatelyConnected();
+  void tlsConnectRejectsMissingCertificate();
+  void errorClassificationAndSslErrors();
+  void writeQueueOverflowIsFatal();
+  void plainListenSocketLifecycle();
+  void tlsListenSocketRejectsBadCertificate();
 
 private:
   Arch m_arch;
