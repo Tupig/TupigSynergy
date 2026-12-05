@@ -39,6 +39,11 @@ on:
         required: false
         default: false
         type: boolean
+      verify-msi-error-1611:
+        description: "Run the disposable Chinese Windows Installer error 1611 check for a snapshot."
+        required: false
+        default: false
+        type: boolean
       inspect-msi-rm-shape:
         description: "Inspect only the Windows MSI Restart Manager record shape on a disposable Windows snapshot."
         required: false
@@ -98,10 +103,10 @@ jobs:
         if: >-
           ${{ github.event_name == 'workflow_dispatch' && inputs['inspect-msi-rm-shape'] &&
               (inputs['package-type'] != 'snapshot' || inputs.platform != 'windows' ||
-               inputs['verify-msi-occupancy'] || inputs['verify-msi-error-1610']) }}
+               inputs['verify-msi-occupancy'] || inputs['verify-msi-error-1610'] || inputs['verify-msi-error-1611']) }}
         shell: bash
         run: |
-          echo "::error::RM diagnostics require a Windows snapshot and both other MSI UI inputs disabled."
+          echo "::error::RM diagnostics require a Windows snapshot and all other MSI UI inputs disabled."
           exit 1
 
       - name: Checkout
@@ -729,11 +734,37 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Verify the Chinese Windows MSI error 1611
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' && inputs['verify-msi-error-1611'] && steps.windows_legacy_msi.outcome == 'success' }}
+        id: windows_msi_1611_trial
+        shell: cmd
+        timeout-minutes: 8
+        run: |
+          "%SYNERGY_CI_CMAKE%" --build build --config Release --target WindowsMsiOccupancyProbe --parallel 4 || exit /b 1
+          python -B -c "from hashlib import file_digest; from pathlib import Path; msi, = Path('build').glob('*.msi'); print(file_digest(msi.open('rb'), 'sha256').hexdigest())" > "%RUNNER_TEMP%\synergy-error-1611-candidate.sha256" || exit /b 1
+          set /p "SYNERGY_ERROR_1611_DIGEST="<"%RUNNER_TEMP%\synergy-error-1611-candidate.sha256"
+          call scripts\ci\verify-msi-install-layout.bat --occupancy-error-1611 build "%ProgramFiles%\TuPig Synergy MSI Error 1610 Test" "%RUNNER_TEMP%\synergy-msi-error-1611-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi" "%SYNERGY_ERROR_1611_DIGEST%"
+          exit /b %ERRORLEVEL%
+
+      - name: Preserve Windows MSI error 1611 evidence
+        if: ${{ always() && steps.windows_msi_1611_trial.outcome != 'skipped' && github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' && inputs['verify-msi-error-1611'] }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-msi-error-1611-public-evidence
+          path: |
+            ${{ runner.temp }}/synergy-error-1611-candidate.sha256
+            ${{ runner.temp }}/synergy-msi-error-1611-evidence/occupancy-ui.txt
+            ${{ runner.temp }}/synergy-msi-error-1611-evidence/scenario-result.txt
+            ${{ runner.temp }}/synergy-msi-error-1611-evidence/occupancy-service-removed.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Inspect the Windows MSI Restart Manager record shape
         if: >-
           ${{ github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' &&
               inputs.platform == 'windows' && inputs['inspect-msi-rm-shape'] &&
               !inputs['verify-msi-occupancy'] && !inputs['verify-msi-error-1610'] &&
+              !inputs['verify-msi-error-1611'] &&
               runner.os == 'Windows' && runner.environment == 'github-hosted' &&
               steps.windows_legacy_msi.outcome == 'success' }}
         id: windows_msi_rm_shape_trial
