@@ -29,6 +29,12 @@ private Q_SLOTS:
   void isKeyDown_noKeysDown_returnsFalse();
   void isKeyDown_keyDown_retrunsTrue();
   void updateKeyState_pollInsertsSingleKey_keyIsDown();
+  void tracksMappedDownRepeatAndRelease();
+  void handlesUnmappedAndIgnoredKeysWithoutKeyOutput();
+  void replacesHalfDuplexModifierPolicy();
+  void keepsModifierActiveUntilItsLastButtonIsReleased();
+  void appliesModifierCommandsWithoutBindingARemoteButton();
+  void releasesOnlySyntheticKeysDuringBulkReset();
 
 private:
   Arch m_arch;

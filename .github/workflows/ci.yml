@@ -299,7 +299,7 @@ jobs:
         timeout-minutes: 3
         run: python -B -m unittest -v src.unittests.ci.test_r3_workflow_contract.GitHubDeliverySuccessorContract.test_standalone_version_uses_checkout_root
 
-      # Stage: compile. GUI must be synergy_<X.Y.Z>.exe; core and daemon stay unversioned.
+      # Stage: compile. Windows packages one stable synergy.exe for GUI, core and service roles.
       - name: Configure
         shell: bash
         env:
@@ -370,7 +370,7 @@ jobs:
       - name: Check Windows core DPI evidence contracts
         shell: cmd
         timeout-minutes: 3
-        run: python -B -m unittest -v src.unittests.ci.test_windows_core_dpi_evidence src.unittests.ci.test_windows_core_dpi_lifecycle
+        run: python -B -m unittest -v src.unittests.ci.test_windows_core_dpi_evidence src.unittests.ci.test_windows_core_dpi_lifecycle src.unittests.ci.test_windows_coverage_entry
 
       - name: Compile Windows core DPI verification tools
         shell: cmd
@@ -442,39 +442,23 @@ jobs:
             test "$status" -eq 0 || exit "$status"
           done
 
-      # Iron rule: the GUI file is synergy_<X.Y.Z>.exe. X.Y.Z is get-version's
-      # base, which SaveVersion.cmake reads from Version.cmake. core and daemon
-      # stay unversioned so the GUI can still launch them.
-      - name: Require synergy_<version>.exe
-        id: gui-exe
+      - name: Require unified Windows entry
+        id: app-exe
         shell: bash
         run: |
           set -euo pipefail
-          base="${{ needs.get-version.outputs.base }}"
-          ver="${{ needs.get-version.outputs.version }}"
-          # Release builds must land exactly on the base version; snapshot and
-          # dev builds carry a suffix (X.Y.Z[-STAGE]-snapshot+rN) and only have
-          # to stay derived from it, which also matches the GUI exe name rule.
-          if [ "${{ env.SYNERGY_VERSION_RELEASE }}" = "true" ] && [ "$ver" != "$base" ]; then
-            echo "::error::release version must be ${base}, got ${ver}"
+          bin=build/bin
+          exe="$bin/synergy.exe"
+          # Development builds retain standalone helpers and test probes. The
+          # extracted-package audit below owns the MSI's two-image contract.
+          echo 'Development executables (not a package inventory):'
+          find "$bin" -maxdepth 1 -type f -name '*.exe' -print | sort || true
+          if [ ! -f "$exe" ]; then
+            echo "::error::expected unified Windows entry at $exe"
             exit 1
           fi
-          if [ "${{ env.SYNERGY_VERSION_RELEASE }}" != "true" ] && [[ "$ver" != "$base"* ]]; then
-            echo "::error::version ${ver} does not start with base ${base}"
-            exit 1
-          fi
-          count=$(find build/bin -type f -name "synergy_${base}.exe" | wc -l)
-          if [ "$count" -ne 1 ]; then
-            echo "::error::expected exactly one synergy_${base}.exe, found ${count}"
-            find build/bin -type f -name '*.exe' || true
-            exit 1
-          fi
-          exe=$(find build/bin -type f -name "synergy_${base}.exe")
-          dir=$(dirname "$exe")
-          test -f "$dir/synergy-core.exe"
-          test -f "$dir/synergy-daemon.exe"
           echo "path=$exe" >> "$GITHUB_OUTPUT"
-          echo "GUI exe: $exe"
+          echo "Unified entry: $exe"
 
       # Stage: sign executables before WiX embeds them. Skipped until the
       # SignPath Foundation project is approved and the Actions secret and
@@ -519,12 +503,12 @@ jobs:
         shell: cmd
         run: scripts\ci\ci-windows-signing.bat restore
 
-      - name: Upload synergy_<version>.exe
+      - name: Upload synergy.exe
         if: ${{ needs.get-version.outputs.publish_release == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: synergy_${{ needs.get-version.outputs.base }}.exe
-          path: ${{ steps.gui-exe.outputs.path }}
+          name: synergy.exe
+          path: ${{ steps.app-exe.outputs.path }}
           if-no-files-found: error
 
       - name: Package
@@ -624,12 +608,17 @@ jobs:
           expected-arch: x64
           expected-version: ${{ needs.get-version.outputs.version }}
 
-      - name: Preserve native MSI sequence
+      - name: Preserve native MSI tables
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-msi-native-sequence
-          path: build/package-verification/*/native-tables/InstallExecuteSequence.idt
+          path: |
+            build/package-verification/*/native-tables/InstallExecuteSequence.idt
+            build/package-verification/*/native-tables/Directory.idt
+            build/package-verification/*/native-tables/Property.idt
+            build/package-verification/*/native-tables/Binary.idt
+            build/package-verification/*/native-tables/CustomAction.idt
           if-no-files-found: ignore
           retention-days: 14
 
@@ -638,6 +627,36 @@ jobs:
         shell: cmd
         timeout-minutes: 10
         run: scripts\ci\verify-msi-install-layout.bat --disposable build "%ProgramFiles%\TuPig Synergy MSI Test" build\r3-test-evidence\windows-msi-lifecycle --dpi-runtime
+
+      - name: Verify Windows MSI explicit controlled data removal (not launcher Yes)
+        if: ${{ !cancelled() && steps.windows_package_smoke.outcome == 'success' }}
+        shell: cmd
+        timeout-minutes: 5
+        run: scripts\ci\verify-msi-install-layout.bat --remove-data-disposable build "%ProgramFiles%\TuPig Synergy MSI Data Removal Test" build\r3-test-evidence\windows-msi-data-removal
+
+      - name: Preserve Windows MSI explicit data-removal results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-msi-explicit-data-removal-results
+          path: build/r3-test-evidence/windows-msi-data-removal/**
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Verify Windows MSI partial-stage rollback restores data
+        if: ${{ !cancelled() && steps.windows_package_smoke.outcome == 'success' }}
+        shell: cmd
+        timeout-minutes: 5
+        run: scripts\ci\verify-msi-install-layout.bat --rollback-data-disposable build "%ProgramFiles%\TuPig Synergy MSI Partial Stage Rollback Test" build\r3-test-evidence\windows-msi-partial-stage-rollback
+
+      - name: Preserve Windows MSI partial-stage rollback results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-msi-partial-stage-rollback-results
+          path: build/r3-test-evidence/windows-msi-partial-stage-rollback/**
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Fetch previous official Windows MSI
         id: windows_legacy_msi

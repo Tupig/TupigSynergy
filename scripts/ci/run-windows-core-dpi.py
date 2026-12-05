@@ -73,16 +73,16 @@ def package_identity(build, package, install):
     receipt = (audit / "dpi-runtime-inputs.txt").read_text(encoding="ascii").splitlines()
     payload = audit / "payload"
     checked_path(payload, stat.S_ISDIR)
-    cores = list(payload.rglob("synergy-core.exe"))
-    if len(cores) != 1 or cores[0].parent.name.lower() != "bin":
-        raise FixtureFailure("unexpected-extracted-core")
-    core_hash = sha256(cores[0])
-    if receipt != [package_hash, core_hash]:
+    images = list(payload.rglob("synergy.exe"))
+    if len(images) != 1 or images[0].parent.name.lower() != "bin":
+        raise FixtureFailure("unexpected-extracted-image")
+    image_hash = sha256(images[0])
+    if receipt != [package_hash, image_hash]:
         raise FixtureFailure("package-audit-identity")
-    if sha256(install / "bin/synergy-core.exe") != core_hash:
-        raise FixtureFailure("installed-core-identity")
+    if sha256(install / "bin/synergy.exe") != image_hash:
+        raise FixtureFailure("installed-image-identity")
     checked_path(install / "bin/synergy.install", stat.S_ISREG)
-    return package_hash, core_hash
+    return package_hash, image_hash
 
 
 def active_console_session():
@@ -150,9 +150,9 @@ def remove_staged_tools(owned):
     return removed
 
 
-def observe(driver, role, core_hash, env):
+def observe(driver, role, image_hash, env):
     result = subprocess.run(
-        [driver, "--disposable", role, core_hash], cwd=driver.parent, env=env,
+        [driver, "--disposable", role, image_hash], cwd=driver.parent, env=env,
         capture_output=True, timeout=120, check=False,
     )
     stages = sorted({
@@ -200,14 +200,14 @@ def run_fixture(build, package, install, evidence):
             raise FixtureFailure("active-console-required")
         env = isolated_environment()
         source = source_revision()
-        msi_hash, core_hash = package_identity(build, package, install)
+        msi_hash, image_hash = package_identity(build, package, install)
         bin_dir = install / "bin"
         tools = build / "src/unittests/platform"
         hashes = {name: sha256(tools / name) for name in TOOLS}
         if any(os.path.lexists(bin_dir / name) for name in TOOLS):
             raise FixtureFailure("staged-destination-occupied")
         write_record(evidence / "identities.json", {
-            "source": source, "package_sha256": msi_hash, "core_sha256": core_hash, "tools_sha256": hashes,
+            "source": source, "package_sha256": msi_hash, "image_sha256": image_hash, "tools_sha256": hashes,
         })
         stage = "stage-tools"
         for name in TOOLS:
@@ -215,7 +215,7 @@ def run_fixture(build, package, install, evidence):
         fragments = {}
         for role in ("desktop", "service"):
             stage = role
-            result, stages = observe(bin_dir / TOOLS[0], role, core_hash, env)
+            result, stages = observe(bin_dir / TOOLS[0], role, image_hash, env)
             diagnostics["roles"][role] = {"exit_code": result.returncode, "driver_stages": stages}
             if result.returncode:
                 if role == "service" and "authenticated-core-start" in stages:
@@ -226,11 +226,11 @@ def run_fixture(build, package, install, evidence):
             fragment = json.loads(result.stdout)
             if not isinstance(fragment, dict) or set(fragment) != {"role", "evidence"} or fragment["role"] != role:
                 raise FixtureFailure("wrong-role-fragment")
-            VERIFY["verify_mode"](role, fragment["evidence"], core_hash)
+            VERIFY["verify_mode"](role, fragment["evidence"], image_hash)
             write_record(evidence / f"{role}.json", fragment)
             fragments[role] = fragment
         stage = "assemble"
-        report = VERIFY["assemble"](fragments["desktop"], fragments["service"], source, msi_hash, core_hash)
+        report = VERIFY["assemble"](fragments["desktop"], fragments["service"], source, msi_hash, image_hash)
     except FixtureFailure as error:
         diagnostics["failure"] = str(error)
     except subprocess.TimeoutExpired:

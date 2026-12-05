@@ -31,10 +31,69 @@
 #include <QStringDecoder>
 
 #include <algorithm>
+#include <cstdint>
+#include <vector>
 
 //
 // Free functions
 //
+
+using NtQueryInformationProcess = LONG(NTAPI *)(HANDLE, ULONG, PVOID, ULONG, PULONG);
+
+struct NtUnicodeString
+{
+  USHORT length;
+  USHORT maximumLength;
+  PWSTR buffer;
+};
+
+bool isCoreProcess(HANDLE process)
+{
+  const auto query = reinterpret_cast<NtQueryInformationProcess>(
+      GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess")
+  );
+  if (query == nullptr) {
+    return false;
+  }
+
+  constexpr ULONG kProcessCommandLineInformation = 60;
+  ULONG bytes = 0;
+  query(process, kProcessCommandLineInformation, nullptr, 0, &bytes);
+  if (bytes < sizeof(NtUnicodeString)) {
+    return false;
+  }
+
+  std::vector<wchar_t> storage((bytes + sizeof(wchar_t) - 1) / sizeof(wchar_t));
+  if (query(process, kProcessCommandLineInformation, storage.data(), bytes, &bytes) < 0) {
+    return false;
+  }
+
+  const auto *command = reinterpret_cast<const NtUnicodeString *>(storage.data());
+  const auto begin = reinterpret_cast<std::uintptr_t>(storage.data());
+  const auto end = begin + storage.size() * sizeof(wchar_t);
+  const auto commandBegin = reinterpret_cast<std::uintptr_t>(command->buffer);
+  const auto commandEnd = commandBegin + command->length;
+  if (command->buffer == nullptr || command->length == 0 || commandBegin < begin || commandEnd > end ||
+      command->length % sizeof(wchar_t) != 0) {
+    return false;
+  }
+
+  const std::wstring commandLine(command->buffer, command->length / sizeof(wchar_t));
+  int count = 0;
+  auto *arguments = CommandLineToArgvW(commandLine.c_str(), &count);
+  if (arguments == nullptr) {
+    return false;
+  }
+  bool core = false;
+  for (int index = 1; index < count; ++index) {
+    if (_wcsicmp(arguments[index], kWindowsCoreArgumentW) == 0) {
+      core = true;
+      break;
+    }
+  }
+  LocalFree(arguments);
+  return core;
+}
 
 HANDLE openProcessForKill(const PROCESSENTRY32 &entry)
 {
@@ -42,7 +101,7 @@ HANDLE openProcessForKill(const PROCESSENTRY32 &entry)
   if (entry.th32ProcessID == 0)
     return nullptr;
 
-  if (_wcsicmp(entry.szExeFile, kCoreBinNameW) != 0) {
+  if (_wcsicmp(entry.szExeFile, kWindowsAppBinNameW) != 0) {
     return nullptr;
   }
 
@@ -56,8 +115,9 @@ HANDLE openProcessForKill(const PROCESSENTRY32 &entry)
     return nullptr;
   }
 
-  // only shut down if not current process (daemon is now the same unified binary).
-  if (entry.th32ProcessID == GetCurrentProcessId()) {
+  // GUI, service and core share one image. Only a process explicitly launched
+  // with --core is an orphan the watchdog may shut down.
+  if (entry.th32ProcessID == GetCurrentProcessId() || !isCoreProcess(handle)) {
     CloseHandle(handle);
     return nullptr;
   }

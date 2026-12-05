@@ -7,12 +7,18 @@ set "legacy_msi="
 set "legacy_started="
 set "candidate_started="
 set "candidate_no_argument="
+set "explicit_data_removal="
+set "partial_stage_rollback="
+set "rollback_private_dir="
+set "rollback_link="
 set "dpi_runtime="
 set "occupancy_ui="
 set "occupancy_error_1610="
 set "occupancy_rm_shape="
 if /i "%~1"=="--upgrade-disposable" goto :upgrade_arguments
 if /i "%~1"=="--upgrade-no-argument" goto :upgrade_no_argument
+if /i "%~1"=="--remove-data-disposable" goto :remove_data_arguments
+if /i "%~1"=="--rollback-data-disposable" goto :rollback_data_arguments
 if /i "%~1"=="--occupancy-ui" goto :occupancy_arguments
 if /i "%~1"=="--occupancy-error-1610" goto :occupancy_1610_arguments
 if /i "%~1"=="--occupancy-rm-shape" goto :occupancy_rm_shape_arguments
@@ -35,6 +41,17 @@ if not "%~6"=="" goto :usage
 set "legacy_msi=%~f5"
 set "candidate_no_argument=1"
 if not exist "%legacy_msi%" goto :usage
+goto :common_arguments
+
+:remove_data_arguments
+if not "%~5"=="" goto :usage
+set "explicit_data_removal=1"
+goto :common_arguments
+
+:rollback_data_arguments
+if not "%~5"=="" goto :usage
+set "partial_stage_rollback=1"
+goto :common_arguments
 
 goto :common_arguments
 
@@ -88,6 +105,9 @@ for %%F in ("%package_dir%\*.msi") do if exist "%%~fF" (
 if not defined package goto :usage
 if exist "%install_root%" goto :unsafe_host
 if exist "%evidence%" goto :unsafe_host
+if defined partial_stage_rollback (
+    call :verify_partial_stage_rollback_ownership || goto :unsafe_host
+)
 "%system_bin%\sc.exe" query "%service_name%" >nul 2>&1
 if not "%ERRORLEVEL%"=="1060" goto :unsafe_host
 "%system_bin%\reg.exe" query "%arp%" /s /f "%service_name%" /d /e /reg:64 >nul 2>&1
@@ -141,25 +161,37 @@ echo Candidate MSI returned %installer_result%.
 >"%evidence%\candidate-msi-exit-code.txt" echo %installer_result%
 if not "%installer_result%"=="0" goto :failed
 set "stage=payload"
-for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe uninstall.exe) do (
+for %%F in (synergy.exe uninstall.exe) do (
     if not exist "%install_root%\bin\%%F" (
         echo ERROR: missing installed bin\%%F
         goto :failed
     )
 )
-for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe uninstall.exe) do (
+for %%F in (synergy.exe uninstall.exe) do (
     if exist "%install_root%\%%F" (
         echo ERROR: unexpected executable at install root: %%F
         goto :failed
     )
 )
+for %%F in (synergy-core.exe synergy-daemon.exe) do if exist "%install_root%\bin\%%F" (
+    echo ERROR: legacy role image remains in bin\%%F
+    goto :failed
+)
 if not exist "%install_root%\licenses\LICENSE" (
     echo ERROR: missing installed licenses\LICENSE
     goto :failed
 )
+set "stage=runtime_directories"
+call :verify_runtime_directory "%install_root%\user" user || goto :failed
+call :verify_runtime_directory "%install_root%\user\accounts" user-accounts || goto :failed
+call :verify_runtime_directory "%install_root%\user\shared" user-shared || goto :failed
+call :verify_runtime_directory "%install_root%\user\shared\service-input" user-service-input || goto :failed
+call :verify_runtime_directory "%install_root%\user\service" user-service || goto :failed
+call :verify_runtime_directory "%install_root%\user\defaults" user-defaults || goto :failed
 set "stage=service"
 "%system_bin%\sc.exe" qc "%service_name%" > "%evidence%\service.txt" || goto :failed
-"%system_bin%\find.exe" /i "%install_root%\bin\synergy-daemon.exe" "%evidence%\service.txt" >nul || goto :failed
+"%system_bin%\find.exe" /i "%install_root%\bin\synergy.exe" "%evidence%\service.txt" >nul || goto :failed
+"%system_bin%\find.exe" /i "--service" "%evidence%\service.txt" >nul || goto :failed
 call :await_running_service "%evidence%\service-state.txt" || goto :failed
 set "stage=log"
 if not exist "%install_root%\logs\service" goto :failed
@@ -195,6 +227,8 @@ set "standard_account_result=%ERRORLEVEL%"
 set "stage=registry"
 "%system_bin%\reg.exe" query "%arp%" /s /f "%install_root%" /d /reg:64 > "%evidence%\registered-location.txt" || goto :failed
 "%system_bin%\findstr.exe" /i /l /c:"InstallLocation" "%evidence%\registered-location.txt" >nul || goto :failed
+if defined explicit_data_removal goto :explicit_maintenance_data_removal
+if defined partial_stage_rollback goto :partial_stage_rollback
 
 if not defined dpi_runtime goto :removal
 if not "%standard_account_result%"=="0" goto :removal
@@ -208,14 +242,14 @@ if not errorlevel 1 goto :failed
 >"%evidence%\uninstall-sentinel-expected.txt" echo sentinel-preserved
 copy /y "%evidence%\uninstall-sentinel-expected.txt" "%install_root%\logs\uninstall-sentinel.txt" >nul || goto :failed
 start "" /wait "%install_root%\bin\uninstall.exe" /quiet
-if errorlevel 1 goto :failed
+set "uninstall_result=%ERRORLEVEL%"
+>"%evidence%\uninstall-launch-exit-code.txt" echo %uninstall_result%
+if not "%uninstall_result%"=="0" goto :failed
 set /a remove_wait=0
 :wait_for_quiet_removal
 "%system_bin%\sc.exe" query "%service_name%" > "%evidence%\service-removed.txt" 2>&1
 if not "%ERRORLEVEL%"=="1060" goto :quiet_removal_wait
 if exist "%install_root%\bin\synergy.exe" goto :quiet_removal_wait
-if exist "%install_root%\bin\synergy-core.exe" goto :quiet_removal_wait
-if exist "%install_root%\bin\synergy-daemon.exe" goto :quiet_removal_wait
 if exist "%install_root%\bin\uninstall.exe" goto :quiet_removal_wait
 if exist "%install_root%\bin\Qt6Core.dll" goto :quiet_removal_wait
 if exist "%install_root%\plugins\platforms\qwindows.dll" goto :quiet_removal_wait
@@ -242,6 +276,129 @@ if defined legacy_msi (
     echo PASS: custom MSI path, registered location, service startup and standalone uninstall completed.
 )
 exit /b 0
+
+:explicit_maintenance_data_removal
+rem This is a direct, controlled maintenance transaction on a fresh disposable install.
+rem It deliberately does not claim coverage of uninstall.exe's interactive Yes dialog.
+set "stage=explicit_maintenance_fixture"
+>"%evidence%\known-settings-expected.txt" echo recognized-settings
+copy /y "%evidence%\known-settings-expected.txt" "%install_root%\user\service\TuPig Synergy.conf" >nul || goto :failed
+>"%evidence%\known-log-expected.txt" echo recognized-log
+copy /y "%evidence%\known-log-expected.txt" "%install_root%\logs\service\synergy.log.1" >nul || goto :failed
+>"%evidence%\data-removal-sentinel-expected.txt" echo unrecognized-data-must-remain
+copy /y "%evidence%\data-removal-sentinel-expected.txt" "%install_root%\logs\data-removal-sentinel.txt" >nul || goto :failed
+set "stage=explicit_maintenance_data_removal"
+start "" /wait "%system_bin%\msiexec.exe" /x "%package%" SYNERGY_REMOVE_DATA=1 /qn /norestart /L*v "%evidence%\explicit-data-removal.log"
+set "explicit_removal_result=%ERRORLEVEL%"
+>"%evidence%\explicit-data-removal-msi-exit-code.txt" echo %explicit_removal_result%
+if not "%explicit_removal_result%"=="0" goto :failed
+set /a remove_wait=0
+:wait_for_explicit_data_removal
+"%system_bin%\sc.exe" query "%service_name%" > "%evidence%\explicit-service-removed.txt" 2>&1
+if not "%ERRORLEVEL%"=="1060" goto :explicit_data_removal_wait
+if exist "%install_root%\bin\synergy.exe" goto :explicit_data_removal_wait
+if exist "%install_root%\bin\uninstall.exe" goto :explicit_data_removal_wait
+if exist "%install_root%\user\service\TuPig Synergy.conf" goto :explicit_data_removal_wait
+if exist "%install_root%\logs\service\synergy.log.1" goto :explicit_data_removal_wait
+if not exist "%install_root%\logs\data-removal-sentinel.txt" goto :failed
+"%system_bin%\fc.exe" /b "%evidence%\data-removal-sentinel-expected.txt" "%install_root%\logs\data-removal-sentinel.txt" >nul || goto :failed
+copy /y "%install_root%\logs\data-removal-sentinel.txt" "%evidence%\data-removal-sentinel.txt" >nul || goto :failed
+if not "%standard_account_result%"=="0" (
+    >"%evidence%\scenario-result.txt" echo failure standard_account_access
+    echo ERROR: Standard account access check failed. See "%evidence%\standard-account-access.txt".
+    exit /b 1
+)
+>"%evidence%\scenario-result.txt" echo pass explicit_maintenance_data_removal
+echo PASS: direct controlled maintenance transaction removed recognized data and preserved the unrecognized sentinel.
+exit /b 0
+:explicit_data_removal_wait
+if %remove_wait% GEQ 20 goto :failed
+"%system_bin%\ping.exe" -n 2 127.0.0.1 >nul
+set /a remove_wait+=1
+goto :wait_for_explicit_data_removal
+
+:partial_stage_rollback
+rem This deliberately fails after a known log has been staged, then checks rollback restores only test-owned bytes.
+set "stage=partial_stage_rollback_service_control"
+set "rollback_settings=%install_root%\user\service\TuPig Synergy.conf"
+set "rollback_link_path=%install_root%\user\service\partial-stage-rollback-link"
+call :create_rollback_private_directory || goto :partial_stage_rollback_failed
+set "rollback_expected_settings=%rollback_private_dir%\synthetic.conf"
+>"%rollback_expected_settings%" echo partial-stage-rollback-known-settings || goto :partial_stage_rollback_failed
+call :observe_rollback_service_only || goto :partial_stage_rollback_failed
+set "stage=partial_stage_rollback_natural_settings"
+set "rollback_expected_settings=%rollback_private_dir%\expected.conf"
+call :prepare_natural_rollback_settings || goto :partial_stage_rollback_failed
+set "stage=partial_stage_rollback_fixture"
+>"%evidence%\partial-stage-rollback-known-log-expected.txt" echo partial-stage-rollback-known-log
+copy /y "%evidence%\partial-stage-rollback-known-log-expected.txt" "%install_root%\logs\service\synergy.log.1" >nul || goto :failed
+>"%evidence%\partial-stage-rollback-sentinel-expected.txt" echo partial-stage-rollback-unrecognized-data-must-remain
+copy /y "%evidence%\partial-stage-rollback-sentinel-expected.txt" "%install_root%\logs\partial-stage-rollback-sentinel.txt" >nul || goto :failed
+call :read_rollback_service_pid || goto :partial_stage_rollback_failed
+if not "%rollback_service_pid%"=="%rollback_previous_pid%" goto :partial_stage_rollback_failed
+call :require_natural_rollback_settings pre_transaction || goto :partial_stage_rollback_failed
+set "stage=partial_stage_rollback_transaction"
+start "" /wait "%system_bin%\msiexec.exe" /x "%package%" SYNERGY_REMOVE_DATA=1 /qn /norestart /L*v "%evidence%\partial-stage-rollback.log"
+set "partial_stage_rollback_result=%ERRORLEVEL%"
+>"%evidence%\partial-stage-rollback-msi-exit-code.txt" echo %partial_stage_rollback_result%
+if not "%partial_stage_rollback_result%"=="1603" goto :partial_stage_rollback_failed
+set "stage=partial_stage_rollback_log"
+cmake "-DMSI_LOG=%evidence%\partial-stage-rollback.log" -P "%~dp0verify-msi-partial-stage-rollback-log.cmake" || goto :partial_stage_rollback_failed
+set "stage=partial_stage_rollback_bytes"
+set "rollback_bytes_failed="
+call :check_partial_stage_rollback_file known_log "%install_root%\logs\service\synergy.log.1" "%evidence%\partial-stage-rollback-known-log-expected.txt" || set "rollback_bytes_failed=1"
+call :check_partial_stage_rollback_file known_settings "%rollback_settings%" "%rollback_expected_settings%" || set "rollback_bytes_failed=1"
+call :check_partial_stage_rollback_file sentinel "%install_root%\logs\partial-stage-rollback-sentinel.txt" "%evidence%\partial-stage-rollback-sentinel-expected.txt" || set "rollback_bytes_failed=1"
+call :observe_rollback_settings post_rollback
+if defined rollback_bytes_failed goto :partial_stage_rollback_failed
+set "stage=partial_stage_rollback_registered"
+for %%F in (synergy.exe uninstall.exe) do if not exist "%install_root%\bin\%%F" goto :partial_stage_rollback_failed
+"%system_bin%\reg.exe" query "%arp%" /s /f "%install_root%" /d /reg:64 > "%evidence%\partial-stage-rollback-registered-location.txt" || goto :partial_stage_rollback_failed
+"%system_bin%\findstr.exe" /i /l /c:"InstallLocation" "%evidence%\partial-stage-rollback-registered-location.txt" >nul || goto :partial_stage_rollback_failed
+"%system_bin%\sc.exe" qc "%service_name%" > "%evidence%\partial-stage-rollback-service.txt" || goto :partial_stage_rollback_failed
+"%system_bin%\find.exe" /i "%install_root%\bin\synergy.exe" "%evidence%\partial-stage-rollback-service.txt" >nul || goto :partial_stage_rollback_failed
+"%system_bin%\find.exe" /i "--service" "%evidence%\partial-stage-rollback-service.txt" >nul || goto :partial_stage_rollback_failed
+set "stage=partial_stage_rollback_cleanup"
+del /f /q "%rollback_link%" || goto :partial_stage_rollback_failed
+if exist "%rollback_link%" goto :partial_stage_rollback_failed
+set "rollback_link="
+call :release_rollback_private_directory || goto :partial_stage_rollback_failed
+start "" /wait "%system_bin%\msiexec.exe" /x "%package%" SYNERGY_REMOVE_DATA=1 /qn /norestart /L*v "%evidence%\partial-stage-rollback-recovery.log"
+set "partial_stage_rollback_cleanup_result=%ERRORLEVEL%"
+>"%evidence%\partial-stage-rollback-recovery-msi-exit-code.txt" echo %partial_stage_rollback_cleanup_result%
+if not "%partial_stage_rollback_cleanup_result%"=="0" goto :partial_stage_rollback_failed
+set "candidate_started="
+set /a remove_wait=0
+:wait_for_partial_stage_rollback_removal
+"%system_bin%\sc.exe" query "%service_name%" > "%evidence%\partial-stage-rollback-service-removed.txt" 2>&1
+if not "%ERRORLEVEL%"=="1060" goto :partial_stage_rollback_removal_wait
+if exist "%install_root%\bin\synergy.exe" goto :partial_stage_rollback_removal_wait
+if exist "%install_root%\bin\uninstall.exe" goto :partial_stage_rollback_removal_wait
+if exist "%install_root%\user\service\TuPig Synergy.conf" goto :partial_stage_rollback_removal_wait
+if exist "%install_root%\logs\service\synergy.log.1" goto :partial_stage_rollback_removal_wait
+if not exist "%install_root%\logs\partial-stage-rollback-sentinel.txt" goto :partial_stage_rollback_failed
+"%system_bin%\fc.exe" /b "%evidence%\partial-stage-rollback-sentinel-expected.txt" "%install_root%\logs\partial-stage-rollback-sentinel.txt" >nul || goto :partial_stage_rollback_failed
+del /f /q "%install_root%\logs\partial-stage-rollback-sentinel.txt" || goto :partial_stage_rollback_failed
+if exist "%install_root%\logs\partial-stage-rollback-sentinel.txt" goto :partial_stage_rollback_failed
+if not "%standard_account_result%"=="0" (
+    >"%evidence%\scenario-result.txt" echo failure standard_account_access
+    echo ERROR: Standard account access check failed.
+    exit /b 1
+)
+>"%evidence%\scenario-result.txt" echo pass partial_stage_rollback
+echo PASS: controlled partial data-removal stage failure restored test-owned bytes before cleanup.
+exit /b 0
+:partial_stage_rollback_removal_wait
+if %remove_wait% GEQ 20 goto :partial_stage_rollback_failed
+"%system_bin%\ping.exe" -n 2 127.0.0.1 >nul
+set /a remove_wait+=1
+goto :wait_for_partial_stage_rollback_removal
+
+:partial_stage_rollback_failed
+>"%evidence%\scenario-result.txt" echo failure %stage%
+echo ERROR: partial-stage rollback assertion failed.
+call :cleanup_partial_stage_rollback
+exit /b 1
 
 :occupancy_trial
 set "stage=occupancy_ui"
@@ -403,6 +560,12 @@ if not "%acl_result%"=="0" exit /b 1
 cmake "-DACL_PATH=%evidence%\%~2-acl.sddl" "-DPROGRAM_DIRECTORY=%~2" -P "%~dp0verify-msi-runtime-acl.cmake" > "%evidence%\%~2-acl-check.txt" 2>&1
 exit /b %ERRORLEVEL%
 
+:verify_runtime_directory
+if not exist "%~1\." exit /b 1
+"%system_bin%\icacls.exe" "%~1" > "%evidence%\%~2-acl.txt" || exit /b 1
+"%system_bin%\findstr.exe" /i /l /c:"SYSTEM" /c:"BUILTIN\Administrators" "%evidence%\%~2-acl.txt" >nul || exit /b 1
+exit /b 0
+
 :await_running_service
 set /a service_wait=0
 :poll_service_state
@@ -421,7 +584,9 @@ if "%stage%"=="payload" (
 )
 >"%evidence%\scenario-result.txt" echo failure %stage%
 echo ERROR: MSI layout or lifecycle check failed at stage %stage%. Logs: "%evidence%"
-if defined candidate_started start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%evidence%\recovery.log"
+if defined partial_stage_rollback (
+    call :cleanup_partial_stage_rollback
+) else if defined candidate_started start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%evidence%\recovery.log"
 if "%stage%"=="dpi_runtime" >"%evidence%\dpi-recovery-msi-exit-code.txt" echo %ERRORLEVEL%
 if defined legacy_started call :uninstall_legacy "%evidence%\legacy-recovery.log"
 if defined occupancy_rm_shape (
@@ -429,12 +594,197 @@ if defined occupancy_rm_shape (
 )
 exit /b 1
 
+:observe_rollback_service_only
+rem This control uses only the registered disposable service and the synthetic rollback fixture.
+set "rollback_control_report=%evidence%\partial-stage-rollback-service-control.txt"
+>"%rollback_control_report%" echo control=started || exit /b 1
+if exist "%rollback_link_path%" exit /b 1
+call :await_rollback_service running || exit /b 1
+set "rollback_previous_pid=%rollback_service_pid%"
+"%system_bin%\sc.exe" stop "%service_name%" >nul 2>&1 || exit /b 1
+call :await_rollback_service stopped "%rollback_previous_pid%" || exit /b 1
+call :observe_rollback_settings old_stopped
+copy /y "%rollback_expected_settings%" "%rollback_settings%" >nul || exit /b 1
+set "rollback_link=%rollback_link_path%"
+"%ComSpec%" /d /c mklink /H "%rollback_link_path%" "%rollback_settings%" >nul 2>&1 || exit /b 1
+call :observe_rollback_settings seeded || exit /b 1
+
+"%system_bin%\sc.exe" start "%service_name%" >nul 2>&1 || exit /b 1
+call :await_rollback_service running || exit /b 1
+if "%rollback_previous_pid%"=="%rollback_service_pid%" exit /b 1
+set "rollback_previous_pid=%rollback_service_pid%"
+call :observe_rollback_settings restarted
+rem Give the restarted process a bounded opportunity to flush asynchronous settings writes.
+"%system_bin%\ping.exe" -n 3 127.0.0.1 >nul
+call :read_rollback_service_pid || exit /b 1
+if not "%rollback_previous_pid%"=="%rollback_service_pid%" exit /b 1
+call :observe_rollback_settings running_settled
+"%system_bin%\sc.exe" stop "%service_name%" >nul 2>&1 || exit /b 1
+call :await_rollback_service stopped "%rollback_previous_pid%" || exit /b 1
+call :observe_rollback_settings restopped
+
+del /f /q "%rollback_link%" >nul 2>&1 || exit /b 1
+if exist "%rollback_link_path%" exit /b 1
+set "rollback_link="
+if exist "%rollback_settings%" del /f /q "%rollback_settings%" >nul 2>&1
+call :observe_rollback_settings cleaned
+if exist "%rollback_settings%" exit /b 1
+"%system_bin%\sc.exe" start "%service_name%" >nul 2>&1 || exit /b 1
+call :await_rollback_service running || exit /b 1
+if "%rollback_previous_pid%"=="%rollback_service_pid%" exit /b 1
+set "rollback_previous_pid=%rollback_service_pid%"
+"%system_bin%\ping.exe" -n 3 127.0.0.1 >nul
+call :read_rollback_service_pid || exit /b 1
+if not "%rollback_previous_pid%"=="%rollback_service_pid%" exit /b 1
+>>"%rollback_control_report%" echo control=complete || exit /b 1
+exit /b 0
+
+:await_rollback_service
+set /a rollback_service_wait=0
+:poll_rollback_service
+if "%~1"=="stopped" (
+    "%package_dir%\src\unittests\platform\WindowsMsiAccessProbe.exe" --rollback-service-stopped "%install_root%" "%~2" >nul 2>&1 && exit /b 0
+) else (
+    call :read_rollback_service_pid && exit /b 0
+)
+if %rollback_service_wait% GEQ 20 exit /b 1
+"%system_bin%\ping.exe" -n 2 127.0.0.1 >nul
+set /a rollback_service_wait+=1
+goto :poll_rollback_service
+
+:read_rollback_service_pid
+set "rollback_service_pid="
+for /f "delims=" %%P in ('""%package_dir%\src\unittests\platform\WindowsMsiAccessProbe.exe" --rollback-service-pid "%install_root%""') do set "rollback_service_pid=%%P"
+if not defined rollback_service_pid exit /b 1
+exit /b 0
+
+:observe_rollback_settings
+set "rollback_observation_failed="
+call :classify_rollback_settings "%~1_settings" "%rollback_settings%" || set "rollback_observation_failed=1"
+call :classify_rollback_settings "%~1_alias" "%rollback_link_path%" || set "rollback_observation_failed=1"
+if defined rollback_observation_failed exit /b 1
+exit /b 0
+
+:classify_rollback_settings
+if not exist "%~2" (
+    >>"%rollback_control_report%" echo %~1=missing
+    exit /b 1
+)
+"%system_bin%\fc.exe" /b "%rollback_expected_settings%" "%~2" >nul 2>&1
+if errorlevel 2 (
+    >>"%rollback_control_report%" echo %~1=unreadable
+    exit /b 1
+)
+if errorlevel 1 (
+    >>"%rollback_control_report%" echo %~1=different
+    exit /b 1
+)
+>>"%rollback_control_report%" echo %~1=match || exit /b 1
+exit /b 0
+
+:prepare_natural_rollback_settings
+rem Use the service started by the control after it removed both synthetic names.
+call :read_rollback_service_pid || exit /b 1
+if not "%rollback_service_pid%"=="%rollback_previous_pid%" exit /b 1
+"%system_bin%\sc.exe" stop "%service_name%" >nul 2>&1 || exit /b 1
+call :await_rollback_service stopped "%rollback_previous_pid%" || exit /b 1
+if exist "%rollback_link_path%" exit /b 1
+if exist "%rollback_expected_settings%" exit /b 1
+python -B -c "import os, stat, sys; s = os.lstat(sys.argv[1]); sys.exit(not (stat.S_ISREG(s.st_mode) and not s.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT and s.st_nlink == 1 and 0 < s.st_size <= 1048576))" "%rollback_settings%" >nul 2>&1 || exit /b 1
+copy /b "%rollback_settings%" "%rollback_expected_settings%" >nul 2>&1 || exit /b 1
+"%ComSpec%" /d /c mklink /H "%rollback_link_path%" "%rollback_settings%" >nul 2>&1 || exit /b 1
+set "rollback_link=%rollback_link_path%"
+call :require_natural_rollback_settings natural_frozen || exit /b 1
+
+"%system_bin%\sc.exe" start "%service_name%" >nul 2>&1 || exit /b 1
+call :await_rollback_service running || exit /b 1
+if "%rollback_service_pid%"=="%rollback_previous_pid%" exit /b 1
+set "rollback_previous_pid=%rollback_service_pid%"
+"%system_bin%\ping.exe" -n 3 127.0.0.1 >nul
+call :read_rollback_service_pid || exit /b 1
+if not "%rollback_service_pid%"=="%rollback_previous_pid%" exit /b 1
+call :require_natural_rollback_settings natural_running_settled || exit /b 1
+"%system_bin%\sc.exe" stop "%service_name%" >nul 2>&1 || exit /b 1
+call :await_rollback_service stopped "%rollback_previous_pid%" || exit /b 1
+call :require_natural_rollback_settings natural_restopped || exit /b 1
+
+rem Preserve the original fixture's running service when submitting the MSI.
+"%system_bin%\sc.exe" start "%service_name%" >nul 2>&1 || exit /b 1
+call :await_rollback_service running || exit /b 1
+if "%rollback_service_pid%"=="%rollback_previous_pid%" exit /b 1
+set "rollback_previous_pid=%rollback_service_pid%"
+"%system_bin%\ping.exe" -n 3 127.0.0.1 >nul
+call :read_rollback_service_pid || exit /b 1
+if not "%rollback_service_pid%"=="%rollback_previous_pid%" exit /b 1
+call :require_natural_rollback_settings natural_transaction_running || exit /b 1
+exit /b 0
+
+:require_natural_rollback_settings
+call :observe_rollback_settings "%~1" || exit /b 1
+rem Byte equality is insufficient if QSettings replaced the inode with equal bytes.
+python -B -c "import os, stat, sys; a, b = map(os.lstat, sys.argv[1:]); sys.exit(not (all(stat.S_ISREG(s.st_mode) and not s.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT and s.st_nlink == 2 for s in (a, b)) and os.path.samestat(a, b)))" "%rollback_settings%" "%rollback_link_path%" >nul 2>&1
+if errorlevel 1 (
+    >>"%rollback_control_report%" echo %~1_hardlink=different
+    exit /b 1
+)
+>>"%rollback_control_report%" echo %~1_hardlink=match || exit /b 1
+exit /b 0
+
+:create_rollback_private_directory
+rem The protected Program Files sibling is never part of the evidence upload tree.
+set "rollback_private_candidate=%ProgramFiles%\TuPig Synergy MSI Rollback Private-%RANDOM%-%RANDOM%-%RANDOM%"
+mkdir "%rollback_private_candidate%" >nul 2>&1 || exit /b 1
+set "rollback_private_dir=%rollback_private_candidate%"
+"%system_bin%\icacls.exe" "%rollback_private_dir%" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" >nul 2>&1 || exit /b 1
+exit /b 0
+
+:release_rollback_private_directory
+if not defined rollback_private_dir exit /b 0
+if exist "%rollback_private_dir%\synthetic.conf" del /f /q "%rollback_private_dir%\synthetic.conf" >nul 2>&1
+if exist "%rollback_private_dir%\expected.conf" del /f /q "%rollback_private_dir%\expected.conf" >nul 2>&1
+rd "%rollback_private_dir%" >nul 2>&1 || exit /b 1
+set "rollback_private_dir="
+exit /b 0
+
+:cleanup_partial_stage_rollback
+if defined rollback_link if exist "%rollback_link%" del /f /q "%rollback_link%" >nul 2>&1
+call :release_rollback_private_directory
+if errorlevel 1 echo ERROR: Could not clean private rollback settings.
+if not defined candidate_started exit /b 0
+start "" /wait "%system_bin%\msiexec.exe" /x "%package%" SYNERGY_REMOVE_DATA=1 /qn /norestart /L*v "%evidence%\partial-stage-rollback-recovery.log"
+set "partial_stage_rollback_recovery_result=%ERRORLEVEL%"
+>"%evidence%\partial-stage-rollback-recovery-msi-exit-code.txt" echo %partial_stage_rollback_recovery_result%
+if "%partial_stage_rollback_recovery_result%"=="0" exit /b 0
+start "" /wait "%system_bin%\msiexec.exe" /x "%package%" /qn /norestart /L*v "%evidence%\partial-stage-rollback-fallback-recovery.log"
+>"%evidence%\partial-stage-rollback-fallback-recovery-msi-exit-code.txt" echo %ERRORLEVEL%
+exit /b 0
+
+:check_partial_stage_rollback_file
+if not exist "%~2" (
+    >>"%evidence%\partial-stage-rollback-byte-results.txt" echo %~1=missing
+    exit /b 1
+)
+"%system_bin%\fc.exe" /b "%~3" "%~2" >nul 2>&1
+if not "%ERRORLEVEL%"=="0" (
+    >>"%evidence%\partial-stage-rollback-byte-results.txt" echo %~1=different
+    exit /b 1
+)
+>>"%evidence%\partial-stage-rollback-byte-results.txt" echo %~1=match
+exit /b 0
+
+:verify_partial_stage_rollback_ownership
+if /i not "%install_root%"=="%ProgramFiles%\TuPig Synergy MSI Partial Stage Rollback Test" exit /b 1
+if /i not "%evidence%"=="%package_dir%\r3-test-evidence\windows-msi-partial-stage-rollback" exit /b 1
+exit /b 0
+
 :unsafe_host
 echo ERROR: Use a fresh, elevated disposable Windows test host and unused directories.
 exit /b 1
 
 :usage
 echo Usage: %~nx0 --disposable package-directory custom-install-directory evidence-directory [--dpi-runtime]
+echo Usage: %~nx0 --remove-data-disposable package-directory custom-install-directory evidence-directory
+echo Usage: %~nx0 --rollback-data-disposable package-directory custom-install-directory evidence-directory
 echo Usage: %~nx0 --upgrade-disposable package-directory custom-install-directory evidence-directory official-2.1.23-msi
 echo Usage: %~nx0 --upgrade-no-argument package-directory custom-install-directory evidence-directory official-2.1.23-msi
 echo Usage: %~nx0 --occupancy-ui package-directory fixed-occupancy-install-directory evidence-directory official-2.1.23-msi candidate-sha256

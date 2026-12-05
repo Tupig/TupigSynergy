@@ -16,6 +16,7 @@ private Q_SLOTS:
   void initTestCase();
   void waitReturnsTrueWhenSignalled();
   void waitTimesOutWithoutSignal();
+  void waitWithExpiredDeadlineTimesOutWithoutSignal();
   void broadcastWakesAllWaiters();
 
 private:

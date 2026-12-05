@@ -12,12 +12,12 @@ SPEC.loader.exec_module(PROBE)
 
 
 def make_evidence():
-    core = "3" * 64
-    report = {"source": "1" * 40, "package_sha256": "2" * 64, "core_sha256": core, "modes": {}}
+    image = "3" * 64
+    report = {"source": "1" * 40, "package_sha256": "2" * 64, "image_sha256": image, "modes": {}}
     for pid, parent, mode in ((308, 100, "desktop"), (456, 202, "service")):
         report["modes"][mode] = {
             "probe": {"pid": pid, "parent_pid": parent, "port": 43879,
-                      "image_sha256": core, "dpi_context": "PerMonitorV2",
+                      "image_sha256": image, "dpi_context": "PerMonitorV2",
                       "exit_code": 0, "listener_removed": True},
             "authenticated_start": True,
             "authenticated_stop": True,
