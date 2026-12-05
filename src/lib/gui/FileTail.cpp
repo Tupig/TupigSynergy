@@ -14,12 +14,14 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QRegularExpression>
+#include <QTimer>
 
 #include <algorithm>
 
 namespace synergy::gui {
 
 namespace {
+constexpr int kDirectoryRefreshMs = 1000;
 constexpr int kMaximumLineBytes = 512 * 1024;
 constexpr qint64 kReadChunkBytes = 64 * 1024;
 const QRegularExpression kSegmentPattern(QStringLiteral("^(\\d{14})(?:-(\\d{2}))?\\.log$"));
@@ -38,10 +40,15 @@ QByteArray tailAnchor(QFile &file, qint64 position)
 }
 } // namespace
 
-FileTail::FileTail(const QString &filePath, QObject *parent) : QObject(parent), m_watcher(new QFileSystemWatcher(this))
+FileTail::FileTail(const QString &filePath, QObject *parent)
+    : QObject(parent),
+      m_watcher(new QFileSystemWatcher(this)),
+      m_directoryRefresh(new QTimer(this))
 {
   connect(m_watcher, &QFileSystemWatcher::fileChanged, this, &FileTail::handlePathChanged);
   connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, &FileTail::handlePathChanged);
+  // Service log writes may be visible even when the native watcher misses a notification.
+  connect(m_directoryRefresh, &QTimer::timeout, this, [this] { handlePathChanged(m_directoryPath); });
   if (QFileInfo(filePath).isDir())
     setWatchedDirectory(filePath);
   else
@@ -55,7 +62,7 @@ void FileTail::setWatchedFile(const QString &filePath)
   }
   const QFileInfo pathInfo(filePath);
   const auto absolutePath = pathInfo.absoluteFilePath();
-  if (m_filePath == absolutePath) {
+  if (!m_directoryMode && m_filePath == absolutePath) {
     return;
   }
 
@@ -65,6 +72,7 @@ void FileTail::setWatchedFile(const QString &filePath)
   if (m_watcher->directories().contains(m_directoryPath)) {
     m_watcher->removePath(m_directoryPath);
   }
+  m_directoryRefresh->stop();
   m_filePath = absolutePath;
   m_directoryMode = false;
   m_currentSegment.clear();
@@ -123,6 +131,7 @@ void FileTail::setWatchedDirectory(const QString &directoryPath)
     }
     m_watcher->addPath(m_filePath);
   }
+  m_directoryRefresh->start(kDirectoryRefreshMs);
 }
 
 void FileTail::handlePathChanged(const QString &path)

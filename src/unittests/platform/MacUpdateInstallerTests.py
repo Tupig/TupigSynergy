@@ -306,7 +306,7 @@ int main(int argc, char **argv)
         download_directory = Path(tempfile.mkdtemp(dir=self.root))
         image_path = download_directory / "test download's 更新.dmg"
         self.assert_success(run([
-            "/usr/bin/hdiutil", "create", "-quiet", "-format", "UDRO",
+            "/usr/bin/hdiutil", "create", "-format", "UDRO",
             "-volname", "Update fixture", "-srcfolder", str(self.source.parent), str(image_path),
         ], timeout=40))
         digest = hashlib.sha256(image_path.read_bytes()).hexdigest()

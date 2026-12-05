@@ -29,6 +29,21 @@ on:
           - "all"
           - windows
           - macos
+      verify-msi-occupancy:
+        description: "Run the disposable Chinese Windows Installer occupancy check for a snapshot."
+        required: false
+        default: false
+        type: boolean
+      verify-msi-error-1610:
+        description: "Run the disposable Chinese Windows Installer error 1610 check for a snapshot."
+        required: false
+        default: false
+        type: boolean
+      inspect-msi-rm-shape:
+        description: "Inspect only the Windows MSI Restart Manager record shape on a disposable Windows snapshot."
+        required: false
+        default: false
+        type: boolean
       release-notes-zh:
         description: "Chinese release notes (required for releases). Use short Markdown bullets."
         required: false
@@ -79,6 +94,16 @@ jobs:
       skip_unchanged: ${{ steps.plan.outputs.skip_unchanged }}
 
     steps:
+      - name: Require an isolated Windows snapshot for RM diagnostics
+        if: >-
+          ${{ github.event_name == 'workflow_dispatch' && inputs['inspect-msi-rm-shape'] &&
+              (inputs['package-type'] != 'snapshot' || inputs.platform != 'windows' ||
+               inputs['verify-msi-occupancy'] || inputs['verify-msi-error-1610']) }}
+        shell: bash
+        run: |
+          echo "::error::RM diagnostics require a Windows snapshot and both other MSI UI inputs disabled."
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -342,6 +367,15 @@ jobs:
         run: |
           "$SYNERGY_CI_CMAKE" --build build --config Release -j8
 
+      - name: Check Windows core DPI evidence contracts
+        shell: cmd
+        timeout-minutes: 3
+        run: python -B -m unittest -v src.unittests.ci.test_windows_core_dpi_evidence src.unittests.ci.test_windows_core_dpi_lifecycle
+
+      - name: Compile Windows core DPI verification tools
+        shell: cmd
+        run: '"%SYNERGY_CI_CMAKE%" --build build --config Release --target WindowsCoreDpiDriver --parallel 4'
+
       - name: Use Windows host fonts for offscreen tests
         shell: cmd
         run: |
@@ -602,8 +636,8 @@ jobs:
       - name: Verify Windows MSI installation and removal
         if: ${{ !cancelled() && steps.windows_package_smoke.outcome == 'success' }}
         shell: cmd
-        timeout-minutes: 5
-        run: scripts\ci\verify-msi-install-layout.bat --disposable build "%ProgramFiles%\TuPig Synergy MSI Test" build\r3-test-evidence\windows-msi-lifecycle
+        timeout-minutes: 10
+        run: scripts\ci\verify-msi-install-layout.bat --disposable build "%ProgramFiles%\TuPig Synergy MSI Test" build\r3-test-evidence\windows-msi-lifecycle --dpi-runtime
 
       - name: Fetch previous official Windows MSI
         id: windows_legacy_msi
@@ -625,6 +659,84 @@ jobs:
         shell: cmd
         timeout-minutes: 8
         run: scripts\ci\verify-msi-install-layout.bat --upgrade-no-argument build "%ProgramFiles%\TuPig Synergy MSI No Argument Upgrade Test" "%RUNNER_TEMP%\synergy-msi-no-argument-upgrade-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi"
+
+      - name: Verify the Chinese Windows MSI occupancy list
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' && inputs['verify-msi-occupancy'] && steps.windows_legacy_msi.outcome == 'success' }}
+        id: windows_occupancy_trial
+        shell: cmd
+        timeout-minutes: 8
+        run: |
+          "%SYNERGY_CI_CMAKE%" --build build --config Release --target WindowsMsiOccupancyProbe --parallel 4 || exit /b 1
+          python -B -c "from hashlib import file_digest; from pathlib import Path; msi, = Path('build').glob('*.msi'); print(file_digest(msi.open('rb'), 'sha256').hexdigest())" > "%RUNNER_TEMP%\synergy-occupancy-candidate.sha256" || exit /b 1
+          set /p "SYNERGY_OCCUPANCY_DIGEST="<"%RUNNER_TEMP%\synergy-occupancy-candidate.sha256"
+          call scripts\ci\verify-msi-install-layout.bat --occupancy-ui build "%ProgramFiles%\TuPig Synergy MSI Occupancy Test" "%RUNNER_TEMP%\synergy-msi-occupancy-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi" "%SYNERGY_OCCUPANCY_DIGEST%"
+          exit /b %ERRORLEVEL%
+
+      - name: Preserve Windows MSI occupancy evidence
+        if: ${{ always() && steps.windows_occupancy_trial.outcome != 'skipped' && github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' && inputs['verify-msi-occupancy'] }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-msi-occupancy-public-evidence
+          path: |
+            ${{ runner.temp }}/synergy-occupancy-candidate.sha256
+            ${{ runner.temp }}/synergy-msi-occupancy-evidence/occupancy-ui.txt
+            ${{ runner.temp }}/synergy-msi-occupancy-evidence/scenario-result.txt
+            ${{ runner.temp }}/synergy-msi-occupancy-evidence/occupancy-service-removed.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Verify the Chinese Windows MSI error 1610
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' && inputs['verify-msi-error-1610'] && steps.windows_legacy_msi.outcome == 'success' }}
+        id: windows_msi_1610_trial
+        shell: cmd
+        timeout-minutes: 8
+        run: |
+          "%SYNERGY_CI_CMAKE%" --build build --config Release --target WindowsMsiOccupancyProbe --parallel 4 || exit /b 1
+          python -B -c "from hashlib import file_digest; from pathlib import Path; msi, = Path('build').glob('*.msi'); print(file_digest(msi.open('rb'), 'sha256').hexdigest())" > "%RUNNER_TEMP%\synergy-error-1610-candidate.sha256" || exit /b 1
+          set /p "SYNERGY_ERROR_1610_DIGEST="<"%RUNNER_TEMP%\synergy-error-1610-candidate.sha256"
+          call scripts\ci\verify-msi-install-layout.bat --occupancy-error-1610 build "%ProgramFiles%\TuPig Synergy MSI Error 1610 Test" "%RUNNER_TEMP%\synergy-msi-error-1610-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi" "%SYNERGY_ERROR_1610_DIGEST%"
+          exit /b %ERRORLEVEL%
+
+      - name: Preserve Windows MSI error 1610 evidence
+        if: ${{ always() && steps.windows_msi_1610_trial.outcome != 'skipped' && github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' && inputs['verify-msi-error-1610'] }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-msi-error-1610-public-evidence
+          path: |
+            ${{ runner.temp }}/synergy-error-1610-candidate.sha256
+            ${{ runner.temp }}/synergy-msi-error-1610-evidence/occupancy-ui.txt
+            ${{ runner.temp }}/synergy-msi-error-1610-evidence/scenario-result.txt
+            ${{ runner.temp }}/synergy-msi-error-1610-evidence/occupancy-service-removed.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Inspect the Windows MSI Restart Manager record shape
+        if: >-
+          ${{ github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' &&
+              inputs.platform == 'windows' && inputs['inspect-msi-rm-shape'] &&
+              !inputs['verify-msi-occupancy'] && !inputs['verify-msi-error-1610'] &&
+              runner.os == 'Windows' && runner.environment == 'github-hosted' &&
+              steps.windows_legacy_msi.outcome == 'success' }}
+        id: windows_msi_rm_shape_trial
+        shell: cmd
+        timeout-minutes: 8
+        run: |
+          "%SYNERGY_CI_CMAKE%" --build build --config Release --target WindowsMsiOccupancyProbe --parallel 4 || exit /b 1
+          python -B -c "from hashlib import file_digest; from pathlib import Path; msi, = Path('build').glob('*.msi'); print(file_digest(msi.open('rb'), 'sha256').hexdigest())" > "%RUNNER_TEMP%\synergy-rm-shape-candidate.sha256" || exit /b 1
+          set "SYNERGY_RM_SHAPE_DIGEST="
+          set /p "SYNERGY_RM_SHAPE_DIGEST="<"%RUNNER_TEMP%\synergy-rm-shape-candidate.sha256"
+          if not defined SYNERGY_RM_SHAPE_DIGEST exit /b 1
+          call scripts\ci\verify-msi-install-layout.bat --occupancy-rm-shape build "%ProgramFiles%\TuPig Synergy MSI Error 1610 Test" "%RUNNER_TEMP%\synergy-msi-rm-shape-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi" "%SYNERGY_RM_SHAPE_DIGEST%"
+          exit /b %ERRORLEVEL%
+
+      - name: Preserve the sanitized Windows MSI record shape report
+        if: ${{ always() && steps.windows_msi_rm_shape_trial.outcome != 'skipped' && github.event_name == 'workflow_dispatch' && inputs['inspect-msi-rm-shape'] }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-msi-rm-shape-public-evidence
+          path: ${{ runner.temp }}/synergy-msi-rm-shape-evidence/rm-shape-report.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Preserve Windows MSI upgrade results
         if: ${{ always() }}
