@@ -37,6 +37,43 @@ class WindowsV213DesktopDpiContract(unittest.TestCase):
         )
         self.assertLess(batch.index('set "install_attempted=1"'), batch.index('"%system_bin%\\msiexec.exe" /x "%msi%"'))
 
+    def test_runner_creates_evidence_before_preflight_and_reports_the_exact_rejection(self):
+        batch = RUNNER.read_bytes()
+        self.assertTrue(all(byte < 128 for byte in batch), "batch must be ASCII")
+        self.assertNotIn(b"\n", batch.replace(b"\r\n", b""), "batch must use CRLF only")
+        text = batch.decode("ascii")
+        self.assertLess(
+            text.index('mkdir "%evidence%" || goto :evidence_create_failed'),
+            text.index("rem Capture the exact precondition"),
+        )
+        for reason in (
+            "appdata_directory_present",
+            "local_appdata_directory_present",
+            "programdata_directory_present",
+            "elevation_exit_",
+            "service_query_exit_",
+            "arp_entries_present",
+            "arp_query_exit_",
+            "synergy_core_process_present",
+            "tasklist_exit_",
+            "process_match_exit_",
+        ):
+            self.assertIn(reason, text)
+        self.assertIn('echo ERROR: preflight failed: %preflight_reason%.', text)
+        self.assertIn('>"%evidence%\\preflight-result.txt" echo fail %preflight_reason%', text)
+        self.assertIn('>"%evidence%\\scenario-result.txt" echo failure preflight', text)
+        for evidence_file in (
+            "preflight-appdata.txt",
+            "preflight-local-appdata.txt",
+            "preflight-programdata.txt",
+            "preflight-elevation.txt",
+            "preflight-service.txt",
+            "preflight-arp.txt",
+            "preflight-process.txt",
+        ):
+            self.assertIn(evidence_file, text)
+        self.assertNotIn(":unsafe_host", text)
+
     def test_snapshot_is_manual_x64_and_uploads_only_sanitized_allowlisted_evidence(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertRegex(

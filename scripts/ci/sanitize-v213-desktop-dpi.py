@@ -38,6 +38,22 @@ SCENARIOS = {
     "failure uninstall",
     "failure uninstall_verify",
 }
+PREFLIGHT_FAILURES = {
+    "os_not_windows_nt",
+    "system_root_missing",
+    "processor_architecture_not_amd64",
+    "appdata_missing",
+    "local_appdata_missing",
+    "programdata_missing",
+    "appdata_directory_present",
+    "local_appdata_directory_present",
+    "programdata_directory_present",
+    "arp_entries_present",
+    "synergy_core_process_present",
+}
+PREFLIGHT_EXIT_REASONS = re.compile(
+    r"(?:elevation|service_query|arp_query|tasklist|process_match)_exit_[0-9]{1,10}"
+)
 
 
 def read_text(path: Path) -> str:
@@ -59,6 +75,22 @@ def exit_code(path: Path) -> int:
 def sanitize(evidence: Path) -> dict:
     if not evidence.is_dir() or evidence.is_symlink():
         raise ValueError("unsafe evidence directory")
+    scenario = read_text(evidence / "scenario-result.txt").strip()
+    if scenario not in SCENARIOS:
+        raise ValueError("unexpected fixture stage")
+    if scenario == "failure preflight":
+        result = read_text(evidence / "preflight-result.txt").strip()
+        prefix = "fail "
+        if not result.startswith(prefix):
+            raise ValueError("invalid preflight result")
+        reason = result[len(prefix):]
+        if reason not in PREFLIGHT_FAILURES and not PREFLIGHT_EXIT_REASONS.fullmatch(reason):
+            raise ValueError("unexpected preflight reason")
+        return {
+            "phase": "v213-desktop-direct-core",
+            "scenario": scenario,
+            "preflight_failure": reason,
+        }
     try:
         observation = json.loads(read_text(evidence / "desktop-observation.json"))
     except (json.JSONDecodeError, UnicodeDecodeError) as error:
@@ -75,9 +107,6 @@ def sanitize(evidence: Path) -> dict:
         raise ValueError("capture size out of range")
     if not 0 <= observation["exit_code"] <= 0xFFFFFFFF:
         raise ValueError("process exit code out of range")
-    scenario = read_text(evidence / "scenario-result.txt").strip()
-    if scenario not in SCENARIOS:
-        raise ValueError("unexpected fixture stage")
     return {
         "phase": "v213-desktop-direct-core",
         "scenario": scenario,

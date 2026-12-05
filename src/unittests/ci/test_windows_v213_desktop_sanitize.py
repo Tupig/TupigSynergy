@@ -58,6 +58,42 @@ class V213DesktopDpiSanitizerTests(unittest.TestCase):
         self.assertEqual(set(result), {"phase", "scenario", "msi_exit_codes", "observation"})
         self.assertEqual(result["observation"], observation)
 
+    def test_sanitizes_an_exact_preflight_rejection_without_raw_paths(self):
+        sanitizer = sanitizer_module()
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            (directory / "desktop-observation.json").write_text(
+                "unexpected partial evidence", encoding="ascii"
+            )
+            (directory / "scenario-result.txt").write_text(
+                "failure preflight\n", encoding="ascii"
+            )
+            (directory / "preflight-result.txt").write_text(
+                "fail service_query_exit_1060\n", encoding="ascii"
+            )
+            result = sanitizer.sanitize(directory)
+        self.assertEqual(
+            result,
+            {
+                "phase": "v213-desktop-direct-core",
+                "scenario": "failure preflight",
+                "preflight_failure": "service_query_exit_1060",
+            },
+        )
+
+    def test_rejects_an_unallowlisted_preflight_reason(self):
+        sanitizer = sanitizer_module()
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            (directory / "scenario-result.txt").write_text(
+                "failure preflight\n", encoding="ascii"
+            )
+            (directory / "preflight-result.txt").write_text(
+                "fail C:\\\\Users\\\\runneradmin\\\\raw-path\n", encoding="ascii"
+            )
+            with self.assertRaises(ValueError):
+                sanitizer.sanitize(directory)
+
     def test_rejects_unallowlisted_or_unbounded_evidence(self):
         sanitizer = sanitizer_module()
         observation = {
