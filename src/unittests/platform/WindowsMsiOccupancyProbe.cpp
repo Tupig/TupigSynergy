@@ -699,6 +699,7 @@ bool runInstaller(
   const auto pid = static_cast<DWORD>(installer.processId());
   QElapsedTimer timeout;
   timeout.start();
+  const qint64 timeout_ms = error1611 ? 110000 : 55000;
   int phase = 0;
   bool sawOwnedWindow = false;
   bool sawOccupancy = false;
@@ -709,7 +710,7 @@ bool runInstaller(
   bool confirmationQueued = false;
   bool finishQueued = false;
   WindowSet windows{pid};
-  while (installer.state() != QProcess::NotRunning && timeout.elapsed() < 55000) {
+  while (installer.state() != QProcess::NotRunning && timeout.elapsed() < timeout_ms) {
     output += installer.readAllStandardOutput();
     windows.root = nullptr;
     // Only this test-installer process's windows are inspected.

@@ -174,6 +174,8 @@ class WindowsMsiOccupancyContract(unittest.TestCase):
         self.assertIn('result.append(QStringLiteral("--error-1611"))', source)
         self.assertIn("refuseCloseWindowProc", source)
         self.assertIn("SetWindowLongPtrW(window, GWLP_WNDPROC", source)
+        self.assertIn("const qint64 timeout_ms = error1611 ? 110000 : 55000", source)
+        self.assertIn("timeout.elapsed() < timeout_ms", source)
         self.assertIn('QStringLiteral(u"安装程序未能关闭所有占用文件的程序。请关闭相关程序后重试。")', source)
 
     def test_error_1611_batch_scope_and_cleanup_are_explicit(self):
