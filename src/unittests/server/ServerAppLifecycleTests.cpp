@@ -111,6 +111,15 @@ void verifyLifecycle()
   QCOMPARE(events.activeSwitchHandlers(), std::size_t{1});
   QCOMPARE(events.switchRegistrations, 1);
 
+  app.reloadConfig();
+  QVERIFY(app.getServerPtr());
+  app.forceReconnect();
+  app.closeServer(nullptr);
+  app.closeClientListener(nullptr);
+  app.closePrimaryClient(nullptr);
+  app.closeServerScreen(nullptr);
+  app.stopRetryTimer();
+
   QVERIFY(app.startServer());
   QCOMPARE(events.activeSwitchHandlers(), std::size_t{1});
   QCOMPARE(events.switchRegistrations, 1);
