@@ -160,6 +160,23 @@ foreach(policy Desks Hook Watchdog)
 endforeach()
 
 if(WIN32)
+  create_test(
+    NAME MSWindowsScreenSaverStateTests
+    DEPENDS platform
+    LIBS base arch
+    SOURCE MSWindowsScreenSaverStateTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
+  set_tests_properties(MSWindowsScreenSaverStateTests PROPERTIES TIMEOUT 20)
+
+  create_test(
+    NAME MSWindowsHookStateTests
+    DEPENDS platform
+    LIBS base arch
+    SOURCE MSWindowsHookStateTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
+
   # This is an explicit disposable-host helper for the historical v2.1.13
   # package probe.  It is intentionally not a CTest target.
   add_executable(WindowsV213DesktopDpiProbe EXCLUDE_FROM_ALL WindowsV213DesktopDpiProbe.cpp)
@@ -206,7 +223,7 @@ endif()
 if(NOT SYNERGY_ENABLE_INTERACTIVE_TESTS)
   foreach(_synergy_interactive_test IN ITEMS
     OSXKeyStateTests OSXClipboardTests OSXScreenInjectionCoverageTests
-    MSWindowsClipboardTests XWindowsClipboardTests)
+    MSWindowsClipboardTests MSWindowsScreenSaverStateTests XWindowsClipboardTests)
     if(TEST ${_synergy_interactive_test})
       set_tests_properties(${_synergy_interactive_test} PROPERTIES DISABLED TRUE)
     endif()
