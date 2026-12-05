@@ -80,14 +80,14 @@ class WindowsMsiOccupancyContract(unittest.TestCase):
         self.assertNotIn(".log", evidence)
         self.assertIn("synergy-msi-error-1610-evidence/occupancy-ui.txt", evidence)
 
-    def test_error_1610_uses_one_scoped_native_response_without_shutdown(self):
+    def test_scoped_rm_responses_use_idno_and_idok(self):
         source = (ROOT / "src/unittests/platform/WindowsMsiOccupancyProbe.cpp").read_text()
         handler = source.split("int CALLBACK installerGuard", 1)[1].split("int installUi", 1)[0]
         self.assertEqual(source.count("return IDNO;"), 1)
+        self.assertEqual(source.count("return IDOK;"), 1)
         for required in ("INSTALLMESSAGE_RMFILESINUSE", "holderMatchesRecord", "std::exchange",
                          "MsiRecordGetInteger(record, 1) == 1610", "NATIVE_ERROR_1610", "return IDCANCEL;"):
             self.assertIn(required, handler)
-        self.assertNotIn("return IDOK;", source)
         self.assertNotIn("MsiProcessMessage(", source)
         self.assertIn('result.append(QStringLiteral("--error-1610"))', source)
         self.assertIn('output.contains("NATIVE_ERROR_1610")', source)
@@ -146,6 +146,51 @@ class WindowsMsiOccupancyContract(unittest.TestCase):
             self.assertIn(f"record_{item}=%d", report)
             self.assertIn(f'output.contains("RM_{item.upper()}=1")', report)
 
+    def test_error_1611_uses_a_distinct_snapshot_opt_in_and_fixed_evidence(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        opt_in = workflow.split("      verify-msi-error-1611:\n", 1)[1].split("      inspect-msi-rm-shape:", 1)[0]
+        self.assertIn("default: false", opt_in)
+        stage = workflow.split("      - name: Verify the Chinese Windows MSI error 1611", 1)[1].split(
+            "      - name: Preserve Windows MSI error 1611 evidence", 1)[0]
+        for boundary in ("github.event_name == 'workflow_dispatch'", "inputs['package-type'] == 'snapshot'",
+                         "inputs['verify-msi-error-1611']", "steps.windows_legacy_msi.outcome == 'success'"):
+            self.assertIn(boundary, stage)
+        self.assertIn("--occupancy-error-1611", stage)
+        self.assertEqual(workflow.count("--occupancy-error-1611"), 1)
+        evidence = workflow.split("      - name: Preserve Windows MSI error 1611 evidence", 1)[1].split(
+            "      - name:", 1)[0]
+        self.assertNotIn(".log", evidence)
+        self.assertIn("synergy-msi-error-1611-evidence/occupancy-ui.txt", evidence)
+
+    def test_error_1611_uses_one_scoped_idok_response_and_chinese_dialog(self):
+        source = (ROOT / "src/unittests/platform/WindowsMsiOccupancyProbe.cpp").read_text()
+        handler = source.split("int CALLBACK installerGuard", 1)[1].split("int installUi", 1)[0]
+        self.assertEqual(source.count("return IDOK;"), 1)
+        self.assertIn('std::puts("SCOPED_RM_IDOK");', handler)
+        self.assertIn("MsiRecordGetInteger(record, 1) == 1611", handler)
+        self.assertIn("NATIVE_ERROR_1611", handler)
+        self.assertIn("return IDCANCEL;", handler)
+        self.assertIn('result.append(QStringLiteral("--error-1611"))', source)
+        self.assertIn("refuseCloseWindowProc", source)
+        self.assertIn("SetWindowLongPtrW(window, GWLP_WNDPROC", source)
+        self.assertIn("const qint64 timeout_ms = error1611 ? 110000 : 55000", source)
+        self.assertIn("timeout.elapsed() < timeout_ms", source)
+        self.assertIn('QStringLiteral(u"安装程序未能关闭所有占用文件的程序。请关闭相关程序后重试。")', source)
+
+    def test_error_1611_batch_scope_and_cleanup_are_explicit(self):
+        raw = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_bytes()
+        self.assertTrue(raw.isascii())
+        self.assertNotIn(b"\n", raw.replace(b"\r\n", b""))
+        batch = raw.decode("ascii")
+        self.assertIn('if /i "%~1"=="--occupancy-error-1611" goto :occupancy_1611_arguments', batch)
+        self.assertIn(r'%RUNNER_TEMP%\synergy-msi-error-1611-evidence', batch)
+        trial = batch.split("\r\n:occupancy_1611_trial\r\n", 1)[1].split("\r\n:occupancy_cleanup\r\n", 1)[0]
+        self.assertIn('--disposable-1611 "%package%" "%occupancy_digest%"', trial)
+        self.assertIn('goto :occupancy_cleanup', trial)
+        cleanup = batch.split("\r\n:occupancy_cleanup\r\n", 1)[1].split("\r\n:uninstall_legacy\r\n", 1)[0]
+        self.assertIn('call :uninstall_legacy', cleanup)
+        self.assertIn('if not "%ERRORLEVEL%"=="1060" goto :failed', cleanup)
+
     def test_record_shape_diagnostic_has_explicit_batch_scope(self):
         raw = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_bytes()
         self.assertTrue(raw.isascii())
@@ -169,7 +214,7 @@ class WindowsMsiOccupancyContract(unittest.TestCase):
             "      - name:", 1)[0]
         for option in ("inputs['inspect-msi-rm-shape']", "inputs['package-type'] != 'snapshot'",
                        "inputs.platform != 'windows'", "inputs['verify-msi-occupancy']",
-                       "inputs['verify-msi-error-1610']"):
+                       "inputs['verify-msi-error-1610']", "inputs['verify-msi-error-1611']"):
             self.assertIn(option, validate)
         windows = workflow.split("  build-windows:\n", 1)[1].split("  build-macos:\n", 1)[0]
         self.assertIn("runs-on: windows-2022", windows)

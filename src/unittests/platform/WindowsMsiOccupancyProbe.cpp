@@ -33,6 +33,7 @@ namespace {
 const auto kHolderTitle = QStringLiteral("TuPig MSI Occupancy Test Holder");
 const auto kWindowTitle = QStringLiteral(u"TuPig Synergy 安装程序");
 const auto kError1610 = QStringLiteral(u"部分安装文件或服务仍在使用。继续安装后，需要重新启动 Windows 才能完成更新。");
+const auto kError1611 = QStringLiteral(u"安装程序未能关闭所有占用文件的程序。请关闭相关程序后重试。");
 
 int failed(const char *stage)
 {
@@ -62,12 +63,12 @@ bool activeConsole()
          session == WTSGetActiveConsoleSessionId();
 }
 
-QString fixtureRoot(bool error1610)
+QString fixtureRoot(bool legacyError)
 {
   return QDir(QDir::fromNativeSeparators(qEnvironmentVariable("ProgramFiles")))
       .filePath(
-          error1610 ? QStringLiteral("TuPig Synergy MSI Error 1610 Test")
-                    : QStringLiteral("TuPig Synergy MSI Occupancy Test")
+          legacyError ? QStringLiteral("TuPig Synergy MSI Error 1610 Test")
+                      : QStringLiteral("TuPig Synergy MSI Occupancy Test")
       );
 }
 
@@ -78,10 +79,18 @@ QByteArray digest(const QString &path)
   return file.open(QIODevice::ReadOnly) && hash.addData(&file) ? hash.result().toHex() : QByteArray();
 }
 
-int holdFile(const QString &path, bool error1610)
+LRESULT CALLBACK refuseCloseWindowProc(HWND window, UINT message, WPARAM value, LPARAM pointer)
 {
-  if (!plainPath(fixtureRoot(error1610), true) ||
-      !samePath(path, QDir(fixtureRoot(error1610)).filePath(QStringLiteral("synergy.exe"))) ||
+  if (message == WM_CLOSE) {
+    return 0;
+  }
+  return DefWindowProcW(window, message, value, pointer);
+}
+
+int holdFile(const QString &path, bool legacyError, bool refuseClose = false)
+{
+  if (!plainPath(fixtureRoot(legacyError), true) ||
+      !samePath(path, QDir(fixtureRoot(legacyError)).filePath(QStringLiteral("synergy.exe"))) ||
       !plainPath(path, false)) {
     return failed("holder-path");
   }
@@ -102,6 +111,9 @@ int holdFile(const QString &path, bool error1610)
     return failed("holder-window");
   }
   const auto destroy = synergy::finally([&] { DestroyWindow(window); });
+  if (refuseClose) {
+    SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(refuseCloseWindowProc));
+  }
   ShowWindow(window, SW_SHOWNOACTIVATE);
   std::puts("READY");
   std::fflush(stdout);
@@ -149,7 +161,7 @@ QString recordString(MSIHANDLE record, UINT field)
                                                                              : QString();
 }
 
-bool authored1610(const QString &package)
+bool authoredLegacyErrors(const QString &package)
 {
   const auto native = QDir::toNativeSeparators(package).toStdWString();
   MSIHANDLE database = 0;
@@ -171,6 +183,7 @@ bool authored1610(const QString &package)
     return recordString(row, 1);
   };
   return value(L"SELECT `Message` FROM `Error` WHERE `Error` = 1610") == kError1610 &&
+         value(L"SELECT `Message` FROM `Error` WHERE `Error` = 1611") == kError1611 &&
          value(L"SELECT `Dialog` FROM `Dialog` WHERE `Dialog` = 'MsiRMFilesInUse'") ==
              QStringLiteral("MsiRMFilesInUse") &&
          value(L"SELECT `Dialog` FROM `Dialog` WHERE `Dialog` = 'ErrorDlg'") == QStringLiteral("ErrorDlg");
@@ -203,6 +216,7 @@ enum class ProbeMode
 {
   Occupancy,
   Error1610,
+  Error1611,
   RmShape,
 };
 
@@ -212,6 +226,8 @@ struct InstallerContext
   HANDLE holderProcess = nullptr;
   bool sawRmRecord = false;
   bool sentIdNo = false;
+  bool sentIdOk = false;
+  bool error1611 = false;
   bool describeRmShape = false;
 };
 
@@ -365,6 +381,12 @@ int CALLBACK installerGuard(void *data, UINT type, MSIHANDLE record)
         std::fflush(stdout);
         return IDCANCEL;
       }
+      if (context->error1611) {
+        context->sentIdOk = true;
+        std::puts("SCOPED_RM_IDOK");
+        std::fflush(stdout);
+        return IDOK;
+      }
       context->sentIdNo = true;
       std::puts("SCOPED_RM_IDNO");
       std::fflush(stdout);
@@ -374,6 +396,13 @@ int CALLBACK installerGuard(void *data, UINT type, MSIHANDLE record)
         (message == INSTALLMESSAGE_ERROR || message == INSTALLMESSAGE_WARNING || message == INSTALLMESSAGE_USER) &&
         MsiRecordGetInteger(record, 1) == 1610) {
       std::puts("NATIVE_ERROR_1610");
+      std::fflush(stdout);
+      return 0;
+    }
+    if (context->sentIdOk &&
+        (message == INSTALLMESSAGE_ERROR || message == INSTALLMESSAGE_WARNING || message == INSTALLMESSAGE_USER) &&
+        MsiRecordGetInteger(record, 1) == 1611) {
+      std::puts("NATIVE_ERROR_1611");
       std::fflush(stdout);
       return 0;
     }
@@ -406,11 +435,12 @@ int installUi(const QString &package, const QString &expectedDigest, ProbeMode m
 {
   const bool legacyRoot = mode != ProbeMode::Occupancy;
   if (!plainPath(package, false) || digest(package) != expectedDigest.toLatin1() ||
-      !plainPath(fixtureRoot(legacyRoot), true) || (legacyRoot && !authored1610(package))) {
+      !plainPath(fixtureRoot(legacyRoot), true) || (legacyRoot && !authoredLegacyErrors(package))) {
     return failed("candidate-input");
   }
   InstallerContext context{holderPid};
   context.describeRmShape = mode == ProbeMode::RmShape;
+  context.error1611 = mode == ProbeMode::Error1611;
   if (holderPid != 0) {
     context.holderProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, holderPid);
   }
@@ -431,7 +461,7 @@ int installUi(const QString &package, const QString &expectedDigest, ProbeMode m
   if (guardRm) {
     filter |= INSTALLLOGMODE_RMFILESINUSE | INSTALLLOGMODE_FILESINUSE;
   }
-  if (mode == ProbeMode::Error1610 && holderPid != 0) {
+  if ((mode == ProbeMode::Error1610 || mode == ProbeMode::Error1611) && holderPid != 0) {
     filter |= INSTALLLOGMODE_ERROR | INSTALLLOGMODE_WARNING | INSTALLLOGMODE_USER;
   }
   if (MsiSetExternalUIRecord(installerGuard, filter, guardRm ? &context : nullptr, nullptr) != ERROR_SUCCESS) {
@@ -640,6 +670,8 @@ QStringList installerArguments(const QString &package, const QString &digest, Pr
   QStringList result{QStringLiteral("--install-ui"), package, digest};
   if (mode == ProbeMode::Error1610) {
     result.append(QStringLiteral("--error-1610"));
+  } else if (mode == ProbeMode::Error1611) {
+    result.append(QStringLiteral("--error-1611"));
   } else if (mode == ProbeMode::RmShape) {
     result.append(QStringLiteral("--rm-shape"));
   }
@@ -655,6 +687,7 @@ bool runInstaller(
 )
 {
   const bool error1610 = mode == ProbeMode::Error1610;
+  const bool error1611 = mode == ProbeMode::Error1611;
   const bool describeRmShape = mode == ProbeMode::RmShape;
   QProcess installer;
   installer.start(
@@ -666,16 +699,18 @@ bool runInstaller(
   const auto pid = static_cast<DWORD>(installer.processId());
   QElapsedTimer timeout;
   timeout.start();
+  const qint64 timeout_ms = error1611 ? 110000 : 55000;
   int phase = 0;
   bool sawOwnedWindow = false;
   bool sawOccupancy = false;
   bool sawError1610 = false;
+  bool sawError1611 = false;
   QByteArray output;
   bool cancelQueued = false;
   bool confirmationQueued = false;
   bool finishQueued = false;
   WindowSet windows{pid};
-  while (installer.state() != QProcess::NotRunning && timeout.elapsed() < 55000) {
+  while (installer.state() != QProcess::NotRunning && timeout.elapsed() < timeout_ms) {
     output += installer.readAllStandardOutput();
     windows.root = nullptr;
     // Only this test-installer process's windows are inspected.
@@ -707,6 +742,10 @@ bool runInstaller(
       } else if (!cancelQueued && !guardControl && error1610 && output.contains("NATIVE_ERROR_1610") &&
                  hasControl(dialog, text, kError1610)) {
         sawError1610 = true;
+        cancelQueued = queueClick(dialog, QStringLiteral(u"否(&N)")) || queueClick(dialog, QStringLiteral(u"取消"));
+      } else if (!cancelQueued && !guardControl && error1611 && output.contains("NATIVE_ERROR_1611") &&
+                 hasControl(dialog, text, kError1611)) {
+        sawError1611 = true;
         cancelQueued = queueClick(dialog, QStringLiteral(u"否(&N)")) || queueClick(dialog, QStringLiteral(u"取消"));
       } else if (!cancelQueued && !guardControl && mode == ProbeMode::Occupancy &&
                  isExpectedOccupancy(dialog, holder)) {
@@ -746,6 +785,17 @@ bool runInstaller(
     return safeExit && cancelled && !scopeRejected && !duplicate && !classicFallback &&
            (guardControl ? guardSeen && shape.isEmpty() : !guardSeen && !shape.isEmpty());
   }
+  if (error1611 && !guardControl) {
+    std::printf(
+        "error-1611: scope_rejected=%d holder_identity_rejected=%d holder_scope_rejected=%d "
+        "record_shape_rejected=%d record_read_rejected=%d record_identity_rejected=%d idok_sent=%d "
+        "native_1611=%d chinese_error=%d\n",
+        output.contains("RM_SCOPE_REJECTED"), output.contains("RM_HOLDER_IDENTITY_REJECTED"),
+        output.contains("RM_HOLDER_SCOPE_REJECTED"), output.contains("RM_RECORD_SHAPE_REJECTED"),
+        output.contains("RM_RECORD_READ_REJECTED"), output.contains("RM_RECORD_IDENTITY_REJECTED"),
+        output.contains("SCOPED_RM_IDOK"), output.contains("NATIVE_ERROR_1611"), sawError1611
+    );
+  }
   if (error1610 && !guardControl) {
     std::printf(
         "error-1610: scope_rejected=%d holder_identity_rejected=%d holder_scope_rejected=%d "
@@ -777,7 +827,10 @@ bool runInstaller(
          ) &&
          (!error1610 ||
           (!output.contains("RM_SCOPE_REJECTED") &&
-           (guardControl ? !output.contains("SCOPED_RM_IDNO") : sawError1610 && output.contains("SCOPED_RM_IDNO"))));
+           (guardControl ? !output.contains("SCOPED_RM_IDNO") : sawError1610 && output.contains("SCOPED_RM_IDNO")))) &&
+         (!error1611 ||
+          (!output.contains("RM_SCOPE_REJECTED") &&
+           (guardControl ? !output.contains("SCOPED_RM_IDOK") : sawError1611 && output.contains("SCOPED_RM_IDOK"))));
 }
 
 } // namespace
@@ -789,8 +842,9 @@ int main(int argc, char **argv)
   if (!activeConsole()) {
     return failed("disposable-active-console");
   }
-  if (args.size() == 3 && (args[1] == QStringLiteral("--hold") || args[1] == QStringLiteral("--hold-1610"))) {
-    return holdFile(args[2], args[1] == QStringLiteral("--hold-1610"));
+  if (args.size() == 3 && (args[1] == QStringLiteral("--hold") || args[1] == QStringLiteral("--hold-1610") ||
+                           args[1] == QStringLiteral("--hold-1611"))) {
+    return holdFile(args[2], args[1] != QStringLiteral("--hold"), args[1] == QStringLiteral("--hold-1611"));
   }
   const QRegularExpression sha256(QStringLiteral("^[0-9a-f]{64}$"));
   if (args.size() < 4 || !sha256.match(args[3]).hasMatch()) {
@@ -802,8 +856,10 @@ int main(int argc, char **argv)
       return installUi(args[2], args[3], ProbeMode::Occupancy);
     }
     const bool describeRmShape = option == QStringLiteral("--rm-shape");
-    if (describeRmShape || option == QStringLiteral("--error-1610")) {
-      const auto mode = describeRmShape ? ProbeMode::RmShape : ProbeMode::Error1610;
+    if (describeRmShape || option == QStringLiteral("--error-1610") || option == QStringLiteral("--error-1611")) {
+      const auto mode = describeRmShape
+                            ? ProbeMode::RmShape
+                            : (option == QStringLiteral("--error-1610") ? ProbeMode::Error1610 : ProbeMode::Error1611);
       if (args.size() == 5) {
         return installUi(args[2], args[3], mode);
       }
@@ -819,11 +875,14 @@ int main(int argc, char **argv)
   }
   const bool describeRmShape = args[1] == QStringLiteral("--disposable-rm-shape");
   const bool error1610 = args[1] == QStringLiteral("--disposable-1610");
-  const bool legacyRoot = describeRmShape || error1610;
-  const auto mode = describeRmShape ? ProbeMode::RmShape : (error1610 ? ProbeMode::Error1610 : ProbeMode::Occupancy);
+  const bool error1611 = args[1] == QStringLiteral("--disposable-1611");
+  const bool legacyRoot = describeRmShape || error1610 || error1611;
+  const auto mode =
+      describeRmShape ? ProbeMode::RmShape
+                      : (error1610 ? ProbeMode::Error1610 : (error1611 ? ProbeMode::Error1611 : ProbeMode::Occupancy));
   if (args.size() != 4 || (args[1] != QStringLiteral("--disposable") && !legacyRoot) || !plainPath(args[2], false) ||
       digest(args[2]) != args[3].toLatin1() || !plainPath(fixtureRoot(legacyRoot), true) ||
-      (legacyRoot && !authored1610(args[2]))) {
+      (legacyRoot && !authoredLegacyErrors(args[2]))) {
     return failed("scope");
   }
   const auto oldGui = QDir(fixtureRoot(legacyRoot)).filePath(QStringLiteral("synergy.exe"));
@@ -837,7 +896,9 @@ int main(int argc, char **argv)
   QProcess holder;
   holder.start(
       QCoreApplication::applicationFilePath(),
-      {legacyRoot ? QStringLiteral("--hold-1610") : QStringLiteral("--hold"), oldGui}
+      {error1611 ? QStringLiteral("--hold-1611")
+                 : (legacyRoot ? QStringLiteral("--hold-1610") : QStringLiteral("--hold")),
+       oldGui}
   );
   const auto stopHolder = [&] {
     if (holder.state() == QProcess::NotRunning) {
@@ -868,8 +929,9 @@ int main(int argc, char **argv)
     return 0;
   }
   std::puts(
-      error1610 ? "PASS: exact Chinese MSI error 1610 and cancellation"
-                : "PASS: owned Chinese Windows Installer occupancy list and cancellation"
+      error1611 ? "PASS: exact Chinese MSI error 1611 and cancellation"
+                : (error1610 ? "PASS: exact Chinese MSI error 1610 and cancellation"
+                             : "PASS: owned Chinese Windows Installer occupancy list and cancellation")
   );
   return 0;
 }
