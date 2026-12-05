@@ -142,6 +142,13 @@ foreach(policy Desks Hook Watchdog)
 endforeach()
 
 if(WIN32)
+  # This is an explicit disposable-host helper for the historical v2.1.13
+  # package probe.  It is intentionally not a CTest target.
+  add_executable(WindowsV213DesktopDpiProbe EXCLUDE_FROM_ALL WindowsV213DesktopDpiProbe.cpp)
+  set_target_properties(WindowsV213DesktopDpiProbe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+  target_compile_definitions(WindowsV213DesktopDpiProbe PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_link_libraries(WindowsV213DesktopDpiProbe PRIVATE Qt::Core Qt::Network iphlpapi user32 ws2_32 wtsapi32)
+
   # Invoked explicitly by a disposable packaged-core acceptance fixture.
   add_executable(WindowsCoreDpiProbe EXCLUDE_FROM_ALL WindowsCoreDpiProbe.cpp)
   set_target_properties(WindowsCoreDpiProbe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
