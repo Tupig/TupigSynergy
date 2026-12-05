@@ -188,6 +188,7 @@ private Q_SLOTS:
   void serviceStartWaitsForItsCore();
   void translatedClientStartsAndStopsOwnedInertChildTenTimes();
   void desktopOutputFramesSplitUtf8AndDrainsTails();
+  void coreProcessHelpersAndIpcDispatch();
 };
 void R3SerializationTests::invalidConfigCannotTruncateOrPartiallyWrite_data()
 {
@@ -826,6 +827,116 @@ void R3SerializationTests::desktopOutputFramesSplitUtf8AndDrainsTails()
     records.append(record.first().toString());
   records.sort();
   QCOMPARE(records, (QStringList{QStringLiteral("R3-ERR-中文"), QStringLiteral("R3-TAIL"), QStringLiteral("R3-中😀")}));
+}
+
+void R3SerializationTests::coreProcessHelpersAndIpcDispatch()
+{
+  synergy::gui::ServerConfig config;
+  synergy::gui::CoreProcess core(config);
+
+  QCOMPARE(synergy::gui::CoreProcess::processModeToString(Settings::ProcessMode::Desktop), QStringLiteral("desktop"));
+  QCOMPARE(synergy::gui::CoreProcess::processModeToString(Settings::ProcessMode::Service), QStringLiteral("service"));
+  QCOMPARE(
+      synergy::gui::CoreProcess::processStateToString(synergy::core::ProcessState::Starting), QStringLiteral("starting")
+  );
+  QCOMPARE(
+      synergy::gui::CoreProcess::processStateToString(synergy::core::ProcessState::Stopped), QStringLiteral("stopped")
+  );
+  QCOMPARE(
+      synergy::gui::CoreProcess::makeQuotedArgs(
+          QStringLiteral("/tmp/app"), {QStringLiteral("--settings"), QStringLiteral("/tmp/a b.conf")}
+      ),
+      QStringLiteral("/tmp/app --settings \"/tmp/a b.conf\"")
+  );
+  QCOMPARE(synergy::gui::CoreProcess::wrapIpv6(QStringLiteral("::1")), QStringLiteral("[::1]"));
+  QCOMPARE(synergy::gui::CoreProcess::wrapIpv6(QStringLiteral("[::1]")), QStringLiteral("[::1]"));
+  QCOMPARE(synergy::gui::CoreProcess::wrapIpv6(QStringLiteral("192.0.2.1")), QStringLiteral("192.0.2.1"));
+  QCOMPARE(core.correctedAddress(QStringLiteral("  2001:db8::1  ")), QStringLiteral("[2001:db8::1]"));
+
+  QSignalSpy secure(&core, &synergy::gui::CoreProcess::secureSocket);
+  QSignalSpy securityLevel(&core, &synergy::gui::CoreProcess::securityLevelChanged);
+  QVERIFY(!core.checkSecureSocket(QStringLiteral("no protocol marker")));
+  QCOMPARE(secure.count(), 0);
+  QVERIFY(core.checkSecureSocket(QStringLiteral("network encryption protocol: TLSv1.3")));
+  QCOMPARE(secure.count(), 1);
+  QCOMPARE(securityLevel.count(), 1);
+  QCOMPARE(securityLevel.first().first().toString(), QStringLiteral("TLSv1.3"));
+  QVERIFY(core.checkSecureSocket(QStringLiteral("network encryption protocol: TLSv1.3")));
+  QCOMPARE(secure.count(), 2);
+  QCOMPARE(securityLevel.count(), 1);
+
+  QSignalSpy connectionState(&core, &synergy::gui::CoreProcess::connectionStateChanged);
+  QSignalSpy processState(&core, &synergy::gui::CoreProcess::processStateChanged);
+  QSignalSpy clients(&core, &synergy::gui::CoreProcess::connectedClientsChanged);
+  QSignalSpy bindAddress(&core, &synergy::gui::CoreProcess::serverBindAddressChanged);
+  QSignalSpy unrecognised(&core, &synergy::gui::CoreProcess::unrecognisedClient);
+  QSignalSpy refused(&core, &synergy::gui::CoreProcess::connectionRefused);
+  QSignalSpy retry(&core, &synergy::gui::CoreProcess::retryIn);
+  QSignalSpy fingerprint(&core, &synergy::gui::CoreProcess::peerFingerprint);
+  QSignalSpy layouts(&core, &synergy::gui::CoreProcess::missingKeyboardLayouts);
+  QSignalSpy output(&core, &synergy::gui::CoreProcess::logLine);
+
+  core.onCoreIpcMessageReceived(QStringLiteral("connectionState"), QStringLiteral("Connected"));
+  QCOMPARE(core.connectionState(), synergy::core::ConnectionState::Connected);
+  QCOMPARE(connectionState.count(), 1);
+  core.onCoreIpcMessageReceived(QStringLiteral("connectionState"), QStringLiteral("not-a-state"));
+  QCOMPARE(core.connectionState(), synergy::core::ConnectionState::Connected);
+  QCOMPARE(connectionState.count(), 1);
+
+  core.onCoreIpcMessageReceived(QStringLiteral("connectedClients"), QString());
+  QCOMPARE(clients.count(), 1);
+  QVERIFY(clients.first().first().toStringList().isEmpty());
+  core.onCoreIpcMessageReceived(QStringLiteral("connectedClients"), QStringLiteral("alpha,beta"));
+  QCOMPARE(clients.count(), 2);
+  QCOMPARE(clients.last().first().toStringList(), QStringList({QStringLiteral("alpha"), QStringLiteral("beta")}));
+
+  core.onCoreIpcMessageReceived(QStringLiteral("serverBindAddress"), QStringLiteral("192.0.2.10"));
+  QCOMPARE(bindAddress.count(), 1);
+  QCOMPARE(bindAddress.first().first().toString(), QStringLiteral("192.0.2.10"));
+
+  core.onCoreIpcMessageReceived(QStringLiteral("secureSocket"), QStringLiteral("TLSv1.3"));
+  QCOMPARE(secure.count(), 3);
+  QCOMPARE(securityLevel.count(), 1);
+  core.onCoreIpcMessageReceived(QStringLiteral("secureSocket"), QStringLiteral("TLSv1.2"));
+  QCOMPARE(secure.count(), 4);
+  QCOMPARE(securityLevel.count(), 2);
+  QCOMPARE(securityLevel.last().first().toString(), QStringLiteral("TLSv1.2"));
+
+  core.onCoreIpcMessageReceived(QStringLiteral("unrecognisedClient"), QStringLiteral("peer"));
+  QCOMPARE(unrecognised.count(), 1);
+  QCOMPARE(unrecognised.first().first().toString(), QStringLiteral("peer"));
+
+  core.onCoreIpcMessageReceived(QStringLiteral("connectionRefused"), QStringLiteral("ProtocolError"));
+  QCOMPARE(refused.count(), 1);
+  QCOMPARE(
+      refused.first().first().value<synergy::core::ConnectionRefusal>(), synergy::core::ConnectionRefusal::ProtocolError
+  );
+  core.onCoreIpcMessageReceived(QStringLiteral("connectionRefused"), QStringLiteral("not-a-reason"));
+  QCOMPARE(refused.count(), 1);
+
+  core.onCoreIpcMessageReceived(QStringLiteral("retryIn"), QStringLiteral("42"));
+  QCOMPARE(retry.count(), 1);
+  QCOMPARE(retry.first().first().toInt(), 42);
+  core.onCoreIpcMessageReceived(QStringLiteral("peerFingerprint"), QStringLiteral("fingerprint"));
+  QCOMPARE(fingerprint.count(), 1);
+  QCOMPARE(fingerprint.first().first().toString(), QStringLiteral("fingerprint"));
+  core.onCoreIpcMessageReceived(QStringLiteral("missingKeyboardLayouts"), QStringLiteral("en,fr"));
+  QCOMPARE(layouts.count(), 1);
+  QCOMPARE(layouts.first().first().toString(), QStringLiteral("en,fr"));
+
+  core.handleLogLines(QStringLiteral("\nfirst\n\nsecond\r\n"));
+  QCOMPARE(output.count(), 2);
+  QCOMPARE(output.at(0).first().toString(), QStringLiteral("first"));
+  QCOMPARE(output.at(1).first().toString(), QStringLiteral("second"));
+
+  core.setConnectionState(synergy::core::ConnectionState::Listening);
+  QCOMPARE(connectionState.count(), 2);
+  core.setConnectionState(synergy::core::ConnectionState::Listening);
+  QCOMPARE(connectionState.count(), 2);
+  core.setProcessState(synergy::core::ProcessState::Starting);
+  QCOMPARE(processState.count(), 1);
+  core.setProcessState(synergy::core::ProcessState::Starting);
+  QCOMPARE(processState.count(), 1);
 }
 
 int main(int argc, char **argv)

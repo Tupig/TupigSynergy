@@ -28,6 +28,8 @@ private Q_SLOTS:
   void missingKeysReturnDefaults();
   void corruptedConfigFallsBackToDefaults();
   void wrongTypeValueIsReturnedAsStored();
+  void stateKeyRoutingAndContains();
+  void serverConfigPathAndReadability();
   void portableModeFollowsMarker();
 
 private:
