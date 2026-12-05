@@ -12,7 +12,10 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QRect>
+#include <QScopeGuard>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 
 void SettingsTests::initTestCase()
 {
@@ -211,6 +214,61 @@ void SettingsTests::portableModeFollowsMarker()
   QVERIFY(QFile::remove(marker));
   QVERIFY(!Settings::isPortableMode());
   QDir().rmdir(dir);
+}
+
+void SettingsTests::stateKeyRoutingAndContains()
+{
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const auto settingsPath = directory.filePath(QStringLiteral("state.conf"));
+  const auto statePath = directory.filePath(QStringLiteral("state.state"));
+  const auto previousSettings = Settings::settingsFile();
+  const auto restore = qScopeGuard([&] {
+    Settings::setSettingsFile(previousSettings);
+    Settings::setStateFile(m_stateFile);
+  });
+
+  Settings::setSettingsFile(settingsPath);
+  Settings::setStateFile(statePath);
+
+  const QRect geometry(11, 22, 640, 480);
+  Settings::setValue(Settings::Gui::WindowGeometry, geometry);
+  QSettings state(statePath, QSettings::IniFormat);
+  QVERIFY(state.contains(QStringLiteral("gui/windowGeometry")));
+  QCOMPARE(Settings::value(Settings::Gui::WindowGeometry).toRect(), geometry);
+  QVERIFY(Settings::contains(Settings::Gui::WindowGeometry));
+  QVERIFY(!Settings::contains(QStringLiteral("missing/key")));
+
+  Settings::setValue(Settings::Gui::WindowGeometry);
+  QVERIFY(!Settings::contains(Settings::Gui::WindowGeometry));
+  QVERIFY(Settings::isWritable());
+  Settings::restoreDefaultSettings();
+  QCOMPARE(Settings::value(Settings::Core::Port).toInt(), Settings::defaultValue(Settings::Core::Port).toInt());
+}
+
+void SettingsTests::serverConfigPathAndReadability()
+{
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const auto settingsPath = directory.filePath(QStringLiteral("server.conf.settings"));
+  const auto externalPath = directory.filePath(QStringLiteral("server.conf"));
+  const auto previousSettings = Settings::settingsFile();
+  const auto restore = qScopeGuard([&] { Settings::setSettingsFile(previousSettings); });
+
+  Settings::setSettingsFile(settingsPath);
+  Settings::setValue(Settings::Server::ExternalConfig, true);
+  Settings::setValue(Settings::Server::ExternalConfigFile, externalPath);
+  QCOMPARE(Settings::serverConfigFile(), externalPath);
+  QVERIFY(!Settings::isServerConfigFileReadable());
+
+  QFile external(externalPath);
+  QVERIFY(external.open(QIODevice::WriteOnly));
+  QCOMPARE(external.write("[screen]\n"), qint64(9));
+  external.close();
+  QVERIFY(Settings::isServerConfigFileReadable());
+
+  Settings::setValue(Settings::Server::ExternalConfig, false);
+  QCOMPARE(Settings::serverConfigFile(), Settings::defaultValue(Settings::Server::ExternalConfigFile).toString());
 }
 
 QTEST_MAIN(SettingsTests)
