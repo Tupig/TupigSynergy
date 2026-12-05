@@ -26,6 +26,12 @@ class WindowsCoverageEntryTests(unittest.TestCase):
         self.assertIn('set(arguments /unsupported-coverage-probe)', script)
         self.assertIn('COMMAND "${executable}" ${arguments}', script)
 
+    def test_baseline_enables_interactive_tests_on_disposable_runner(self):
+        script = (ROOT / "scripts/ci/windows-coverage-baseline.bat").read_text(encoding="ascii")
+        self.assertIn("GitHub-hosted Windows runners are disposable", script)
+        self.assertIn("-DSYNERGY_ENABLE_INTERACTIVE_TESTS=ON", script)
+        self.assertNotIn("-DSYNERGY_ENABLE_INTERACTIVE_TESTS=OFF", script)
+
     def test_core_only_probe_keeps_the_standalone_core_entry(self):
         script = SCRIPT.read_text(encoding="utf-8")
         core_branch = script[script.index("if(CORE_ONLY)"):script.index("else()", script.index("if(CORE_ONLY)"))]

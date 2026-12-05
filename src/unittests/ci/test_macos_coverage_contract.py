@@ -18,9 +18,10 @@ class MacosCoverageContract(unittest.TestCase):
         for path in ("profiles/*.profraw", "*.profdata", "*.lcov", "*.json", "object-lcov/", "object-maps.jsonl.gz"):
             self.assertIn(path, workflow)
 
-    def test_collector_keeps_interactive_tests_disabled_and_instruments_objc(self):
+    def test_collector_enables_interactive_tests_on_disposable_runner_and_instruments_objc(self):
         script = (ROOT / "scripts/ci/macos-coverage-baseline.sh").read_text()
-        self.assertIn("-DSYNERGY_ENABLE_INTERACTIVE_TESTS=OFF", script)
+        self.assertIn("-DSYNERGY_ENABLE_INTERACTIVE_TESTS=ON", script)
+        self.assertIn("GitHub-hosted macOS runners are disposable", script)
         self.assertIn("-DCMAKE_C_FLAGS=\"$flags\"", script)
         self.assertIn("-DCMAKE_CXX_FLAGS=\"$flags\"", script)
         self.assertIn("-DCMAKE_OBJC_FLAGS=\"$flags\"", script)

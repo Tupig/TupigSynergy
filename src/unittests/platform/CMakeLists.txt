@@ -77,6 +77,24 @@ elseif(APPLE)
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
   )
   create_test(
+    NAME OSXScreenCoverageTests
+    DEPENDS platform
+    LIBS base arch app
+    SOURCE OSXScreenCoverageTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
+  set_tests_properties(OSXScreenCoverageTests PROPERTIES TIMEOUT 30)
+
+  create_test(
+    NAME OSXScreenInjectionCoverageTests
+    DEPENDS platform
+    LIBS base arch app
+    SOURCE OSXScreenInjectionCoverageTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
+  set_tests_properties(OSXScreenInjectionCoverageTests PROPERTIES TIMEOUT 30)
+
+  create_test(
     NAME OSXInputSourceThreadTests
     DEPENDS platform
     SOURCE OSXInputSourceThreadTests.cpp
@@ -187,7 +205,8 @@ endif()
 # Keep host-mutating tests visible and built, but require explicit execution opt-in.
 if(NOT SYNERGY_ENABLE_INTERACTIVE_TESTS)
   foreach(_synergy_interactive_test IN ITEMS
-    OSXKeyStateTests OSXClipboardTests MSWindowsClipboardTests XWindowsClipboardTests)
+    OSXKeyStateTests OSXClipboardTests OSXScreenInjectionCoverageTests
+    MSWindowsClipboardTests XWindowsClipboardTests)
     if(TEST ${_synergy_interactive_test})
       set_tests_properties(${_synergy_interactive_test} PROPERTIES DISABLED TRUE)
     endif()

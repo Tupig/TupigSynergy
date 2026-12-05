@@ -75,10 +75,11 @@ fi
 
 flags='-fprofile-instr-generate -fcoverage-mapping'
 openssl_root=$(brew --prefix openssl@3)
+# GitHub-hosted macOS runners are disposable; CTest still gates these tests.
 cmake -S . -B "$build_dir" -G Ninja \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DSKIP_BUILD_TESTS=ON \
-  -DSYNERGY_ENABLE_INTERACTIVE_TESTS=OFF \
+  -DSYNERGY_ENABLE_INTERACTIVE_TESTS=ON \
   -DSYNERGY_ENABLE_LTO=OFF \
   -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
   -DCMAKE_OSX_ARCHITECTURES=arm64 \
