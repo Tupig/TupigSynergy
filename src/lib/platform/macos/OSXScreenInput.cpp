@@ -406,7 +406,7 @@ void OSXScreen::hideCursor()
   m_cursorHidden = true;
 }
 
-ButtonID OSXScreen::mapSynergyButtonToMac(uint16_t button) const
+ButtonID OSXScreen::mapSynergyButtonToMac(uint16_t button)
 {
   switch (button) {
   case 1:
@@ -424,7 +424,7 @@ ButtonID OSXScreen::mapSynergyButtonToMac(uint16_t button) const
   }
 }
 
-ButtonID OSXScreen::mapMacButtonToSynergy(uint16_t macButton) const
+ButtonID OSXScreen::mapMacButtonToSynergy(uint16_t macButton)
 {
   switch (macButton) {
   case 1:

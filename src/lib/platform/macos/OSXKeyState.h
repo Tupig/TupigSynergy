@@ -91,6 +91,8 @@ protected:
   void fakeKey(const Keystroke &keystroke) override;
 
 private:
+  friend class OSXKeyOutputFlagsTests;
+
   class KeyResource;
 
   // Add hard coded special keys to a synergy::KeyMap.
