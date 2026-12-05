@@ -101,9 +101,17 @@ class WindowsV213DesktopDpiContract(unittest.TestCase):
         self.assertNotIn("build_windows=true", plan)
         self.assertIn("runner.environment", workflow)
 
+        compile_probe = workflow.index("Compile historical v2.1.13 desktop DPI probe")
         historical = workflow.index("Download official v2.1.13 Windows x64 MSI for desktop DPI probe")
+        product_tests = workflow.index("Use Windows host fonts for offscreen tests")
         fresh_current = workflow.index("Verify Windows MSI installation and removal")
+        self.assertLess(compile_probe, historical)
+        self.assertLess(historical, product_tests)
         self.assertLess(historical, fresh_current)
+        self.assertLess(
+            workflow.index("Run official v2.1.13 desktop direct-core DPI probe"),
+            workflow.index("GUI configuration and critical contract tests"),
+        )
 
         selected = "github.event.inputs.verify-v213-desktop-dpi != 'true'"
         for step in (
