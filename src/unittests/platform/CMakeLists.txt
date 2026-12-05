@@ -77,6 +77,15 @@ elseif(APPLE)
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
   )
   create_test(
+    NAME OSXScreenCoverageTests
+    DEPENDS platform
+    LIBS base arch app
+    SOURCE OSXScreenCoverageTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
+  set_tests_properties(OSXScreenCoverageTests PROPERTIES TIMEOUT 30)
+
+  create_test(
     NAME OSXInputSourceThreadTests
     DEPENDS platform
     SOURCE OSXInputSourceThreadTests.cpp

@@ -40,6 +40,8 @@ class OSXScreenSaver;
 class IEventQueue;
 class Mutex;
 
+class OSXScreenCoverageTests;
+
 //! Implementation of IPlatformScreen for OS X
 class OSXScreen : public PlatformScreen
 {
@@ -105,6 +107,7 @@ protected:
 
 private:
   friend class OSXScreenInputTests;
+  friend class OSXScreenCoverageTests;
 
   bool updateScreenShape();
   bool updateScreenShape(const CGDirectDisplayID, const CGDisplayChangeSummaryFlags);
