@@ -80,14 +80,14 @@ class WindowsMsiOccupancyContract(unittest.TestCase):
         self.assertNotIn(".log", evidence)
         self.assertIn("synergy-msi-error-1610-evidence/occupancy-ui.txt", evidence)
 
-    def test_error_1610_uses_one_scoped_native_response_without_shutdown(self):
+    def test_scoped_rm_responses_use_idno_and_idok(self):
         source = (ROOT / "src/unittests/platform/WindowsMsiOccupancyProbe.cpp").read_text()
         handler = source.split("int CALLBACK installerGuard", 1)[1].split("int installUi", 1)[0]
         self.assertEqual(source.count("return IDNO;"), 1)
+        self.assertEqual(source.count("return IDOK;"), 1)
         for required in ("INSTALLMESSAGE_RMFILESINUSE", "holderMatchesRecord", "std::exchange",
                          "MsiRecordGetInteger(record, 1) == 1610", "NATIVE_ERROR_1610", "return IDCANCEL;"):
             self.assertIn(required, handler)
-        self.assertNotIn("return IDOK;", source)
         self.assertNotIn("MsiProcessMessage(", source)
         self.assertIn('result.append(QStringLiteral("--error-1610"))', source)
         self.assertIn('output.contains("NATIVE_ERROR_1610")', source)
@@ -162,15 +162,14 @@ class WindowsMsiOccupancyContract(unittest.TestCase):
         self.assertNotIn(".log", evidence)
         self.assertIn("synergy-msi-error-1611-evidence/occupancy-ui.txt", evidence)
 
-    def test_error_1611_uses_one_scoped_idyes_response_and_chinese_dialog(self):
+    def test_error_1611_uses_one_scoped_idok_response_and_chinese_dialog(self):
         source = (ROOT / "src/unittests/platform/WindowsMsiOccupancyProbe.cpp").read_text()
         handler = source.split("int CALLBACK installerGuard", 1)[1].split("int installUi", 1)[0]
-        self.assertEqual(source.count("return IDYES;"), 1)
-        self.assertIn('std::puts("SCOPED_RM_IDYES");', handler)
+        self.assertEqual(source.count("return IDOK;"), 1)
+        self.assertIn('std::puts("SCOPED_RM_IDOK");', handler)
         self.assertIn("MsiRecordGetInteger(record, 1) == 1611", handler)
         self.assertIn("NATIVE_ERROR_1611", handler)
         self.assertIn("return IDCANCEL;", handler)
-        self.assertNotIn("return IDOK;", source)
         self.assertIn('result.append(QStringLiteral("--error-1611"))', source)
         self.assertIn("refuseCloseWindowProc", source)
         self.assertIn("SetWindowLongPtrW(window, GWLP_WNDPROC", source)

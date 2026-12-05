@@ -226,7 +226,7 @@ struct InstallerContext
   HANDLE holderProcess = nullptr;
   bool sawRmRecord = false;
   bool sentIdNo = false;
-  bool sentIdYes = false;
+  bool sentIdOk = false;
   bool error1611 = false;
   bool describeRmShape = false;
 };
@@ -382,10 +382,10 @@ int CALLBACK installerGuard(void *data, UINT type, MSIHANDLE record)
         return IDCANCEL;
       }
       if (context->error1611) {
-        context->sentIdYes = true;
-        std::puts("SCOPED_RM_IDYES");
+        context->sentIdOk = true;
+        std::puts("SCOPED_RM_IDOK");
         std::fflush(stdout);
-        return IDYES;
+        return IDOK;
       }
       context->sentIdNo = true;
       std::puts("SCOPED_RM_IDNO");
@@ -399,7 +399,7 @@ int CALLBACK installerGuard(void *data, UINT type, MSIHANDLE record)
       std::fflush(stdout);
       return 0;
     }
-    if (context->sentIdYes &&
+    if (context->sentIdOk &&
         (message == INSTALLMESSAGE_ERROR || message == INSTALLMESSAGE_WARNING || message == INSTALLMESSAGE_USER) &&
         MsiRecordGetInteger(record, 1) == 1611) {
       std::puts("NATIVE_ERROR_1611");
@@ -788,12 +788,12 @@ bool runInstaller(
   if (error1611 && !guardControl) {
     std::printf(
         "error-1611: scope_rejected=%d holder_identity_rejected=%d holder_scope_rejected=%d "
-        "record_shape_rejected=%d record_read_rejected=%d record_identity_rejected=%d idyes_sent=%d "
+        "record_shape_rejected=%d record_read_rejected=%d record_identity_rejected=%d idok_sent=%d "
         "native_1611=%d chinese_error=%d\n",
         output.contains("RM_SCOPE_REJECTED"), output.contains("RM_HOLDER_IDENTITY_REJECTED"),
         output.contains("RM_HOLDER_SCOPE_REJECTED"), output.contains("RM_RECORD_SHAPE_REJECTED"),
         output.contains("RM_RECORD_READ_REJECTED"), output.contains("RM_RECORD_IDENTITY_REJECTED"),
-        output.contains("SCOPED_RM_IDYES"), output.contains("NATIVE_ERROR_1611"), sawError1611
+        output.contains("SCOPED_RM_IDOK"), output.contains("NATIVE_ERROR_1611"), sawError1611
     );
   }
   if (error1610 && !guardControl) {
@@ -830,7 +830,7 @@ bool runInstaller(
            (guardControl ? !output.contains("SCOPED_RM_IDNO") : sawError1610 && output.contains("SCOPED_RM_IDNO")))) &&
          (!error1611 ||
           (!output.contains("RM_SCOPE_REJECTED") &&
-           (guardControl ? !output.contains("SCOPED_RM_IDYES") : sawError1611 && output.contains("SCOPED_RM_IDYES"))));
+           (guardControl ? !output.contains("SCOPED_RM_IDOK") : sawError1611 && output.contains("SCOPED_RM_IDOK"))));
 }
 
 } // namespace
