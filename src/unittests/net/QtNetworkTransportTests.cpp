@@ -5,10 +5,12 @@
 #include "QtNetworkTransportTests.h"
 #include "net/NetworkAddress.h"
 #include "net/QtNetworkTransport.h"
+#include "net/SocketException.h"
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QHostAddress>
 #include <QSignalSpy>
+#include <QSslError>
 #include <QSslSocket>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -206,6 +208,124 @@ void QtNetworkTransportTests::closedTlsSocketIgnoresReadyRead()
   QVERIFY(QMetaObject::invokeMethod(socket, "readyRead", Qt::DirectConnection));
   QCOMPARE(received.count(), 0);
   QCOMPARE(transport.getSize(), 0u);
+}
+
+void QtNetworkTransportTests::bindRejectsInvalidAndInUseAddresses()
+{
+  QtNetworkTransport transport;
+  QVERIFY_THROWS_EXCEPTION(SocketBindException, transport.bind(NetworkAddress()));
+
+  QTcpServer occupied;
+  QVERIFY(occupied.listen(QHostAddress::LocalHost, 0));
+  NetworkAddress address(std::string("127.0.0.1"), occupied.serverPort());
+  address.resolve();
+  QVERIFY_THROWS_EXCEPTION(SocketAddressInUseException, transport.bind(address));
+}
+
+void QtNetworkTransportTests::acceptedPlainSocketIsImmediatelyConnected()
+{
+  QTcpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+  QtNetworkTransport client;
+  client.connect(NetworkAddress(std::string("127.0.0.1"), server.serverPort()));
+  QVERIFY(waitFor([&] { return client.isConnected() && server.hasPendingConnections(); }));
+
+  auto *acceptedSocket = server.nextPendingConnection();
+  QVERIFY(acceptedSocket != nullptr);
+  QtNetworkTransport accepted(acceptedSocket);
+  QVERIFY(accepted.isConnected());
+  accepted.write("accepted", 8);
+  QVERIFY(waitFor([&] { return client.getSize() == 8u; }));
+  char bytes[8] = {};
+  QCOMPARE(client.read(bytes, sizeof(bytes)), 8u);
+  QCOMPARE(QByteArray(bytes, sizeof(bytes)), QByteArray("accepted"));
+  accepted.close();
+  client.close();
+  QVERIFY(waitFor([&] { return acceptedSocket->state() == QAbstractSocket::UnconnectedState; }));
+}
+
+void QtNetworkTransportTests::tlsConnectRejectsMissingCertificate()
+{
+  TlsConfig missing;
+  QtNetworkTransport noCertificate(SecurityLevel::EncryptedTestOnly, missing);
+  noCertificate.connect(NetworkAddress(std::string("127.0.0.1"), 1));
+  QVERIFY(noCertificate.isFatal());
+  QVERIFY(!noCertificate.isConnected());
+
+  TlsConfig invalid;
+  invalid.certificatePath = "/definitely/missing/tupig-identity.pem";
+  QtNetworkTransport badCertificate(SecurityLevel::EncryptedTestOnly, invalid);
+  badCertificate.connect(NetworkAddress(std::string("127.0.0.1"), 1));
+  QVERIFY(badCertificate.isFatal());
+  QVERIFY(!badCertificate.isConnected());
+}
+
+void QtNetworkTransportTests::errorClassificationAndSslErrors()
+{
+  QtNetworkTransport transport;
+  QSignalSpy errors(&transport, &QtNetworkTransport::transportError);
+  transport.onErrorOccurred(QAbstractSocket::ConnectionRefusedError);
+  QCOMPARE(errors.count(), 1);
+  QVERIFY(!transport.isFatal());
+
+  transport.onErrorOccurred(QAbstractSocket::HostNotFoundError);
+  QCOMPARE(errors.count(), 2);
+  QVERIFY(transport.isFatal());
+
+  QtNetworkTransport tls(SecurityLevel::EncryptedTestOnly);
+  auto *ssl = qobject_cast<QSslSocket *>(tls.getTcpSocket());
+  QVERIFY(ssl != nullptr);
+  tls.onSslErrors({QSslError(QSslError::SelfSignedCertificate)});
+  QVERIFY(!tls.isFatal());
+}
+
+void QtNetworkTransportTests::writeQueueOverflowIsFatal()
+{
+  QTcpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+  QtNetworkTransport transport;
+  auto peer = connectPeer(transport, server);
+  QVERIFY(peer);
+  transport.setWriteQueueLimit(0);
+  transport.write("x", 1);
+  QVERIFY(transport.isFatal());
+  QCOMPARE(transport.getWriteQueueSize(), size_t{0});
+}
+
+void QtNetworkTransportTests::plainListenSocketLifecycle()
+{
+  QtTransportListenSocket listener(SecurityLevel::PlainText);
+  NetworkAddress address(std::string("127.0.0.1"));
+  address.resolve();
+  QVERIFY(listener.bindAndListen(address));
+  QVERIFY(listener.serverPort() > 0);
+  QVERIFY(listener.getServerSocketDescriptor() >= 0);
+  QCOMPARE(listener.getSocket(), nullptr);
+
+  QtNetworkTransport client;
+  client.connect(NetworkAddress(std::string("127.0.0.1"), listener.serverPort()));
+  QVERIFY(waitFor([&] { return client.isConnected() && listener.getServer()->hasPendingConnections(); }));
+  auto accepted = listener.accept();
+  QVERIFY(accepted != nullptr);
+  QVERIFY(accepted->isConnected());
+  accepted->close();
+  client.close();
+}
+
+void QtNetworkTransportTests::tlsListenSocketRejectsBadCertificate()
+{
+  NetworkAddress address(std::string("127.0.0.1"));
+  address.resolve();
+
+  QtTransportListenSocket missing(SecurityLevel::EncryptedTestOnly);
+  QVERIFY(!missing.bindAndListen(address));
+  QCOMPARE(missing.serverPort(), quint16{0});
+
+  TlsConfig invalid;
+  invalid.certificatePath = "/definitely/missing/tupig-identity.pem";
+  QtTransportListenSocket badCertificate(SecurityLevel::EncryptedTestOnly, invalid);
+  QVERIFY(!badCertificate.bindAndListen(address));
+  QCOMPARE(badCertificate.serverPort(), quint16{0});
 }
 
 QTEST_GUILESS_MAIN(QtNetworkTransportTests)
