@@ -32,6 +32,18 @@ class WindowsCoverageEntryTests(unittest.TestCase):
         self.assertIn("-DSYNERGY_ENABLE_INTERACTIVE_TESTS=ON", script)
         self.assertNotIn("-DSYNERGY_ENABLE_INTERACTIVE_TESTS=OFF", script)
 
+    def test_workflow_runs_for_product_and_test_source_changes(self):
+        workflow = (ROOT / ".github/workflows/windows-coverage.yml").read_text(encoding="utf-8")
+        for path in (
+            "CMakeLists.txt",
+            "cmake/**",
+            "deploy/windows/**",
+            "src/apps/**",
+            "src/lib/**",
+            "src/unittests/**",
+        ):
+            self.assertIn(f"      - {path}\n", workflow)
+
     def test_core_only_probe_keeps_the_standalone_core_entry(self):
         script = SCRIPT.read_text(encoding="utf-8")
         core_branch = script[script.index("if(CORE_ONLY)"):script.index("else()", script.index("if(CORE_ONLY)"))]
