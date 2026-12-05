@@ -941,6 +941,7 @@ class GitHubDeliverySuccessorContract(unittest.TestCase):
             ("core", "2.1.24-dev+a1b2c3d", "synergy-core v2.1.24-dev+a1b2c3d, protocol v1.8\nCopyright\n"),
             ("core", "2.1.24-dev+adeac0e3", "synergy-core.exe v2.1.24-dev+adeac0e3, protocol v1.8\n"),
             ("service", "2.1.24-dev+adeac0e3", "2.1.24-dev+adeac0e3\n"),
+            ("service", "2.1.24-snapshot+r366", "2.1.24-snapshot+r366 (5f31c2ca)\n"),
         )
         for kind, expected, output in accepted:
             with self.subTest(kind=kind, expected=expected):
