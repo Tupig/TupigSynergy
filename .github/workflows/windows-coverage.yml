@@ -7,10 +7,16 @@ on:
     branches: [main]
     paths:
       - .github/workflows/windows-coverage.yml
-      - cmake/Libraries.cmake
+      - .github/actions/install-dependencies/action.yml
+      - CMakeLists.txt
+      - cmake/**
+      - deploy/windows/**
       - scripts/ci/windows-coverage-baseline.bat
       - scripts/ci/windows-coverage-entry.cmake
       - scripts/ci/windows-coverage-objects.cmake
+      - src/apps/**
+      - src/lib/**
+      - src/unittests/**
 jobs:
   windows-coverage:
     runs-on: windows-2022
