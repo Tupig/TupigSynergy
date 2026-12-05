@@ -179,7 +179,7 @@ For a reset limited to TuPig Synergy, see [macOS signing and Accessibility](maco
 |-------|----------|
 | **UAC prompts / login screen not captured** | The daemon must be registered as a Windows service — see [Register the daemon service](#register-the-daemon-service-windows) |
 | **Service mode fails** | Same; the binaries cannot self-install the service, so it must come from the MSI or a manual `sc create` |
-| **Antivirus blocks** | Add exclusions for `synergy_<version>.exe`, `synergy-core.exe`, and `synergy-daemon.exe` |
+| **Antivirus blocks** | Add an exclusion for `synergy.exe` only after verifying its publisher and package digest |
 | **High DPI scaling** | Set DPI awareness in manifest; per-monitor v2 |
 | **Port already in use** | `netstat -ano | findstr :22211`, kill PID |
 | **FIPS mode breaks TLS** | Disable FIPS or use OpenSSL FIPS provider |
@@ -196,7 +196,7 @@ Get-WinEvent -LogName Application -ProviderName "TuPig Synergy" -MaxEvents 50
 <a id="register-the-daemon-service-windows"></a>
 **Register the daemon service (Windows)**
 
-UAC-prompt and login-screen support requires `synergy-daemon.exe` to run as a Windows
+UAC-prompt and login-screen support requires `synergy.exe --service` to run as a Windows
 service: from session 0 it duplicates the token of `winlogon.exe` / `logonui.exe` to
 start the core on the secure desktop. A user-session process cannot do this, so the
 capability is unavailable until the service is registered.
@@ -205,13 +205,13 @@ The executables **cannot register themselves** — there is no `--install-servic
 option and no `CreateService` call anywhere in the sources. Registration therefore
 comes from one of:
 
-1. **The MSI (recommended).** It declares `ServiceInstall` for `synergy-daemon.exe`
+1. **The MSI (recommended).** It declares `ServiceInstall` for `synergy.exe --service`
    with `Start="auto"`, plus `ServiceControl` to start the service on install and
    stop and delete it on uninstall. Installing the MSI is all that is required.
 2. **Manual registration**, as Administrator:
 
 ```bat
-sc create "TuPig Synergy" binPath= "<install dir>\synergy-daemon.exe" start= auto ^
+sc create "TuPig Synergy" binPath= "\"<install dir>\bin\synergy.exe\" --service" start= auto ^
    DisplayName= "TuPig Synergy"
 sc description "TuPig Synergy" "Runs the Core process on secure desktops (UAC prompts, login screen, etc)."
 sc start "TuPig Synergy"
@@ -485,7 +485,7 @@ pkg-config --modversion libei
 |------|----------|
 | **UAC 提示 / 登录界面未捕获** | daemon 必须注册为 Windows 服务 —— 见 [注册守护服务](#注册守护服务-windows) |
 | **服务模式失败** | 同上；可执行文件无法自行安装服务，必须由 MSI 或手工 `sc create` 完成 |
-| **杀毒软件拦截** | 加白 `synergy_<版本>.exe`、`synergy-core.exe` 与 `synergy-daemon.exe` |
+| **杀毒软件拦截** | 先核对发布者与包摘要，再仅为 `synergy.exe` 加白 |
 | **高 DPI 缩放** | 清单设 DPI 感知；逐显示器 v2 |
 | **端口被占用** | `netstat -ano | findstr :22211`，结束 PID |
 | **FIPS 模式破坏 TLS** | 关闭 FIPS 或用 OpenSSL FIPS provider |
@@ -502,19 +502,19 @@ Get-WinEvent -LogName Application -ProviderName "TuPig Synergy" -MaxEvents 50
 <a id="注册守护服务-windows"></a>
 **注册守护服务（Windows）**
 
-UAC 提示与登录界面支持要求 `synergy-daemon.exe` 以 Windows 服务身份运行：它在会话 0 中复制
+UAC 提示与登录界面支持要求 `synergy.exe --service` 以 Windows 服务身份运行：它在会话 0 中复制
 `winlogon.exe` / `logonui.exe` 的令牌，才能把 core 启动到安全桌面。用户会话中的进程无法做到
 这一点，因此在服务注册完成之前，该能力不可用。
 
 可执行文件**无法自行注册服务** —— 代码中不存在 `--install-service` 选项，也没有任何
 `CreateService` 调用。因此注册只有两种来源：
 
-1. **MSI（推荐）**：它为 `synergy-daemon.exe` 声明了 `ServiceInstall`（`Start="auto"`），
+1. **MSI（推荐）**：它为 `synergy.exe --service` 声明了 `ServiceInstall`（`Start="auto"`），
    并配 `ServiceControl` 在安装时启动服务、卸载时停止并删除服务。装完 MSI 即可。
 2. **手工注册**（需管理员权限）：
 
 ```bat
-sc create "TuPig Synergy" binPath= "<安装目录>\synergy-daemon.exe" start= auto ^
+sc create "TuPig Synergy" binPath= "\"<安装目录>\bin\synergy.exe\" --service" start= auto ^
    DisplayName= "TuPig Synergy"
 sc description "TuPig Synergy" "Runs the Core process on secure desktops (UAC prompts, login screen, etc)."
 sc start "TuPig Synergy"

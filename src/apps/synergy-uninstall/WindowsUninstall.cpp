@@ -2,17 +2,18 @@
  * SPDX-License-Identifier: MIT
  */
 
-// The Windows Installer declarations depend on types defined by windows.h.
 #include <windows.h>
 
 #include <msi.h>
+#include <shellapi.h>
 
 #include <array>
 #include <optional>
 #include <string>
-#include <string_view>
 
 namespace {
+constexpr const wchar_t *kTitle = L"TuPig Synergy";
+constexpr const wchar_t *kUpgradeCode = L"{027D1C8A-E7A5-4754-BB93-B2D45BFDBDC8}";
 
 const wchar_t *localized(const wchar_t *zh, const wchar_t *en)
 {
@@ -21,7 +22,28 @@ const wchar_t *localized(const wchar_t *zh, const wchar_t *en)
 
 void showError(const wchar_t *message)
 {
-  MessageBoxW(nullptr, message, L"TuPig Synergy", MB_OK | MB_ICONERROR);
+  MessageBoxW(nullptr, message, kTitle, MB_OK | MB_ICONERROR);
+}
+
+enum class Invocation
+{
+  Interactive,
+  Quiet,
+  Invalid
+};
+
+Invocation invocation()
+{
+  int argumentCount = 0;
+  auto *arguments = CommandLineToArgvW(GetCommandLineW(), &argumentCount);
+  if (arguments == nullptr) {
+    return Invocation::Invalid;
+  }
+
+  const bool quiet = argumentCount == 2 && CompareStringOrdinal(arguments[1], -1, L"/quiet", -1, TRUE) == CSTR_EQUAL;
+  const auto result = argumentCount == 1 ? Invocation::Interactive : quiet ? Invocation::Quiet : Invocation::Invalid;
+  LocalFree(arguments);
+  return result;
 }
 
 std::wstring installationRoot()
@@ -74,11 +96,10 @@ std::optional<std::wstring> installedProduct(const std::wstring &root)
   if (root.empty()) {
     return std::nullopt;
   }
-
   std::optional<std::wstring> product;
   for (DWORD index = 0;; ++index) {
     std::array<wchar_t, 39> candidate{};
-    const UINT status = MsiEnumRelatedProductsW(SYNERGY_WINDOWS_UPGRADE_CODE, 0, index, candidate.data());
+    const UINT status = MsiEnumRelatedProductsW(kUpgradeCode, 0, index, candidate.data());
     if (status == ERROR_NO_MORE_ITEMS) {
       return product;
     }
@@ -106,7 +127,7 @@ std::optional<std::wstring> installedProduct(const std::wstring &root)
   }
 }
 
-bool startUninstall(const std::wstring &product, const bool quiet)
+bool startUninstall(const std::wstring &product, bool quiet, bool removeData)
 {
   std::wstring systemDir(32768, L'\0');
   const UINT length = GetSystemDirectoryW(systemDir.data(), static_cast<UINT>(systemDir.size()));
@@ -119,6 +140,9 @@ bool startUninstall(const std::wstring &product, const bool quiet)
   if (quiet) {
     command += L" /qn /norestart";
   }
+  if (removeData) {
+    command += L" SYNERGY_REMOVE_DATA=1";
+  }
 
   STARTUPINFOW startup{};
   startup.cb = sizeof(startup);
@@ -128,26 +152,22 @@ bool startUninstall(const std::wstring &product, const bool quiet)
       )) {
     return false;
   }
-  // Exit so Windows Installer can remove this executable with the other files.
+  // Exit immediately so Windows Installer can remove this executable.
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
   return true;
 }
-
 } // namespace
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int)
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 {
-  const std::wstring_view argument = commandLine ? commandLine : L"";
-  const bool quiet =
-      !argument.empty() &&
-      CompareStringOrdinal(argument.data(), static_cast<int>(argument.size()), L"/quiet", -1, TRUE) == CSTR_EQUAL;
-  if (!argument.empty() && !quiet) {
+  const auto mode = invocation();
+  if (mode == Invocation::Invalid) {
     return 1;
   }
   const auto product = installedProduct(canonicalDirectory(installationRoot()));
   if (!product) {
-    if (!quiet) {
+    if (mode == Invocation::Interactive) {
       showError(localized(
           L"没有找到与此目录匹配的 TuPig Synergy 安装。请通过 Windows 的「已安装的应用」卸载。",
           L"No registered TuPig Synergy installation matches this folder. Uninstall from Windows Installed Apps."
@@ -155,10 +175,25 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int)
     }
     return 1;
   }
-  if (!startUninstall(*product, quiet)) {
-    if (!quiet) {
-      showError(localized(L"无法启动 Windows 安装程序。", L"Windows Installer could not be started."));
-    }
+
+  if (mode == Invocation::Quiet) {
+    return startUninstall(*product, true, false) ? 0 : 1;
+  }
+
+  const int choice = MessageBoxW(
+      nullptr,
+      localized(
+          L"是否同时删除本应用的配置、证书、信任记录和日志？\n\n是：卸载并删除数据。\n否：仅卸载，保留应用数据。",
+          L"Also delete settings, certificates, trust records and logs?\n\nYes: uninstall and delete data.\n"
+          L"No: uninstall and keep application data."
+      ),
+      kTitle, MB_YESNOCANCEL | MB_DEFBUTTON2 | MB_ICONQUESTION
+  );
+  if (choice != IDYES && choice != IDNO) {
+    return 0;
+  }
+  if (!startUninstall(*product, false, choice == IDYES)) {
+    showError(localized(L"无法启动 Windows 卸载程序。", L"Windows Installer could not be started."));
     return 1;
   }
   return 0;

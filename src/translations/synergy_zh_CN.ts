@@ -876,6 +876,10 @@ Do you want to connect to the server?
         <source>Core configuration file: %1</source>
         <translation>核心配置文件：%1</translation>
     </message>
+    <message>
+        <source>Core process %1 log record exceeded %2 bytes; the oversized record was discarded</source>
+        <translation>核心进程 %1 日志记录超过 %2 字节；已丢弃超长记录</translation>
+    </message>
 </context>
 <context>
     <name>LogLevel</name>
