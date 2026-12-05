@@ -11,6 +11,7 @@
 #include "common/Settings.h"
 #include "gui/FileTail.h"
 #include "gui/config/ServerConfig.h"
+#include "gui/core/CoreLogFramer.h"
 
 #include <QMutex>
 #include <QObject>
@@ -136,7 +137,11 @@ private:
   void setConnectionState(ConnectionState state);
   void setProcessState(ProcessState state);
   bool checkSecureSocket(const QString &line);
+  void processLogLine(const QString &line);
   void handleLogLines(const QString &text);
+  void handleProcessOutput(CoreLogFramer &framer, const QByteArray &bytes, const QString &streamName);
+  void drainProcessOutput();
+  void resetProcessOutput();
   QString correctedAddress(const QString &address) const;
   void setupDaemonLogTail(const QString &logPath);
   void checkExistingProcess();
@@ -169,6 +174,8 @@ private:
   FileTail *m_daemonFileTail = nullptr;
   QProcess *m_process = nullptr;
   QString m_appPath;
+  CoreLogFramer m_standardOutputFramer;
+  CoreLogFramer m_standardErrorFramer;
 };
 
 } // namespace synergy::gui

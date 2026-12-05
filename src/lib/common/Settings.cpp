@@ -23,9 +23,30 @@
 
 #if defined(Q_OS_MACOS)
 #include <SystemConfiguration/SystemConfiguration.h>
+#elif defined(Q_OS_WIN)
+#include "platform/win32/WindowsDataPaths.h"
+
+#include <optional>
 #endif
 
 namespace {
+#ifdef Q_OS_WIN
+bool s_windowsService = false;
+bool s_windowsServiceCore = false;
+
+QString installedAccountDirectory(const QString &root, const QString &relative)
+{
+  const auto parent = QDir(root).filePath(relative);
+  const auto path = synergy::platform::windowsAccountDirectory(parent);
+  if (path.isEmpty())
+    qFatal(
+        "Cannot open the private TuPig Synergy account folder in %s. Repair the Windows installation.",
+        qPrintable(parent)
+    );
+  return path;
+}
+#endif
+
 // QSysInfo::machineHostName() reports the kernel hostname. macOS derives that
 // from DHCP, so on many networks the "hostname" is just the IP address (the
 // computer name then reads 192.168.x.y). Prefer the human-readable Computer
@@ -51,6 +72,13 @@ QString Settings::userDir()
   if (!root.isEmpty())
     return root + QStringLiteral("/user");
 #if defined(Q_OS_WIN)
+  if (const auto installed = synergy::platform::windowsInstallRoot(); !installed.isEmpty()) {
+    if (s_windowsService)
+      return installed + QStringLiteral("/user/service");
+    if (s_windowsServiceCore)
+      return windowsServiceInputDirectory();
+    return installedAccountDirectory(installed, QStringLiteral("user/accounts"));
+  }
   return QStringLiteral("%1/AppData/Roaming/%2").arg(QDir::homePath(), kAppName);
 #elif defined(Q_OS_MACOS)
   return QStringLiteral("%1/Library/%2").arg(QDir::homePath(), kAppName);
@@ -65,6 +93,8 @@ QString Settings::systemDir()
   if (!root.isEmpty())
     return root + QStringLiteral("/system");
 #if defined(Q_OS_WIN)
+  if (const auto installed = synergy::platform::windowsInstallRoot(); !installed.isEmpty())
+    return installed + QStringLiteral("/user/shared");
   return QStringLiteral("%1ProgramData/%2").arg(QDir::rootPath(), kAppName);
 #elif defined(Q_OS_MACOS)
   return QStringLiteral("/Library/%1").arg(kAppName);
@@ -80,6 +110,11 @@ QString Settings::userSettingsFile()
 
 QString Settings::systemSettingsFile()
 {
+#ifdef Q_OS_WIN
+  if (isWindowsInstalledLayout()) {
+    return QStringLiteral("%1/user/defaults/%2.conf").arg(synergy::platform::windowsInstallRoot(), kAppName);
+  }
+#endif
   return QStringLiteral("%1/%2.conf").arg(systemDir(), kAppName);
 }
 
@@ -135,6 +170,10 @@ Settings::Settings(QObject *parent) : QObject(parent)
     qDebug().noquote() << "checking for portable settings file at:" << portableFile;
     if (isPortableMode())
       fileToLoad = portableFile;
+    else if (isWindowsInstalledLayout() && s_windowsServiceCore)
+      fileToLoad = windowsServiceConfigFile();
+    else if (isWindowsInstalledLayout())
+      fileToLoad = userSettingsFile();
 #else
     if (const auto xdgConfigHome = qEnvironmentVariable("XDG_CONFIG_HOME"); !xdgConfigHome.isEmpty())
       fileToLoad = QStringLiteral("%1/%2/%2.conf").arg(xdgConfigHome, kAppName);
@@ -153,6 +192,10 @@ Settings::Settings(QObject *parent) : QObject(parent)
   qInfo().noquote() << "initial settings file:" << m_settings->fileName();
 
   auto stateFile = synergy::runtime::runtimeStateFile();
+#ifdef Q_OS_WIN
+  if (stateFile.isEmpty() && isWindowsInstalledLayout())
+    stateFile = QDir(userDir()).filePath(QStringLiteral("%1.state").arg(kAppName));
+#endif
   if (stateFile.isEmpty()) {
     const auto xdgStateHome = qEnvironmentVariable("XDG_STATE_HOME");
 #if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
@@ -165,6 +208,12 @@ Settings::Settings(QObject *parent) : QObject(parent)
   }
   m_stateSettings = new QSettings(stateFile, QSettings::IniFormat, this);
 
+#ifdef Q_OS_WIN
+  if (isWindowsServiceCore()) {
+    m_settings->sync();
+    return;
+  }
+#endif
   upgradeSettings();
   cleanSettings();
   cleanStateSettings();
@@ -274,6 +323,16 @@ QVariant Settings::defaultValue(const QString &key)
 
   if (key == Log::File) {
     const auto root = synergy::runtime::runtimeRoot();
+#ifdef Q_OS_WIN
+    if (root.isEmpty()) {
+      if (const auto installed = synergy::platform::windowsInstallRoot(); !installed.isEmpty()) {
+        if (s_windowsService || s_windowsServiceCore)
+          return installed + QStringLiteral("/logs/service/synergy-daemon.log");
+        const auto logs = installedAccountDirectory(installed, QStringLiteral("logs/accounts"));
+        return QDir(logs).filePath(QStringLiteral("synergy.log"));
+      }
+    }
+#endif
     return root.isEmpty() ? QStringLiteral("%1/%2.log").arg(QDir::homePath(), kAppId)
                           : root + QStringLiteral("/logs/app.log");
   }
@@ -301,8 +360,13 @@ QVariant Settings::defaultValue(const QString &key)
     return Settings::ProcessMode::Desktop;
   }
 
-  if (key == Daemon::LogFile)
+  if (key == Daemon::LogFile) {
+#ifdef Q_OS_WIN
+    if (isWindowsInstalledLayout())
+      return synergy::platform::windowsInstallRoot() + QStringLiteral("/logs/service/synergy-daemon.log");
+#endif
     return QStringLiteral("%1/%2-daemon.log").arg(Settings::settingsPath(), kAppId);
+  }
 
   if (key == Client::YScrollScale || key == Client::XScrollScale)
     return 1.0;
@@ -320,6 +384,10 @@ QSettingsProxy &Settings::proxy()
 
 void Settings::save(bool emitSaving)
 {
+#ifdef Q_OS_WIN
+  if (isWindowsServiceCore())
+    return;
+#endif
   if (emitSaving)
     Q_EMIT instance()->serverSettingsChanged();
   instance()->m_settings->sync();
@@ -333,6 +401,10 @@ QStringList Settings::validKeys()
 
 QString Settings::serverConfigFile()
 {
+#ifdef Q_OS_WIN
+  if (isWindowsServiceCore())
+    return windowsServiceLayoutFile();
+#endif
   bool useExt = value(Server::ExternalConfig).toBool();
   return useExt ? value(Server::ExternalConfigFile).toString() : defaultValue(Server::ExternalConfigFile).toString();
 }
@@ -360,6 +432,48 @@ bool Settings::isPortableMode()
       QStringLiteral("%1/settings/%2.portable").arg(QCoreApplication::applicationDirPath(), kAppId);
   return QFile(portableSettingsFile()).exists() || QFile(marker).exists();
 }
+
+#ifdef Q_OS_WIN
+bool Settings::isWindowsInstalledLayout()
+{
+  return !synergy::runtime::isIsolatedRuntime() && !synergy::platform::windowsInstallRoot().isEmpty();
+}
+
+bool Settings::isWindowsServiceCore()
+{
+  return s_windowsServiceCore && isWindowsInstalledLayout();
+}
+
+void Settings::setWindowsServiceMode()
+{
+  s_windowsService = true;
+}
+
+void Settings::setWindowsServiceCoreMode()
+{
+  s_windowsServiceCore = true;
+}
+
+QString Settings::windowsServiceConfigFile()
+{
+  return QDir(windowsServiceInputDirectory()).filePath(QStringLiteral("core.conf"));
+}
+
+QString Settings::windowsServiceInputDirectory()
+{
+  return QDir(systemDir()).filePath(QStringLiteral("service-input"));
+}
+
+QString Settings::windowsServiceLayoutFile()
+{
+  return QDir(windowsServiceInputDirectory()).filePath(QStringLiteral("server.conf"));
+}
+
+QString Settings::windowsServiceCertificateFile()
+{
+  return QDir(windowsServiceInputDirectory()).filePath(QStringLiteral("synergy.pem"));
+}
+#endif
 
 QString Settings::settingsFile()
 {
@@ -404,7 +518,10 @@ void Settings::setValue(const QString &key, const QVariant &value)
       synergy::usesManagedRuntimeLogs()) {
     return;
   }
-
+#ifdef Q_OS_WIN
+  if (isWindowsServiceCore() || ((key == Log::File || key == Daemon::LogFile) && isWindowsInstalledLayout()))
+    return;
+#endif
   const bool useState = Settings::m_stateKeys.contains(key) && !instance()->isPortableMode();
   auto settings = useState ? instance()->m_stateSettings : instance()->m_settings;
 
@@ -426,11 +543,34 @@ void Settings::setValue(const QString &key, const QVariant &value)
 
 QVariant Settings::value(const QString &key)
 {
+#ifdef Q_OS_WIN
+  // The service child logs to its parent over stdout. Never let a user setting
+  // make that privileged process open or rotate an externally chosen path.
+  if (isWindowsInstalledLayout()) {
+    if (key == Log::ToFile && s_windowsServiceCore)
+      return false;
+    if (key == Security::Certificate && s_windowsServiceCore)
+      return windowsServiceCertificateFile();
+    if (key == Log::File || key == Daemon::LogFile)
+      return defaultValue(key);
+  }
+#endif
   if ((key == Log::File || key == Log::ToFile) && !synergy::runtime::isIsolatedRuntime() &&
       synergy::usesManagedRuntimeLogs()) {
     return defaultValue(key);
   }
-
+  // QSettings can reopen its backing file when another process changes it.
+  // Keep the managed input stable for each actual read by the service core.
+#ifdef Q_OS_WIN
+  std::optional<synergy::platform::WindowsServiceInputPin> pinnedInput;
+  if (isWindowsServiceCore()) {
+    if (Settings::m_stateKeys.contains(key))
+      return defaultValue(key);
+    pinnedInput.emplace(windowsServiceConfigFile());
+    if (!pinnedInput->isValid())
+      qFatal("Cannot safely read the managed Windows service configuration.");
+  }
+#endif
   const bool useState = Settings::m_stateKeys.contains(key) && !instance()->isPortableMode();
   auto settings = useState ? instance()->m_stateSettings : instance()->m_settings;
   return settings->value(key, defaultValue(key));
@@ -438,6 +578,16 @@ QVariant Settings::value(const QString &key)
 
 bool Settings::contains(const QString &key)
 {
+#ifdef Q_OS_WIN
+  std::optional<synergy::platform::WindowsServiceInputPin> pinnedInput;
+  if (isWindowsServiceCore()) {
+    if (Settings::m_stateKeys.contains(key))
+      return false;
+    pinnedInput.emplace(windowsServiceConfigFile());
+    if (!pinnedInput->isValid())
+      qFatal("Cannot safely read the managed Windows service configuration.");
+  }
+#endif
   const bool useState = Settings::m_stateKeys.contains(key) && !instance()->isPortableMode();
   auto settings = useState ? instance()->m_stateSettings : instance()->m_settings;
   return settings->contains(key);
