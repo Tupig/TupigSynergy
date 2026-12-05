@@ -12,6 +12,8 @@
 
 #include <QTest>
 
+extern "C" int convertKeyIDToNXKeyType(KeyID id);
+
 namespace {
 CGEventRef makeMediaKeyEvent(uint32_t type, bool down, bool repeat, short subtype = 8)
 {
@@ -34,6 +36,30 @@ class OSXMediaKeySupportTests : public QObject
   Q_OBJECT
 
 private Q_SLOTS:
+  void convertsOutboundMediaKeys_data()
+  {
+    QTest::addColumn<KeyID>("key");
+    QTest::addColumn<int>("nativeType");
+    QTest::newRow("audio-up") << kKeyAudioUp << int(NX_KEYTYPE_SOUND_UP);
+    QTest::newRow("audio-down") << kKeyAudioDown << int(NX_KEYTYPE_SOUND_DOWN);
+    QTest::newRow("brightness-up") << kKeyBrightnessUp << int(NX_KEYTYPE_BRIGHTNESS_UP);
+    QTest::newRow("brightness-down") << kKeyBrightnessDown << int(NX_KEYTYPE_BRIGHTNESS_DOWN);
+    QTest::newRow("mute") << kKeyAudioMute << int(NX_KEYTYPE_MUTE);
+    QTest::newRow("eject") << kKeyEject << int(NX_KEYTYPE_EJECT);
+    QTest::newRow("play") << kKeyAudioPlay << int(NX_KEYTYPE_PLAY);
+    QTest::newRow("next") << kKeyAudioNext << int(NX_KEYTYPE_NEXT);
+    QTest::newRow("previous") << kKeyAudioPrev << int(NX_KEYTYPE_PREVIOUS);
+    QTest::newRow("no-key") << kKeyNone << -1;
+    QTest::newRow("ordinary-key") << KeyID('a') << -1;
+  }
+
+  void convertsOutboundMediaKeys()
+  {
+    QFETCH(KeyID, key);
+    QFETCH(int, nativeType);
+    QCOMPARE(convertKeyIDToNXKeyType(key), nativeType);
+  }
+
   void recognizesAndDecodesMediaKeys_data()
   {
     QTest::addColumn<quint32>("nativeType");

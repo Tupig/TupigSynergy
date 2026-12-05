@@ -43,11 +43,15 @@ target_link_libraries(
 include(${CMAKE_SOURCE_DIR}/cmake/Synergy.cmake)
 set_output_name(${target} SUFFIX "-core")
 
-install(
-  TARGETS ${target}
-  RUNTIME_DEPENDENCY_SET coreDeps
-  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-)
+# Windows GUI packages carry these roles in synergy.exe. Keep this target
+# available to developer tools and isolated startup tests.
+if(NOT WIN32 OR NOT BUILD_GUI)
+  install(
+    TARGETS ${target}
+    RUNTIME_DEPENDENCY_SET coreDeps
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+  )
+endif()
 
 if(BUILD_OSX_BUNDLE)
   # Declare the helper as background-only before its QApplication starts.
@@ -63,13 +67,13 @@ if(BUILD_OSX_BUNDLE)
   if (APPLE_CODESIGN_DEV)
     configure_mac_codesign(${target})
   endif()
-elseif (WIN32)
+elseif(WIN32 AND NOT BUILD_GUI)
   install(RUNTIME_DEPENDENCY_SET coreDeps
     ${WIN32_RUNTIME_DEPENDENCY_SET_ARGS}
     PRE_EXCLUDE_REGEXES ${WIN32_PRE_EXCLUDE_REGEXES}
     POST_EXCLUDE_REGEXES ${WIN32_POST_EXCLUDE_REGEXES}
     RUNTIME DESTINATION ${CMAKE_INSTALL_LIBDIR}
   )
-else()
+elseif(NOT WIN32)
   generate_app_man(${target} "${CMAKE_PROJECT_DESCRIPTION}")
 endif()

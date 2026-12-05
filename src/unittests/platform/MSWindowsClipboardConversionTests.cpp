@@ -9,6 +9,8 @@
 #include "IMSWindowsClipboardFacade.h"
 #include "MSWindowsClipboard.h"
 #include "MSWindowsClipboardBitmapConverter.h"
+#include "MSWindowsClipboardHTMLConverter.h"
+#include "MSWindowsClipboardUTF16Converter.h"
 #include "base/FinalAction.h"
 
 #include <array>
@@ -63,6 +65,24 @@ private:
 QString utf16TextOf(const QByteArray &bytes)
 {
   return QString::fromUtf16(reinterpret_cast<const char16_t *>(bytes.constData()), (bytes.size() / 2) - 1);
+}
+
+// Keep the memory privately owned. GlobalSize can include allocator padding.
+HGLOBAL makeMoveableMemory(const QByteArray &bytes)
+{
+  const auto memory = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, static_cast<SIZE_T>(bytes.size()));
+  if (!memory)
+    return nullptr;
+
+  auto *storage = GlobalLock(memory);
+  if (!storage) {
+    GlobalFree(memory);
+    return nullptr;
+  }
+
+  std::memcpy(storage, bytes.constData(), static_cast<size_t>(bytes.size()));
+  GlobalUnlock(memory);
+  return memory;
 }
 
 } // namespace
@@ -133,6 +153,66 @@ void MSWindowsClipboardConversionTests::setFacade_twice_replacesWithoutDeletingP
   QCOMPARE(utf16TextOf(first.lastBytes()), QStringLiteral("one"));
   QCOMPARE(second.writeCount(), 1);
   QCOMPARE(utf16TextOf(second.lastBytes()), QStringLiteral("two"));
+}
+
+void MSWindowsClipboardConversionTests::readUtf16NormalizesTextAndStopsAtTerminator()
+{
+  const MSWindowsClipboardUTF16Converter converter;
+  // UTF-16LE for A, CRLF, U+4E2D, U+1F30D, NUL, then data the converter must ignore.
+  const auto bytes = QByteArray::fromHex("41000d000a002d4e3cd80ddf000058000d000a00");
+  const auto memory = makeMoveableMemory(bytes);
+  QVERIFY(memory != nullptr);
+  const auto cleanup = synergy::finally([&] { GlobalFree(memory); });
+
+  QCOMPARE(QByteArray::fromStdString(converter.toIClipboard(memory)), QByteArray("A\n\xE4\xB8\xAD\xF0\x9F\x8C\x8D"));
+}
+
+void MSWindowsClipboardConversionTests::readTextWithNoMemoryReturnsEmpty()
+{
+  const MSWindowsClipboardUTF16Converter converter;
+  QVERIFY(converter.toIClipboard(nullptr).empty());
+}
+
+void MSWindowsClipboardConversionTests::readHtmlExtractsOnlyFragment()
+{
+  const MSWindowsClipboardHTMLConverter converter;
+  // Offsets are byte indexes. The three-byte UTF-8 character and CRLF are inside the fragment.
+  const QByteArray bytes(
+      "Version:0.9\r\n"
+      "StartHTML:0000000105\r\n"
+      "EndHTML:0000000181\r\n"
+      "StartFragment:0000000137\r\n"
+      "EndFragment:0000000149\r\n"
+      "<html><body><!--StartFragment--><b>\xE4\xB8\xAD</b>\r\n<!--EndFragment--></body></html>"
+  );
+  const auto memory = makeMoveableMemory(bytes);
+  QVERIFY(memory != nullptr);
+  const auto cleanup = synergy::finally([&] { GlobalFree(memory); });
+
+  QCOMPARE(QByteArray::fromStdString(converter.toIClipboard(memory)), QByteArray("<b>\xE4\xB8\xAD</b>\n"));
+}
+
+void MSWindowsClipboardConversionTests::readHtmlRejectsUnusableOffsets_data()
+{
+  QTest::addColumn<QByteArray>("bytes");
+  QTest::newRow("missing-start") << QByteArray("Version:0.9\r\nEndFragment:0000000012\r\n");
+  QTest::newRow("missing-end") << QByteArray("Version:0.9\r\nStartFragment:0000000008\r\n");
+  QTest::newRow("missing-colon") << QByteArray("StartFragment\r\nEndFragment:0000000012\r\n");
+  QTest::newRow("missing-digits") << QByteArray("StartFragment:\r\nEndFragment:0000000012\r\n");
+  QTest::newRow("zero-start") << QByteArray("StartFragment:0000000000\r\nEndFragment:0000000012\r\n");
+  QTest::newRow("empty-range") << QByteArray("StartFragment:0000000012\r\nEndFragment:0000000012\r\n");
+  QTest::newRow("reversed-range") << QByteArray("StartFragment:0000000012\r\nEndFragment:0000000008\r\n");
+}
+
+void MSWindowsClipboardConversionTests::readHtmlRejectsUnusableOffsets()
+{
+  QFETCH(QByteArray, bytes);
+  const MSWindowsClipboardHTMLConverter converter;
+  const auto memory = makeMoveableMemory(bytes);
+  QVERIFY(memory != nullptr);
+  const auto cleanup = synergy::finally([&] { GlobalFree(memory); });
+
+  QVERIFY(converter.toIClipboard(memory).empty());
 }
 
 void MSWindowsClipboardConversionTests::bitmapRgbRoundTrip_data()
