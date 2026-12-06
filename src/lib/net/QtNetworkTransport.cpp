@@ -23,6 +23,7 @@
 #include <QSslServer>
 #endif
 
+#include <algorithm>
 #include <cstring>
 
 namespace {
@@ -134,6 +135,7 @@ QtNetworkTransport::QtNetworkTransport(QTcpSocket *socket, SecurityLevel securit
 {
   if (m_socket) {
     m_socket->setParent(this);
+    m_socket->setReadBufferSize(static_cast<qint64>(m_readQueueLimit));
     applySocketOptions();
     if (auto *ssl = qobject_cast<QSslSocket *>(m_socket)) {
       if (wantsTls() && ssl->isEncrypted()) {
@@ -167,6 +169,7 @@ void QtNetworkTransport::createSocket()
   } else {
     m_socket = new QTcpSocket(this);
   }
+  m_socket->setReadBufferSize(static_cast<qint64>(m_readQueueLimit));
 }
 
 void QtNetworkTransport::applySocketOptions()
@@ -246,6 +249,8 @@ void QtNetworkTransport::connect(const NetworkAddress &address)
     return;
   }
 
+  m_readPaused = false;
+
   const QString host = QString::fromStdString(address.getHostname());
   const quint16 port = static_cast<quint16>(address.getPort());
 
@@ -289,11 +294,10 @@ void QtNetworkTransport::bind(const NetworkAddress &address)
 
 void QtNetworkTransport::close()
 {
-  if (m_socket) {
-    if (m_socket->isOpen()) {
-      m_socket->close();
-    }
+  if (m_socket && m_socket->isOpen()) {
+    m_socket->close();
   }
+  m_readPaused = false;
   m_connected = false;
   m_readBuffer.clear();
   m_readOffset = 0;
@@ -327,6 +331,13 @@ uint32_t QtNetworkTransport::read(void *buffer, uint32_t size)
   } else if (m_readOffset >= m_readBuffer.size() / 2) {
     m_readBuffer.remove(0, m_readOffset);
     m_readOffset = 0;
+  }
+
+  const auto pending = static_cast<qint64>(m_readBuffer.size() - m_readOffset);
+  if (m_readPaused && pending <= static_cast<qint64>(m_readQueueLimit / 2)) {
+    m_readPaused = false;
+    if (m_socket->isOpen() && m_socket->bytesAvailable() > 0)
+      onReadyRead();
   }
 
   return toRead;
@@ -402,6 +413,23 @@ size_t QtNetworkTransport::getWriteQueueSize() const
   return static_cast<size_t>(m_writeBuffer.size());
 }
 
+void QtNetworkTransport::setReadQueueLimit(size_t limit)
+{
+  m_readQueueLimit = (std::max)(size_t{1}, limit);
+  if (m_socket)
+    m_socket->setReadBufferSize(static_cast<qint64>(m_readQueueLimit));
+}
+
+size_t QtNetworkTransport::getReadQueueLimit() const
+{
+  return m_readQueueLimit;
+}
+
+bool QtNetworkTransport::isReadPaused() const
+{
+  return m_readPaused;
+}
+
 void QtNetworkTransport::onConnected()
 {
   LOG_INFO("QtNetworkTransport: connected%s", wantsTls() ? " (TLS)" : "");
@@ -415,6 +443,7 @@ void QtNetworkTransport::onDisconnected()
 {
   LOG_INFO(QT_TRANSLATE_NOOP("EngineLogMessages", "QtNetworkTransport: disconnected"));
   m_connected = false;
+  m_readPaused = false;
   Q_EMIT transportDisconnected();
 }
 
@@ -424,11 +453,26 @@ void QtNetworkTransport::onReadyRead()
     return;
   }
 
-  QByteArray data = m_socket->readAll();
-  if (!data.isEmpty()) {
-    m_readBuffer.append(data);
-    Q_EMIT transportDataReady();
+  const auto pending = static_cast<qint64>(m_readBuffer.size() - m_readOffset);
+  const auto limit = static_cast<qint64>(m_readQueueLimit);
+  if (pending >= limit) {
+    // Do not drain Qt's bounded socket buffer while our consumer buffer is
+    // full. setReadBufferSize() applies TCP backpressure to the peer.
+    m_readPaused = true;
+    return;
   }
+
+  // Read only up to the high-water mark; Qt's own read-buffer limit bounds the
+  // socket buffer while this buffer applies backpressure to Qt.
+  QByteArray data = m_socket->read(limit - pending);
+  if (data.isEmpty()) {
+    return;
+  }
+
+  m_readBuffer.append(data);
+  if (pending + data.size() >= limit)
+    m_readPaused = true;
+  Q_EMIT transportDataReady();
 }
 
 void QtNetworkTransport::onBytesWritten(qint64 bytes)

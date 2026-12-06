@@ -24,6 +24,7 @@ private Q_SLOTS:
   void errorClassificationAndSslErrors();
   void writeQueueOverflowIsFatal();
   void partialWriteKeepsUnsentBytes();
+  void readQueueBackpressurePausesAndRecovers();
   void plainListenSocketLifecycle();
   void tlsListenSocketRejectsBadCertificate();
 

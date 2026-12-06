@@ -356,6 +356,37 @@ void QtNetworkTransportTests::partialWriteKeepsUnsentBytes()
   QCOMPARE(transport.getWriteQueueSize(), size_t{0});
 }
 
+void QtNetworkTransportTests::readQueueBackpressurePausesAndRecovers()
+{
+  QTcpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+  QtNetworkTransport transport;
+  transport.setReadQueueLimit(8);
+  QCOMPARE(transport.getReadQueueLimit(), size_t{8});
+  auto peer = connectPeer(transport, server);
+  QVERIFY(peer);
+
+  const QByteArray payload(16, 'x');
+  QCOMPARE(peer->write(payload), qint64{payload.size()});
+  peer->flush();
+
+  QTest::qWait(50);
+  QVERIFY(transport.isReadPaused());
+  QCOMPARE(transport.getSize(), size_t{8});
+
+  QByteArray received;
+  while (received.size() < payload.size()) {
+    if (transport.getSize() == 0)
+      QVERIFY(waitFor([&] { return transport.getSize() > 0; }));
+    char buffer[8];
+    const auto count = transport.read(buffer, sizeof(buffer));
+    QVERIFY(count > 0);
+    received.append(buffer, static_cast<int>(count));
+  }
+  QCOMPARE(received, payload);
+  QCOMPARE(transport.getSize(), size_t{0});
+}
+
 void QtNetworkTransportTests::plainListenSocketLifecycle()
 {
   QtTransportListenSocket listener(SecurityLevel::PlainText);
