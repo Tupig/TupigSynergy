@@ -19,6 +19,7 @@ private Q_SLOTS:
   void splitFrame_reassemblesPayloadAcrossChunks();
   void oversizedHeader_marksFormatErrorAndDropsStream();
   void declaredLengthBeyondData_staysNotReady();
+  void partialHeaderAtEof_marksFormatError();
   void write_prependsFourByteLengthPrefix();
 
 private:
