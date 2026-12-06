@@ -38,6 +38,51 @@ bool waitFor(const std::function<bool()> &done)
   return done();
 }
 
+//! A socket that accepts only two bytes per write so the transport's queue
+//! accounting can be observed without depending on OS socket-buffer timing.
+class PartialWriteSocket : public QTcpSocket
+{
+public:
+  void markConnected()
+  {
+    setSocketState(QAbstractSocket::ConnectedState);
+    setOpenMode(QIODevice::ReadWrite);
+  }
+
+  QByteArray acceptedBytes() const
+  {
+    return m_accepted;
+  }
+
+  QByteArray wireBytes() const
+  {
+    return m_wire;
+  }
+
+  void finishAccepted()
+  {
+    const auto bytes = m_accepted.size();
+    m_accepted.clear();
+    if (bytes > 0)
+      Q_EMIT bytesWritten(bytes);
+  }
+
+protected:
+  qint64 writeData(const char *data, qint64 size) override
+  {
+    const auto accepted = (std::min)(size, qint64{2});
+    if (accepted > 0) {
+      m_accepted.append(data, static_cast<int>(accepted));
+      m_wire.append(data, static_cast<int>(accepted));
+    }
+    return accepted;
+  }
+
+private:
+  QByteArray m_accepted;
+  QByteArray m_wire;
+};
+
 std::unique_ptr<QTcpSocket> connectPeer(QtNetworkTransport &transport, QTcpServer &server)
 {
   transport.connect(NetworkAddress("127.0.0.1", server.serverPort()));
@@ -289,6 +334,25 @@ void QtNetworkTransportTests::writeQueueOverflowIsFatal()
   transport.setWriteQueueLimit(0);
   transport.write("x", 1);
   QVERIFY(transport.isFatal());
+  QCOMPARE(transport.getWriteQueueSize(), size_t{0});
+}
+
+void QtNetworkTransportTests::partialWriteKeepsUnsentBytes()
+{
+  auto *socket = new PartialWriteSocket;
+  socket->markConnected();
+  QtNetworkTransport transport(socket);
+
+  transport.write("ABCD", 4);
+  QCOMPARE(socket->acceptedBytes(), QByteArray("AB"));
+  QCOMPARE(transport.getWriteQueueSize(), size_t{4});
+
+  socket->finishAccepted();
+  QCOMPARE(socket->acceptedBytes(), QByteArray("CD"));
+  QCOMPARE(transport.getWriteQueueSize(), size_t{2});
+
+  socket->finishAccepted();
+  QCOMPARE(socket->wireBytes(), QByteArray("ABCD"));
   QCOMPARE(transport.getWriteQueueSize(), size_t{0});
 }
 
