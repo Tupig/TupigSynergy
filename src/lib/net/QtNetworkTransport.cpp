@@ -433,9 +433,22 @@ void QtNetworkTransport::onReadyRead()
 
 void QtNetworkTransport::onBytesWritten(qint64 bytes)
 {
-  if (bytes > 0 && m_writeBuffer.size() >= bytes) {
+  if (bytes <= 0) {
+    return;
+  }
+
+  // Qt reports bytes only after they leave its socket buffer. Keep the
+  // corresponding prefix in m_writeBuffer until this signal arrives, otherwise
+  // a later write can append data that this callback mistakenly removes.
+  if (bytes >= m_writeBuffer.size()) {
+    m_writeBuffer.clear();
+  } else {
     m_writeBuffer.remove(0, static_cast<int>(bytes));
   }
+
+  // A partial write leaves bytes in our queue; submit them again once Qt has
+  // drained the accepted prefix.
+  processWriteQueue();
 }
 
 void QtNetworkTransport::onErrorOccurred(QAbstractSocket::SocketError socketError)
@@ -471,10 +484,10 @@ void QtNetworkTransport::processWriteQueue()
     return;
   }
 
-  qint64 written = m_socket->write(m_writeBuffer);
-  if (written > 0) {
-    m_writeBuffer.remove(0, static_cast<int>(written));
-  }
+  // Do not remove bytes here: write() reports acceptance into Qt's socket
+  // buffer, while bytesWritten() reports the later actual drain. Removing at
+  // both points double-counts and can discard queued protocol frames.
+  (void)m_socket->write(m_writeBuffer);
 }
 
 //

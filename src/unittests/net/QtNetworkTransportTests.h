@@ -23,6 +23,7 @@ private Q_SLOTS:
   void tlsConnectRejectsMissingCertificate();
   void errorClassificationAndSslErrors();
   void writeQueueOverflowIsFatal();
+  void partialWriteKeepsUnsentBytes();
   void plainListenSocketLifecycle();
   void tlsListenSocketRejectsBadCertificate();
 
