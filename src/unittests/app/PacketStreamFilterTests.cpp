@@ -28,6 +28,28 @@ public:
   using PacketStreamFilter::PacketStreamFilter;
 };
 
+class RecordingEventQueue : public MockEventQueue
+{
+public:
+  void addEvent(Event &&event) override
+  {
+    types.push_back(event.getType());
+  }
+
+  bool dispatchEvent(const Event &event) override
+  {
+    types.push_back(event.getType());
+    return true;
+  }
+
+  size_t count(EventTypes type) const
+  {
+    return static_cast<size_t>(std::count(types.begin(), types.end(), type));
+  }
+
+  std::vector<EventTypes> types;
+};
+
 std::string makeFrameHeader(uint32_t size)
 {
   std::string header(4, '\0');
@@ -99,6 +121,25 @@ void PacketStreamFilterTests::declaredLengthBeyondData_staysNotReady()
 
   QVERIFY(!filter.isReady());
   char buffer[8] = {};
+  QCOMPARE(filter.read(buffer, sizeof(buffer)), 0u);
+}
+
+void PacketStreamFilterTests::partialHeaderAtEof_marksFormatError()
+{
+  MemoryStream stream(MemoryStream::WriteMode::Loopback);
+  RecordingEventQueue events;
+  TestableFilter filter(&events, &stream, false);
+
+  stream.push(makeFrameHeader(4).substr(0, 3));
+  feedInputReady(filter);
+  QVERIFY(!filter.isReady());
+  QCOMPARE(events.count(EventTypes::StreamInputFormatError), size_t{0});
+
+  filter.filterEvent(Event(EventTypes::StreamInputShutdown, filter.getEventTarget()));
+  QCOMPARE(events.count(EventTypes::StreamInputFormatError), size_t{1});
+  QCOMPARE(events.count(EventTypes::StreamInputShutdown), size_t{1});
+  QVERIFY(!filter.isReady());
+  char buffer[4];
   QCOMPARE(filter.read(buffer, sizeof(buffer)), 0u);
 }
 

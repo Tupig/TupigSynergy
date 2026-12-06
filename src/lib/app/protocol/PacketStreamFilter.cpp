@@ -187,6 +187,15 @@ void PacketStreamFilter::filterEvent(const Event &event)
       // signal an error and then shut down.
       m_events->addEvent(Event(EventTypes::StreamInputFormatError, getEventTarget()));
       m_size = 0;
+      m_buffer.pop(m_buffer.getSize());
+      m_formatError = true;
+    } else if (m_buffer.getSize() > 0 && m_buffer.getSize() < sizeof(uint32_t)) {
+      // EOF arrived inside the four-byte frame header. Treat it as a framing
+      // error instead of a clean shutdown so callers do not mistake a truncated
+      // stream for a complete protocol exchange.
+      m_events->addEvent(Event(EventTypes::StreamInputFormatError, getEventTarget()));
+      m_buffer.pop(m_buffer.getSize());
+      m_formatError = true;
     }
   }
 
