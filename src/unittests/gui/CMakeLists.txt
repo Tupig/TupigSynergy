@@ -159,6 +159,16 @@ create_test(
 )
 
 create_test(
+  NAME MessagesTests
+  DEPENDS gui
+  SOURCE MessagesTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/gui"
+)
+if(UNIX AND NOT APPLE)
+  set_property(TEST MessagesTests APPEND PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
+create_test(
   NAME FileTailTests
   DEPENDS gui
   SOURCE FileTailTests.cpp
