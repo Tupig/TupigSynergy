@@ -61,6 +61,9 @@ public:
 
   void setWriteQueueLimit(size_t limit);
   size_t getWriteQueueSize() const;
+  void setReadQueueLimit(size_t limit);
+  size_t getReadQueueLimit() const;
+  bool isReadPaused() const;
 
   void onConnected();
   void onDisconnected();
@@ -93,6 +96,8 @@ private:
   int m_readOffset = 0;
   QByteArray m_writeBuffer;
   size_t m_writeQueueLimit = 10 * 1024 * 1024;
+  size_t m_readQueueLimit = 1024 * 1024;
+  bool m_readPaused = false;
   bool m_connected = false;
   bool m_fatalError = false;
   SecurityLevel m_securityLevel = SecurityLevel::PlainText;
