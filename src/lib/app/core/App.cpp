@@ -41,11 +41,12 @@ App *App::s_instance = nullptr;
 // App
 //
 
-App::App(IEventQueue *events, const QString &processName)
+App::App(IEventQueue *events, const QString &processName, synergy::RuntimeLogRole logRole)
     : m_bye(&exit),
       m_events(events),
       m_appUtil(events),
-      m_pname(processName)
+      m_pname(processName),
+      m_logRole(logRole)
 {
   assert(s_instance == nullptr);
   s_instance = this;
@@ -114,8 +115,17 @@ void App::run(QThread &coreThread)
 
 void App::setupFileLogging()
 {
-  if (m_fileLog || m_serviceLaunch) {
+  if (m_fileLog) {
     return;
+  }
+  if (m_serviceLaunch) {
+#ifdef Q_OS_WIN
+    // Installed cores keep a per-role file alongside the watchdog's GUI stream.
+    if (!Settings::isWindowsInstalledLayout())
+      return;
+#else
+    return;
+#endif
   }
 
   const bool managed = synergy::usesManagedRuntimeLogs();
@@ -123,8 +133,8 @@ void App::setupFileLogging()
     return;
   }
 
-  const auto file = managed ? synergy::managedRuntimeLogDirectory(synergy::RuntimeLogRole::Core)
-                            : Settings::value(Settings::Log::File).toString();
+  const auto file =
+      managed ? synergy::managedRuntimeLogDirectory(m_logRole) : Settings::value(Settings::Log::File).toString();
   if (file.isEmpty() || (managed && !QDir().mkpath(file))) {
     LOG_WARN(QT_TRANSLATE_NOOP("EngineLogMessages", "could not prepare the core log directory"));
     return;

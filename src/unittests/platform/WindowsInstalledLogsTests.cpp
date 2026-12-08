@@ -136,12 +136,20 @@ bool validFixtureChild(const QString &rootPath, const QByteArray &owner)
       !plainOrMissing(image.absolutePath()) || !plainOrMissing(image.absoluteFilePath()) || !image.isFile() ||
       !samePath(image.canonicalFilePath(), image.absoluteFilePath()) || !plainOrMissing(bin) ||
       !plainOrMissing(rootDir.filePath(kFixtureOwner)) || readFile(rootDir.filePath(kFixtureOwner)) != owner ||
-      !plainOrMissing(QDir(bin).filePath(kMarker)) || !plainOrMissing(rootDir.filePath(QStringLiteral("logs"))) ||
-      !plainOrMissing(rootDir.filePath(QStringLiteral("logs/accounts")))) {
+      !plainOrMissing(QDir(bin).filePath(kMarker)) || !plainOrMissing(rootDir.filePath(QStringLiteral("logs")))) {
     return false;
   }
   const auto sid = currentUserSid();
-  return !sid.isEmpty() && plainOrMissing(rootDir.filePath(QStringLiteral("logs/accounts/") + sid));
+  if (sid.isEmpty())
+    return false;
+  const QStringList branches{
+      QStringLiteral("logs/accounts"), QStringLiteral("logs/server"), QStringLiteral("logs/client")
+  };
+  for (const auto &branch : branches) {
+    if (!plainOrMissing(rootDir.filePath(branch)) || !plainOrMissing(rootDir.filePath(branch + u'/' + sid)))
+      return false;
+  }
+  return true;
 }
 
 int runChild(const QStringList &args)
@@ -154,6 +162,8 @@ int runChild(const QStringList &args)
     result = synergy::platform::isWindowsMsiLayout() ? "yes" : "no";
   } else if (args[4] == QStringLiteral("account")) {
     result = synergy::platform::windowsInstalledLogDirectory(false).toUtf8();
+  } else if (args[4] == QStringLiteral("server") || args[4] == QStringLiteral("client")) {
+    result = synergy::platform::windowsInstalledCoreLogDirectory(args[4] == QStringLiteral("server")).toUtf8();
   } else {
     return EXIT_FAILURE;
   }
@@ -297,6 +307,7 @@ private Q_SLOTS:
   void rejectsExecutableOutsideBin();
   void ignoresMissingLogDirectories();
   void createsPrivateCurrentAccountDirectory();
+  void separatesCoreRoleDirectories();
   void reusesOwnedDirectoryWithoutChangingIt();
 };
 
@@ -387,6 +398,35 @@ void WindowsInstalledLogsTests::createsPrivateCurrentAccountDirectory()
   const QSet<QString> expectedTrustees{kSystemSid, kAdministratorsSid, sid};
   QCOMPARE(security->fullAccessTrustees, expectedTrustees);
   QVERIFY(expectedTrustees.contains(security->owner));
+}
+
+void WindowsInstalledLogsTests::separatesCoreRoleDirectories()
+{
+  Fixture fixture;
+  QVERIFY(fixture.initialize());
+  const auto root = fixture.dir();
+  QVERIFY(writeFixtureFile(root.filePath(QStringLiteral("bin/") + kMarker), "marker"));
+  const auto sid = currentUserSid();
+  QVERIFY(!sid.isEmpty());
+
+  for (const auto &role : {QStringLiteral("server"), QStringLiteral("client")}) {
+    const auto branch = QStringLiteral("logs/") + role;
+    const auto missing = fixture.run(role);
+    QVERIFY(missing.has_value());
+    QVERIFY(missing->isEmpty());
+    QVERIFY(root.mkpath(branch));
+    const auto created = fixture.run(role);
+    QVERIFY(created.has_value());
+    const auto expected = root.filePath(branch + u'/' + sid);
+    QVERIFY(samePath(QString::fromUtf8(*created), expected));
+    const auto security = readDirectorySecurity(expected);
+    QVERIFY(security.has_value());
+    QVERIFY(security->protectedAcl);
+    const QSet<QString> expectedTrustees{kSystemSid, kAdministratorsSid, sid};
+    QCOMPARE(security->fullAccessTrustees, expectedTrustees);
+  }
+  QVERIFY(!root.exists(QStringLiteral("logs/accounts")));
+  QVERIFY(!root.exists(QStringLiteral("logs/service")));
 }
 
 void WindowsInstalledLogsTests::reusesOwnedDirectoryWithoutChangingIt()

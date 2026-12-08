@@ -12,4 +12,7 @@ bool isWindowsMsiLayout();
 //! Service callers receive logs/service; account callers receive logs/accounts/<SID>.
 QString windowsInstalledLogDirectory(bool forService);
 
+//! Return a private account directory under logs/server or logs/client.
+QString windowsInstalledCoreLogDirectory(bool server);
+
 } // namespace synergy::platform

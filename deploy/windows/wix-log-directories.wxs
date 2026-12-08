@@ -5,6 +5,12 @@
       <Directory Id="SynergyLogs" Name="logs">
         <Directory Id="SynergyLogAccounts" Name="accounts" />
         <Directory Id="SynergyLogService" Name="service" />
+        <Directory Id="SynergyLogServer" Name="server">
+          <Directory Id="SynergyLogServerService" Name="service" />
+        </Directory>
+        <Directory Id="SynergyLogClient" Name="client">
+          <Directory Id="SynergyLogClientService" Name="service" />
+        </Directory>
       </Directory>
     </DirectoryRef>
     <ComponentGroup Id="SynergyLogDirectories">
@@ -16,6 +22,18 @@
       </Component>
       <Component Id="SynergyLogServicePermissions" Directory="SynergyLogService" Guid="087E331D-4E5C-4D66-A2B9-E0856D3C4488" KeyPath="yes">
         <CreateFolder><PermissionEx Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;IU)" /></CreateFolder>
+      </Component>
+      <Component Id="SynergyLogServerPermissions" Directory="SynergyLogServer" Guid="76D08383-51A3-431F-8330-205A3857A7C3" KeyPath="yes">
+        <CreateFolder><PermissionEx Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200ad;;;AU)" /></CreateFolder>
+      </Component>
+      <Component Id="SynergyLogClientPermissions" Directory="SynergyLogClient" Guid="2F05B1ED-0B5A-4130-AC0A-81566A263899" KeyPath="yes">
+        <CreateFolder><PermissionEx Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200ad;;;AU)" /></CreateFolder>
+      </Component>
+      <Component Id="SynergyLogServerServicePermissions" Directory="SynergyLogServerService" Guid="51EA7CDF-800A-45C0-88DB-9E6390D87E43" KeyPath="yes">
+        <CreateFolder><PermissionEx Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" /></CreateFolder>
+      </Component>
+      <Component Id="SynergyLogClientServicePermissions" Directory="SynergyLogClientService" Guid="B8585409-2F9C-4B34-A920-B7794C1F4AC8" KeyPath="yes">
+        <CreateFolder><PermissionEx Sddl="D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" /></CreateFolder>
       </Component>
     </ComponentGroup>
   </Fragment>

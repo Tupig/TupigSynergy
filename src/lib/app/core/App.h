@@ -12,6 +12,7 @@
 #include "base/EventQueue.h"
 #include "base/Log.h"
 #include "common/ExitCodes.h"
+#include "common/RuntimeLogPaths.h"
 #include "net/SocketMultiplexer.h"
 
 #if defined(Q_OS_WIN)
@@ -46,7 +47,7 @@ public:
     }
   };
 
-  explicit App(IEventQueue *events, const QString &processName);
+  explicit App(IEventQueue *events, const QString &processName, synergy::RuntimeLogRole logRole);
   App(App const &) = delete;
   App(App &&) = delete;
   ~App() override;
@@ -142,6 +143,7 @@ private:
   ARCH_APP_UTIL m_appUtil;
   std::unique_ptr<SocketMultiplexer> m_socketMultiplexer;
   QString m_pname;
+  const synergy::RuntimeLogRole m_logRole;
   int m_exitCode = s_exitSuccess;
 };
 

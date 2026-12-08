@@ -285,7 +285,7 @@ If you dismissed or declined a fingerprint, use **Start** or **Restart** to revi
 [2026-10-09T16:26:01.000] ERROR: QtDataSocket: peer has no tls certificate
 ```
 
-The level token is `INFO`, `WARNING`, `ERROR`, `DEBUG`, or `VERBOSE`. The second sample line is an error: a TLS peer with no certificate is disconnected, not accepted. Installed builds on macOS and Windows enable DEBUG logging by default and respect saved log levels. The logs live in `~/Library/Logs/TuPig Synergy` on macOS and in `logs` inside the Windows installation folder. The GUI, core and update each have a folder. Windows stores service logs in `logs/service` and desktop logs under the current account's folder in `logs/accounts`.
+The level token is `INFO`, `WARNING`, `ERROR`, `DEBUG`, or `VERBOSE`. The second sample line is an error: a TLS peer with no certificate is disconnected, not accepted. Installed builds on macOS and Windows enable DEBUG logging by default and respect saved log levels. The logs live in `~/Library/Logs/TuPig Synergy` on macOS and in `logs` inside the Windows installation folder. The GUI, core and update each have a folder. On Windows, core logs go under `logs/server` or `logs/client`, in the current account's private subfolder or in the protected `service` subfolder when the core runs as SYSTEM. The Windows service still maintains its combined diagnostic stream in `logs/service` for the GUI. GUI and update logs are under the current account's folder in `logs/accounts`.
 
 Each managed log is named for the local time it was opened, for example `20261128193827.log`. A new session, a new local day or the next record exceeding 10 MiB starts a new file. The app keeps up to 10 files from the last 14 days per role. On Linux and in Windows portable builds, file logging remains available through `[log] toFile=true`.
 
@@ -585,7 +585,7 @@ sc delete "TuPig Synergy"
 [2026-10-09T16:26:01.000] ERROR: QtDataSocket: peer has no tls certificate
 ```
 
-级别标记是 `INFO`、`WARNING`、`ERROR`、`DEBUG` 或 `VERBOSE`。示例第二行是错误：TLS 对端没有证书时会断开，不会接受这条连接。macOS 和 Windows 安装版默认记录一级调试日志，保存过的级别继续生效。macOS 日志在 `~/Library/Logs/TuPig Synergy`，Windows 日志在实际安装目录的 `logs`。界面、核心和更新各有目录。Windows 后台服务使用 `logs/service`，桌面端使用 `logs/accounts` 下自己的账号目录。
+级别标记是 `INFO`、`WARNING`、`ERROR`、`DEBUG` 或 `VERBOSE`。示例第二行是错误：TLS 对端没有证书时会断开，不会接受这条连接。macOS 和 Windows 安装版默认记录一级调试日志，保存过的级别继续生效。macOS 日志在 `~/Library/Logs/TuPig Synergy`，Windows 日志在实际安装目录的 `logs`。界面、核心和更新各有目录。Windows 共享核心按角色写入 `logs/server` 或 `logs/client` 下的账户私有子目录；以 SYSTEM 账户运行的核心使用对应角色下受保护的 `service` 子目录。Windows 守护服务仍把界面需要的汇总日志写到 `logs/service`；界面和更新日志在 `logs/accounts` 下各自的账户目录。
 
 文件按本地时间命名，例如 `20261128193827.log`。启动新会话、跨天后的首条记录或下一条会超过 10 MiB 时另起文件。每类最多保留最近 14 天内的 10 份文件。Linux 和 Windows 便携版可通过 `[log] toFile=true` 启用文件日志。
 
