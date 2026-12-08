@@ -2814,6 +2814,12 @@ private Q_SLOTS:
     );
     QTRY_COMPARE(verified.size(), 1);
     const QString downloadedPath = verified.first().first().toString();
+#ifdef Q_OS_WIN
+    const QDir downloadDirectory = QFileInfo(downloadedPath).absoluteDir();
+    QVERIFY(downloadDirectory.dirName().startsWith(QStringLiteral("update-")));
+    const auto accountDirectory = QFileInfo(downloadDirectory.absolutePath()).dir().canonicalPath();
+    QCOMPARE(accountDirectory, QDir(Settings::userDir()).canonicalPath());
+#endif
     const auto failed =
         synergy::gui::update::UpdateDialog::tr("Sharing did not stop. Stop sharing, then try installing again.");
     for (const int expected : {1, 2}) {
