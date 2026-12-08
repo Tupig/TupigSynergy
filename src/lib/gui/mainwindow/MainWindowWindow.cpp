@@ -168,11 +168,7 @@ void MainWindow::showAvailableUpdate()
   auto *update = new synergy::gui::update::UpdateDialog(*m_availableUpdate, this);
 #ifdef Q_OS_MACOS
   m_resumeSharingAfterUpdate = false;
-  update->setInstallPreparation([this] {
-    // A retry uses the state before the updater stopped sharing.
-    m_resumeSharingAfterUpdate |= m_coreProcess.isStarted();
-    return m_coreProcess.stopDesktopForUpdate();
-  });
+  update->setInstallPreparation([this] { return prepareMacUpdate(); });
   connect(update, &synergy::gui::update::UpdateDialog::installationStarted, this, [this] {
     Settings::setValue(Settings::Gui::WindowGeometry, geometry());
     Settings::setValue(Settings::Gui::AutoStartCore, m_resumeSharingAfterUpdate);
@@ -181,6 +177,17 @@ void MainWindow::showAvailableUpdate()
 #endif
   showPage(update);
 }
+
+#ifdef Q_OS_MACOS
+bool MainWindow::prepareMacUpdate()
+{
+  using enum ProcessState;
+  const auto state = m_coreProcess.processState();
+  // Keep the intent from before the updater stopped sharing, including on retries.
+  m_resumeSharingAfterUpdate |= state == Starting || state == Started || state == RetryPending;
+  return m_coreProcess.stopDesktopForUpdate();
+}
+#endif
 
 bool MainWindow::finishUpdateCheck()
 {

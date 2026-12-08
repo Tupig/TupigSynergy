@@ -149,6 +149,9 @@ private:
   bool finishUpdateCheck();
   bool activateUpdatePage();
   void showAvailableUpdate();
+#ifdef Q_OS_MACOS
+  bool prepareMacUpdate();
+#endif
   synergy::gui::update::UpdateChecker *m_updateChecker = nullptr;
   QPointer<MessagePage> m_updateCheckPage;
   std::unique_ptr<synergy::gui::update::UpdateInfo> m_availableUpdate;
