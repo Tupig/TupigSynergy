@@ -2747,6 +2747,37 @@ private Q_SLOTS:
     QVERIFY(downloader.isNull());
     QCOMPARE(dialog.result(), int(QDialog::Rejected));
   }
+#ifdef Q_OS_MACOS
+  void updatePreparationPreservesSharingIntent_data()
+  {
+    using synergy::core::ProcessState;
+    QTest::addColumn<ProcessState>("state");
+    QTest::addColumn<bool>("resume");
+    QTest::newRow("starting") << ProcessState::Starting << true;
+    QTest::newRow("started") << ProcessState::Started << true;
+    QTest::newRow("retry-pending") << ProcessState::RetryPending << true;
+    QTest::newRow("stopped") << ProcessState::Stopped << false;
+  }
+  void updatePreparationPreservesSharingIntent()
+  {
+    using synergy::core::ProcessState;
+    QFETCH(ProcessState, state);
+    QFETCH(bool, resume);
+    ControlledHttp server;
+    IsolatedWindow window(server, m_width);
+    auto &core = window.m_coreProcess;
+    core.m_lastProcessMode = Settings::Desktop;
+    core.setProcessState(state);
+
+    QVERIFY(window.prepareMacUpdate());
+    QCOMPARE(core.processState(), ProcessState::Stopped);
+    QCOMPARE(window.m_resumeSharingAfterUpdate, resume);
+
+    // Retrying after the core stopped must not discard the original intent.
+    QVERIFY(window.prepareMacUpdate());
+    QCOMPARE(window.m_resumeSharingAfterUpdate, resume);
+  }
+#endif
   void failedInstallPreparationKeepsVerifiedDownload()
   {
     ControlledHttp server;
