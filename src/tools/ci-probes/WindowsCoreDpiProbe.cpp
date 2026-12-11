@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 
-// Winsock must precede the Win32/IP Helper declarations.
+// Winsock 必须放在 Win32/IP Helper 的声明之前。
 // clang-format off
 #include <winsock2.h>
 #include <windows.h>
@@ -226,7 +226,7 @@ int sampleServiceStart(const QStringList &args)
   const auto listener = listenerState(listenerPid, port);
   const bool exact = listener == Listener::Exact && *child != 0;
   const bool unexpected = listener == Listener::Unexpected || (listener == Listener::Exact && *child == 0);
-  // Internal fixed-width flags only. Never serialize live process identities.
+  // 只输出内部定宽标志位，绝不序列化活的进程身份信息。
   std::printf("%d%d%d%d\n", *child != 0, exact, unexpected, listener != Listener::Unavailable);
   return 0;
 }

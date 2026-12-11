@@ -78,7 +78,7 @@ int rollbackServiceProbe(int argc, wchar_t **argv, const Path &root, std::wstrin
   }
   if (argc != 3 || status.dwCurrentState != SERVICE_RUNNING || status.dwProcessId == 0)
     return 1;
-  // The batch caller retains this value privately to check process identity.
+  // 批处理调用方私下保留这个值，用来核对进程身份。
   std::printf("%lu\n", status.dwProcessId);
   return 0;
 }
@@ -121,7 +121,7 @@ bool expectAccess(const char *label, const Path &path, DWORD access, bool allowe
 
 bool isStandardInteractiveAccount(HANDLE token)
 {
-  // Query an explicit impersonation token opened before the thread changes identity.
+  // 查询线程切换身份之前打开的那个显式模拟令牌。
   HANDLE membershipToken = nullptr;
   if (!DuplicateTokenEx(token, TOKEN_QUERY, nullptr, SecurityImpersonation, TokenImpersonation, &membershipToken)) {
     std::printf("FAIL: duplicate disposable account token (%lu)\n", GetLastError());

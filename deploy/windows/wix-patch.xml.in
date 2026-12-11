@@ -69,16 +69,15 @@
       <Custom Action="PrepareDataRemoval" After="SynergyGuardInstallRoot"
         Condition="(WIX_UPGRADE_DETECTED AND NOT REMOVE~=&quot;ALL&quot;) OR (SYNERGY_REMOVE_DATA=&quot;1&quot; AND REMOVE~=&quot;ALL&quot;)" />
       <Custom Action="RollbackDataRemoval" Before="StageDataRemoval" Condition="RollbackDataRemoval" />
-      <!-- Copy the legacy %ProgramData% settings into the new layout before
-           StageDataRemoval moves those files to a backup. PrepareLegacyMigration
-           stages the install root as CustomActionData for the deferred SYSTEM
-           copy; a plain new install has no legacy directory and is a no-op.
-           Both use an explicit sequence number: a deferred action is only valid
-           between InstallInitialize (1500) and InstallFinalize (6600), so it
-           cannot be anchored on SynergyGuardInstallRoot (1050), and anchoring on
-           a conditional action such as PrepareDataRemoval fails with MSI error
-           2762 whenever that condition is false. 3400/3401 sit just before
-           RemoveFiles, so the copy still precedes the data removal. -->
+      <!-- 在 StageDataRemoval 把旧文件挪进备份之前，先把 %ProgramData% 里的
+           旧版配置复制到新布局。PrepareLegacyMigration 把安装根放进
+           CustomActionData，交给 deferred 的 SYSTEM 复制动作;全新安装没有旧
+           目录，是个空操作。
+           两个动作都用显式序号：deferred 动作只允许落在
+           InstallInitialize(1500) 与 InstallFinalize(6600) 之间，所以不能锚在
+           SynergyGuardInstallRoot(1050) 上；而锚在带条件的动作（如
+           PrepareDataRemoval）上时，一旦条件为假就会报 MSI 错误 2762。
+           3400/3401 紧挨 RemoveFiles 之前，复制仍然先于数据清理。 -->
       <Custom Action="PrepareLegacyMigration" Sequence="3400" Condition="NOT Installed" />
       <Custom Action="MigrateLegacyData" Sequence="3401" Condition="NOT Installed" />
       <Custom Action="StageDataRemoval" Before="RemoveFiles" Condition="StageDataRemoval" />

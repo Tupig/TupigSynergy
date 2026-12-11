@@ -89,14 +89,12 @@ void setBusyCursor()
 #endif
 }
 
-//! Let a QLabel break a filesystem path at its separators.
+//! 让 QLabel 能按分隔符断行显示文件路径。
 /*!
-QLabel wraps only at whitespace, so a path like
-`C:/ProgramData/TuPig Synergy/synergy-server.conf` reports its longest
-unbroken run (`C:/ProgramData/TuPig`) as the label minimum width and pushes
-the dialog past the window. A zero-width space after each separator keeps the
-text visually identical while making every directory boundary a break
-opportunity.
+QLabel 只在空白处换行，所以像 `C:/ProgramData/TuPig Synergy/synergy-server.conf`
+这样的路径会把自己最长的一段连续字符（`C:/ProgramData/TuPig`）当成标签最小宽度，
+把对话框撑出窗口。在每个分隔符后插一个零宽空格，视觉上不变，但每个目录边界都成了
+可断行点。
 */
 QString breakablePath(const QString &path)
 {

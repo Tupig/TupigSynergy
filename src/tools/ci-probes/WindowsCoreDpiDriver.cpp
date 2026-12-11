@@ -86,8 +86,8 @@ struct LogCursor
 
 std::optional<quint32> createProcessErrorCode(const QString &events)
 {
-  // Log::makeMessage supplies the timestamp and severity. XArchWindows emits
-  // the numeric DWORD in brackets before any localized system text.
+  // 时间戳和级别由 Log::makeMessage 提供。XArchWindows 会在本地化系统文本
+  // 之前先输出方括号里的数字 DWORD。
   static const QRegularExpression errorCode(
       QStringLiteral(
           R"(^\[[0-9]{4}-[0-9]{2}-[0-9]{2}t[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}(?:z|[+-][0-9]{2}:[0-9]{2})?\] )"
@@ -365,7 +365,7 @@ bool stageFixture(
 
 int main(int argc, char **argv)
 {
-  // Keep production in-process diagnostics out of the redacted fixture record.
+  // 别把生产环境的进程内诊断信息带进脱敏后的夹具记录。
   qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &) {});
   QApplication app(argc, argv);
   const auto args = app.arguments();
@@ -420,9 +420,9 @@ int main(int argc, char **argv)
   const auto settingsPath = fixture.filePath(fixtureName);
   const auto layoutPath = fixture.filePath(QStringLiteral("server.conf"));
   QString serviceLayoutPath;
-  // Read the production system root before overriding the settings file.
-  // Legacy CoreProcess copies the fixture basename; the unified build stages
-  // fixed service inputs under the MSI's protected user/shared directory.
+  // 先读生产环境的系统根目录，再覆盖设置文件。
+  // 旧版 CoreProcess 复制的是夹具基名；统一构建则把固定的服务输入暂存到
+  // MSI 受保护的 user/shared 目录下。
   QList<StagedInput> staged;
   if (service) {
     const QDir shared(Settings::systemDir());
@@ -563,8 +563,8 @@ int main(int argc, char **argv)
     }
   });
 
-  // Legacy service startup only copies the settings INI. Give its external layout
-  // the same protected root and ACL, while keeping the desktop fixture private.
+  // 旧版服务启动只复制设置 INI。给它同样的受保护根目录和 ACL，同时让桌面
+  // 夹具保持隔离。
   if (!serviceLayoutPath.isEmpty()) {
     const auto digest = fileDigest(layoutPath);
     if (digest.isEmpty() || !QFile::copy(layoutPath, serviceLayoutPath)) {
@@ -621,7 +621,7 @@ int main(int argc, char **argv)
   core.start(mode);
   const bool ready =
       waitUntil([&] {
-        // Watcher delivery is tested separately from authenticated service startup.
+        // 看门狗的投递与带认证的服务启动分开测试。
         const bool startupObserved =
             service ? nativeChildSeen && nativeListenerSeen && !nativeUnexpectedListenerSeen : coreLog.started;
         return failed || (core.processState() == ProcessState::Started &&

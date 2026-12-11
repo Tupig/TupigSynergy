@@ -539,8 +539,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      # The DPI driver is EXCLUDE_FROM_ALL, so the MSI lifecycle step below can
-      # only find it under src/tools/ci-probes after this explicit build.
+      # 这个 DPI 驱动标了 EXCLUDE_FROM_ALL，默认构建不产出。下面的 MSI
+      # 生命周期校验要去 src/tools/ci-probes 找它，必须先在这里显式构建。
       - name: Compile Windows core DPI verification tools
         shell: cmd
         run: '"%SYNERGY_CI_CMAKE%" --build build --config Release --target WindowsCoreDpiDriver --parallel 4'

@@ -120,7 +120,7 @@ void App::setupFileLogging()
   }
   if (m_serviceLaunch) {
 #ifdef Q_OS_WIN
-    // Installed cores keep a per-role file alongside the watchdog's GUI stream.
+    // 安装版 core 除看门狗的 GUI 日志流外，再按角色单独留一份文件。
     if (!Settings::isWindowsInstalledLayout())
       return;
 #else

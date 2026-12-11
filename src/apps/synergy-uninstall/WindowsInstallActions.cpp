@@ -738,12 +738,10 @@ void removeEmptyDataDirectories(const std::vector<path> &files)
   }
 }
 
-// Legacy (pre-bin) installs kept every application-owned file directly in
-// %ProgramData%. The current layout reads machine-wide settings from
-// <install-root>\user\shared, so an upgrade must bring the old files forward.
-// Copy only the known set, never overwrite a file the new layout already owns,
-// and leave the source untouched: the old uninstaller still needs it and a
-// failed upgrade must not lose the user's configuration.
+// 旧布局（没有 bin 子目录）把应用自管文件直接放在 %ProgramData% 下。新布局从
+// <安装根>\user\shared 读全机设置，所以升级必须把旧文件搬过来。
+// 只复制已知清单里的文件；新布局已经有的文件绝不覆盖；源文件保持不动——旧卸载
+// 程序还要用，升级失败也不能弄丢用户的配置。
 bool copyLegacyFile(const path &source, const path &destination)
 {
   std::error_code error;
@@ -770,10 +768,9 @@ bool migrateLegacyDirectory(const path &source, const path &destination)
   if (!std::filesystem::exists(source, error) || error) {
     return true;
   }
-  // Create the destination with the same protected ACL the MSI declares for
-  // <install-root>\user\shared: SYSTEM and Administrators fully control it,
-  // interactive users only read. The daemon later grants the console user
-  // write access to the shared settings, so the GUI can persist changes.
+  // 目标的 ACL 与 MSI 给 <安装根>\user\shared 声明的一致：SYSTEM 和
+  // Administrators 完全控制，交互用户只读。daemon 随后会给控制台用户授予共享
+  // 设置的写权限，GUI 才能保存改动。
   PSECURITY_DESCRIPTOR descriptor = nullptr;
   if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
           L"O:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;IU)", SDDL_REVISION_1, &descriptor, nullptr
@@ -1069,20 +1066,19 @@ extern "C" __declspec(dllexport) UINT WINAPI CommitDataRemoval(MSIHANDLE install
   return runRemoval(install, RemovalPhase::Commit);
 }
 
-//! Stage the install root for the deferred migration action.
+//! 为 deferred 的迁移动作暂存安装根。
 /*!
-Deferred actions run in the service process, where MsiGetTargetPathW is not
-reliable. MSI passes a property with the same name as the action as
-CustomActionData, so set that property here and let the deferred copy read it.
-The same pattern as PrepareDataRemoval.
+deferred 动作跑在服务进程里，那里 MsiGetTargetPathW 不可靠。MSI 会把与动作同名
+的属性作为 CustomActionData 传过去，所以在这里设好该属性，让 deferred 的复制动作
+自己读。和 PrepareDataRemoval 是同一套做法。
 */
 extern "C" __declspec(dllexport) UINT WINAPI PrepareLegacyMigration(MSIHANDLE install)
 {
   try {
     const auto root = transactionInstallRoot(install);
     if (!root) {
-      // A plain new install still needs CustomActionData to satisfy the
-      // deferred action; an empty value makes the migration a no-op.
+      // 全新安装也需要设 CustomActionData，否则 deferred 动作拿不到值；
+      // 设成空串就把迁移变成空操作。
       return MsiSetPropertyW(install, L"MigrateLegacyData", L"") == ERROR_SUCCESS
                  ? ERROR_SUCCESS
                  : reportInstallFailure(install, L"LEGACY_MIGRATION_PREPARE_REJECT:property");
@@ -1095,20 +1091,18 @@ extern "C" __declspec(dllexport) UINT WINAPI PrepareLegacyMigration(MSIHANDLE in
   }
 }
 
-//! Copy the legacy %ProgramData% configuration into the new install layout.
+//! 把 %ProgramData% 里的旧版配置复制到新的安装布局。
 /*!
-Runs deferred as SYSTEM after the new files are laid down, so the destination
-ACL (Administrators/SYSTEM only) is writable. A plain new install has no legacy
-directory, so this is a no-op; an in-place upgrade copies the user's settings
-forward. Any failure aborts the transaction so the old install and its data
-stay intact for a retry.
+以 SYSTEM 身份 deferred 执行，此时新文件已经铺好，目标目录的 ACL（仅
+Administrators/SYSTEM）可写。全新安装没有旧目录，是个空操作；原地升级则把用户的
+设置搬过来。任何失败都中止事务，让旧安装和它的数据保持原样以便重试。
 */
 extern "C" __declspec(dllexport) UINT WINAPI MigrateLegacyData(MSIHANDLE install)
 {
   try {
     const auto value = installerProperty(install, L"CustomActionData");
     if (value.empty()) {
-      return ERROR_SUCCESS; // No install root: not an installed-layout upgrade.
+      return ERROR_SUCCESS; // 没有安装根：不是安装版布局的升级。
     }
     const path root(value);
     if (!plainFilePath(root)) {

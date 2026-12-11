@@ -253,8 +253,8 @@ std::optional<QString> checkedRmField(MSIHANDLE record, UINT field)
   wchar_t value[256];
   std::fill_n(value, 256, L'\1');
   DWORD length = 256;
-  // A null field can read back as an empty string. A missing terminator, short
-  // buffer, or any other read failure must never become an empty participant slot.
+  // 空字段读回来会是空字符串。缺少结束符、缓冲区过短或任何其他读取失败，都
+  // 绝不能变成一个空的参与者槽位。
   if (MsiRecordGetStringW(record, field, value, &length) != ERROR_SUCCESS || length >= 256 || value[length] != L'\0') {
     return std::nullopt;
   }
@@ -274,7 +274,7 @@ bool holderMatchesRecord(const InstallerContext &context, MSIHANDLE record)
     return false;
   }
   QStringList fields;
-  // Slot 0 is MSI format metadata. Only the eight data slots describe participants.
+  // 0 号槽位是 MSI 格式元数据，只有后面八个数据槽位描述参与者。
   for (UINT field = 1; field <= fieldCount; ++field) {
     const auto value = checkedRmField(record, field);
     if (!value) {
@@ -319,7 +319,7 @@ const char *recordSlot(
   if (text == kHolderTitle || text == holder) {
     return "title";
   }
-  // Only normalize separators for comparison with the two known paths.
+  // 只为和两条已知路径比对才做分隔符归一化。
   const auto path = QDir::fromNativeSeparators(text);
   if (path == resource) {
     return "resource";
@@ -713,7 +713,7 @@ bool runInstaller(
   while (installer.state() != QProcess::NotRunning && timeout.elapsed() < timeout_ms) {
     output += installer.readAllStandardOutput();
     windows.root = nullptr;
-    // Only this test-installer process's windows are inspected.
+    // 只检查本测试安装进程自己的窗口。
     const auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
     if (snapshot != INVALID_HANDLE_VALUE) {
       THREADENTRY32 entry{};
@@ -759,7 +759,7 @@ bool runInstaller(
   }
   const bool exited = installer.state() == QProcess::NotRunning;
   if (!exited) {
-    // Only the exact test UI child is stopped. Never terminate msiexec or its service by name.
+    // 只停掉确切的那个测试 UI 子进程，绝不按名字去杀 msiexec 或它的服务。
     installer.kill();
     installer.waitForFinished(2000);
   }

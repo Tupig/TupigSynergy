@@ -146,8 +146,8 @@ static QString installedLogDirectory(const QString &branchName, bool forService)
   const auto sid = processSid();
   if (sid.isEmpty())
     return {};
-  // An elevated core runs as SYSTEM. Never let it write into a child that
-  // ordinary accounts can create or populate under a role directory.
+  // 提权后的 core 以 SYSTEM 身份运行，绝不能让它写进角色目录下普通账号也能创建或
+  // 填充的子目录。
   if (sid == QStringLiteral("S-1-5-18") && branchName != QStringLiteral("accounts")) {
     const auto service = QDir(branch).filePath(QStringLiteral("service"));
     return trustedExistingDirectory(service, {}, true) ? service : QString();
