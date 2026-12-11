@@ -529,7 +529,13 @@ private Q_SLOTS:
                                 "MainWindow", "\nAdditionally, check you are able to %1 the server config file: %2"
       )
                                 .arg(mode, configPath);
-      QVERIFY2(warning->text().endsWith(expected), qPrintable(warning->text()));
+      // The dialog breaks the path after each separator so a long install path
+      // cannot widen the message box past the window. Compare without the
+      // invisible break characters.
+      auto actual = warning->text();
+      actual.remove(QChar(0x200B));
+      QVERIFY2(actual.endsWith(expected), qPrintable(actual));
+      QVERIFY(warning->text().contains(QChar(0x200B)));
       warning->reject();
       QCOMPARE(pages->currentIndex(), 0);
     }

@@ -54,6 +54,11 @@
       DllEntry="StageDataRemoval" Execute="deferred" Impersonate="no" Return="check" HideTarget="yes" />
     <CustomAction Id="CommitDataRemoval" BinaryRef="SynergyInstallActions"
       DllEntry="CommitDataRemoval" Execute="commit" Impersonate="no" Return="check" HideTarget="yes" />
+    <Property Id="MigrateLegacyData" Hidden="yes" />
+    <CustomAction Id="PrepareLegacyMigration" BinaryRef="SynergyInstallActions"
+      DllEntry="PrepareLegacyMigration" Execute="immediate" Return="check" />
+    <CustomAction Id="MigrateLegacyData" BinaryRef="SynergyInstallActions"
+      DllEntry="MigrateLegacyData" Execute="deferred" Impersonate="no" Return="check" HideTarget="yes" />
     <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALL_ROOT]" After="CostFinalize" />
     <InstallUISequence>
       <Custom Action="SynergyResolveInstallRoot" Sequence="60" />
@@ -64,6 +69,12 @@
       <Custom Action="PrepareDataRemoval" After="SynergyGuardInstallRoot"
         Condition="(WIX_UPGRADE_DETECTED AND NOT REMOVE~=&quot;ALL&quot;) OR (SYNERGY_REMOVE_DATA=&quot;1&quot; AND REMOVE~=&quot;ALL&quot;)" />
       <Custom Action="RollbackDataRemoval" Before="StageDataRemoval" Condition="RollbackDataRemoval" />
+      <!-- Copy the legacy %ProgramData% settings into the new layout before
+           StageDataRemoval moves those files to a backup. PrepareLegacyMigration
+           stages the install root as CustomActionData for the deferred SYSTEM
+           copy; a plain new install has no legacy directory and is a no-op. -->
+      <Custom Action="PrepareLegacyMigration" After="PrepareDataRemoval" Condition="NOT Installed" />
+      <Custom Action="MigrateLegacyData" After="PrepareLegacyMigration" Condition="NOT Installed" />
       <Custom Action="StageDataRemoval" Before="RemoveFiles" Condition="StageDataRemoval" />
       <Custom Action="CommitDataRemoval" Before="InstallFinalize" Condition="CommitDataRemoval" />
     </InstallExecuteSequence>

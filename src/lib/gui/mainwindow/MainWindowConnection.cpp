@@ -89,6 +89,28 @@ void setBusyCursor()
 #endif
 }
 
+//! Let a QLabel break a filesystem path at its separators.
+/*!
+QLabel wraps only at whitespace, so a path like
+`C:/ProgramData/TuPig Synergy/synergy-server.conf` reports its longest
+unbroken run (`C:/ProgramData/TuPig`) as the label minimum width and pushes
+the dialog past the window. A zero-width space after each separator keeps the
+text visually identical while making every directory boundary a break
+opportunity.
+*/
+QString breakablePath(const QString &path)
+{
+  static const auto zeroWidthSpace = QChar(0x200B);
+  QString result;
+  result.reserve(path.size() + 8);
+  for (const auto character : path) {
+    result.append(character);
+    if (character == QLatin1Char('/') || character == QLatin1Char('\\'))
+      result.append(zeroWidthSpace);
+  }
+  return result;
+}
+
 } // namespace
 
 void MainWindow::coreProcessError(CoreProcess::Error error)
@@ -111,7 +133,7 @@ void MainWindow::coreProcessError(CoreProcess::Error error)
     if (Settings::value(Settings::Core::CoreMode) == Settings::CoreMode::Server) {
       const auto mode = Settings::value(Settings::Server::ExternalConfig).toBool() ? tr("read") : tr("read and write");
       message.append(tr("\nAdditionally, check you are able to %1 the server config file: %2")
-                         .arg(mode, Settings::serverConfigFile()));
+                         .arg(mode, breakablePath(Settings::serverConfigFile())));
     }
     showPage(new QMessageBox(QMessageBox::Warning, kAppName, message, QMessageBox::Ok, this));
   }

@@ -738,6 +738,76 @@ void removeEmptyDataDirectories(const std::vector<path> &files)
   }
 }
 
+// Legacy (pre-bin) installs kept every application-owned file directly in
+// %ProgramData%. The current layout reads machine-wide settings from
+// <install-root>\user\shared, so an upgrade must bring the old files forward.
+// Copy only the known set, never overwrite a file the new layout already owns,
+// and leave the source untouched: the old uninstaller still needs it and a
+// failed upgrade must not lose the user's configuration.
+bool copyLegacyFile(const path &source, const path &destination)
+{
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(source, error) || error) {
+    return true; // Nothing to migrate for this entry.
+  }
+  if (std::filesystem::exists(destination, error) && !error) {
+    return true; // The new layout already has newer data; a retry must not clobber it.
+  }
+  return CopyFileW(source.c_str(), destination.c_str(), TRUE) != 0;
+}
+
+bool createProtectedDirectory(const path &directory, PSECURITY_ATTRIBUTES attributes)
+{
+  if (CreateDirectoryW(directory.c_str(), attributes)) {
+    return true;
+  }
+  return GetLastError() == ERROR_ALREADY_EXISTS;
+}
+
+bool migrateLegacyDirectory(const path &source, const path &destination)
+{
+  std::error_code error;
+  if (!std::filesystem::exists(source, error) || error) {
+    return true;
+  }
+  // Create the destination with the same protected ACL the MSI declares for
+  // <install-root>\user\shared: SYSTEM and Administrators fully control it,
+  // interactive users only read. The daemon later grants the console user
+  // write access to the shared settings, so the GUI can persist changes.
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+          L"O:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;IU)", SDDL_REVISION_1, &descriptor, nullptr
+      )) {
+    return false;
+  }
+  SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
+  bool ok = createProtectedDirectory(destination, &attributes);
+
+  for (const auto *name : {
+           L"TuPig Synergy.conf",
+           L"TuPig Synergy.extra.conf",
+           L"synergy-server.conf",
+           L"synergy-daemon.ipc-token",
+           L"synergy-core.ipc-token",
+           L"synergy-gui.ipc-token",
+           L"tls/synergy.pem",
+           L"tls/trusted-clients",
+           L"tls/trusted-servers",
+       }) {
+    if (!ok) {
+      break;
+    }
+    const path relative(name);
+    if (relative.has_parent_path() && !createProtectedDirectory(destination / relative.parent_path(), &attributes)) {
+      ok = false;
+      break;
+    }
+    ok = copyLegacyFile(source / relative, destination / relative);
+  }
+  LocalFree(descriptor);
+  return ok;
+}
+
 enum class RemovalPhase
 {
   Stage,
@@ -997,4 +1067,62 @@ extern "C" __declspec(dllexport) UINT WINAPI StageDataRemoval(MSIHANDLE install)
 extern "C" __declspec(dllexport) UINT WINAPI CommitDataRemoval(MSIHANDLE install)
 {
   return runRemoval(install, RemovalPhase::Commit);
+}
+
+//! Stage the install root for the deferred migration action.
+/*!
+Deferred actions run in the service process, where MsiGetTargetPathW is not
+reliable. MSI passes a property with the same name as the action as
+CustomActionData, so set that property here and let the deferred copy read it.
+The same pattern as PrepareDataRemoval.
+*/
+extern "C" __declspec(dllexport) UINT WINAPI PrepareLegacyMigration(MSIHANDLE install)
+{
+  try {
+    const auto root = transactionInstallRoot(install);
+    if (!root) {
+      // A plain new install still needs CustomActionData to satisfy the
+      // deferred action; an empty value makes the migration a no-op.
+      return MsiSetPropertyW(install, L"MigrateLegacyData", L"") == ERROR_SUCCESS
+                 ? ERROR_SUCCESS
+                 : reportInstallFailure(install, L"LEGACY_MIGRATION_PREPARE_REJECT:property");
+    }
+    return MsiSetPropertyW(install, L"MigrateLegacyData", root->c_str()) == ERROR_SUCCESS
+               ? ERROR_SUCCESS
+               : reportInstallFailure(install, L"LEGACY_MIGRATION_PREPARE_REJECT:property");
+  } catch (...) {
+    return reportInstallFailure(install, L"LEGACY_MIGRATION_PREPARE_REJECT:exception");
+  }
+}
+
+//! Copy the legacy %ProgramData% configuration into the new install layout.
+/*!
+Runs deferred as SYSTEM after the new files are laid down, so the destination
+ACL (Administrators/SYSTEM only) is writable. A plain new install has no legacy
+directory, so this is a no-op; an in-place upgrade copies the user's settings
+forward. Any failure aborts the transaction so the old install and its data
+stay intact for a retry.
+*/
+extern "C" __declspec(dllexport) UINT WINAPI MigrateLegacyData(MSIHANDLE install)
+{
+  try {
+    const auto value = installerProperty(install, L"CustomActionData");
+    if (value.empty()) {
+      return ERROR_SUCCESS; // No install root: not an installed-layout upgrade.
+    }
+    const path root(value);
+    if (!plainFilePath(root)) {
+      return reportInstallFailure(install, L"LEGACY_MIGRATION_REJECT:install-root");
+    }
+    const auto programData = knownFolder(FOLDERID_ProgramData);
+    if (programData.empty()) {
+      return reportInstallFailure(install, L"LEGACY_MIGRATION_REJECT:program-data");
+    }
+    if (!migrateLegacyDirectory(programData / kProductDirectory, root / L"user/shared")) {
+      return reportInstallFailure(install, L"LEGACY_MIGRATION_REJECT:copy");
+    }
+    return ERROR_SUCCESS;
+  } catch (...) {
+    return reportInstallFailure(install, L"LEGACY_MIGRATION_REJECT:exception");
+  }
 }

@@ -1882,6 +1882,7 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
 
     def test_wix_embeds_the_existing_data_removal_transaction_and_packages_its_dll(self):
         patch = (ROOT / "deploy/windows/wix-patch.xml.in").read_text()
+        actions = (ROOT / "src/apps/synergy-uninstall/WindowsInstallActions.cpp").read_text()
         deployment = (ROOT / "deploy/windows/deploy.cmake").read_text()
         package = (ROOT / "deploy/CMakeLists.txt").read_text()
         exporter = (ROOT / "deploy/windows/SynergyMsiSequenceExport.cpp").read_text()
@@ -1928,6 +1929,25 @@ class MsiDataRemovalTableContractTests(unittest.TestCase):
             self.assertIn('exportTable(database, L"' + table + '"', exporter)
         for entry in ("PrepareDataRemoval", "RollbackDataRemoval", "StageDataRemoval", "CommitDataRemoval"):
             self.assertIn(entry, package_verifier)
+
+        # A legacy (pre-bin) install keeps its application data in %ProgramData%.
+        # The upgrade must copy it into <install-root>\user\shared before
+        # StageDataRemoval moves those files to a backup, and the deferred copy
+        # must receive the install root through CustomActionData.
+        self.assertIn('Id="PrepareLegacyMigration" BinaryRef="SynergyInstallActions"', patch)
+        self.assertIn('DllEntry="PrepareLegacyMigration" Execute="immediate"', patch)
+        self.assertIn('Id="MigrateLegacyData" BinaryRef="SynergyInstallActions"', patch)
+        self.assertIn('DllEntry="MigrateLegacyData" Execute="deferred"', patch)
+        migration_prepare = execute.find("Custom[@Action='PrepareLegacyMigration']")
+        self.assertIsNotNone(migration_prepare)
+        self.assertEqual(migration_prepare.get("After"), "PrepareDataRemoval")
+        migration = execute.find("Custom[@Action='MigrateLegacyData']")
+        self.assertIsNotNone(migration)
+        self.assertEqual(migration.get("After"), "PrepareLegacyMigration")
+        self.assertEqual(migration.get("Condition"), "NOT Installed")
+        # The deferred action runs as SYSTEM after InstallFiles, so the copy is
+        # staged by its immediate counterpart and never reads MsiGetTargetPathW.
+        self.assertIn('MsiSetPropertyW(install, L"MigrateLegacyData"', actions)
 
     def test_native_lifecycle_labels_direct_data_removal_separately_from_launcher_acceptance(self):
         lifecycle = (ROOT / "scripts/ci/verify-msi-install-layout.bat").read_text(encoding="ascii")
