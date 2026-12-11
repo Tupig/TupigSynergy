@@ -1,24 +1,4 @@
-# UI verification / 界面验证
-
-## English
-
-Use the [documentation index](README.md) for navigation. This page describes how evidence is read; it does not repeat changing pass totals or turn historical observations into current acceptance.
-
-### Verification procedure
-
-1. Bind the run to its exact source manifest, executable, compiled translation catalogue, isolated settings and capture method. Keep distributed package identity separate from a local real-main probe.
-2. Run applicable safe tests through CTest. Keep `SYNERGY_ENABLE_INTERACTIVE_TESTS=OFF` on the everyday host; `OSXClipboardTests` and `OSXKeyStateTests` are Disabled / Not Run, separate from passes. Direct invocation must not bypass that guard.
-3. Inspect individual original images for both languages and required widths, every page/tab/action type and affected state successors. Preserve filenames, hashes, findings and coverage limits. A Qt case count or `QWidget::grab` is not compositor or human acceptance.
-4. Check Save/Cancel, complete stored maps, typed selections, recording restoration and unchanged core grammar independently from appearance. Native pointer/keyboard observations and physical hardware/permission acceptance need their own evidence.
-5. Report fresh execution, explicitly reused results, disabled targets, failures and unavailable raw separately. Apply package dependency/architecture and isolated-startup verification to the actual distribution payload before claiming package acceptance.
-
-Reproduction entry points and host prerequisites remain in [the build guide](build.md). Repository layout and interactive/package constraints remain in [AGENTS.md](../AGENTS.md). Documentation consolidation itself does not build or launch an application.
-
-### Current limits
-
-Native drag has no observed successful Drop and remains unverified. Windows/Linux runtime, installed GitHub package/default startup, complete package dependencies, actual core/input/clipboard sharing and OS permissions require separate evidence. Synthetic messages establish component geometry only. Probe observations do not identify the shipped binary.
-
-## 中文
+# 界面验证
 
 从[文档索引](README.md)进入指南。本页说明证据如何读取，不复制持续变化的通过数量，也不把历史观察改称当前验收。
 

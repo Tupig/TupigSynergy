@@ -1,37 +1,7 @@
-# TuPig Synergy Code of Conduct / 行为准则
+# TuPig Synergy 行为准则
 
-> **Language / 语言**: [English](#english) | [中文](#中文)
->
-> The pledge and the enforcement steps follow the Deskflow community conduct.
-> Contributions to this repository follow [`.github/CONTRIBUTING.md`](CONTRIBUTING.md).
->
 > 承诺和处置步骤沿用 Deskflow 的社区行为准则。
 > 向本仓库贡献时遵循 [`.github/CONTRIBUTING.md`](CONTRIBUTING.md)。
-
----
-
-## English
-
-### Our Pledge
-
-We want this community to be one where everyone can work together. We pledge to keep the community focused on the project and the code around the project.
-
-### Community Standards
-
-- Keep interactions respectful and focused on the project.
-- Follow the [contributing guide](CONTRIBUTING.md) for issues, pull requests, and code.
-
-### Enforcement
-
-The maintainers of this repository decide how to enforce these standards.
-
-1. Warning
-2. Temporary ban
-3. Permanent ban
-
----
-
-## 中文
 
 ### 我们的承诺
 
