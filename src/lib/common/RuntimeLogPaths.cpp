@@ -35,6 +35,9 @@ QString managedRuntimeLogDirectory(const RuntimeLogRole role)
 #if defined(Q_OS_MACOS)
     directory = QDir::home().filePath(QStringLiteral("Library/Logs/%1").arg(kAppName));
 #elif defined(Q_OS_WIN)
+    if (role == RuntimeLogRole::ServerCore || role == RuntimeLogRole::ClientCore) {
+      return platform::windowsInstalledCoreLogDirectory(role == RuntimeLogRole::ServerCore);
+    }
     directory = platform::windowsInstalledLogDirectory(role == RuntimeLogRole::Daemon);
 #endif
   }

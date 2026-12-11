@@ -89,6 +89,26 @@ void setBusyCursor()
 #endif
 }
 
+//! 让 QLabel 能按分隔符断行显示文件路径。
+/*!
+QLabel 只在空白处换行，所以像 `C:/ProgramData/TuPig Synergy/synergy-server.conf`
+这样的路径会把自己最长的一段连续字符（`C:/ProgramData/TuPig`）当成标签最小宽度，
+把对话框撑出窗口。在每个分隔符后插一个零宽空格，视觉上不变，但每个目录边界都成了
+可断行点。
+*/
+QString breakablePath(const QString &path)
+{
+  static const auto zeroWidthSpace = QChar(0x200B);
+  QString result;
+  result.reserve(path.size() + 8);
+  for (const auto character : path) {
+    result.append(character);
+    if (character == QLatin1Char('/') || character == QLatin1Char('\\'))
+      result.append(zeroWidthSpace);
+  }
+  return result;
+}
+
 } // namespace
 
 void MainWindow::coreProcessError(CoreProcess::Error error)
@@ -111,7 +131,7 @@ void MainWindow::coreProcessError(CoreProcess::Error error)
     if (Settings::value(Settings::Core::CoreMode) == Settings::CoreMode::Server) {
       const auto mode = Settings::value(Settings::Server::ExternalConfig).toBool() ? tr("read") : tr("read and write");
       message.append(tr("\nAdditionally, check you are able to %1 the server config file: %2")
-                         .arg(mode, Settings::serverConfigFile()));
+                         .arg(mode, breakablePath(Settings::serverConfigFile())));
     }
     showPage(new QMessageBox(QMessageBox::Warning, kAppName, message, QMessageBox::Ok, this));
   }

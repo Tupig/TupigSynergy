@@ -738,6 +738,73 @@ void removeEmptyDataDirectories(const std::vector<path> &files)
   }
 }
 
+// 旧布局（没有 bin 子目录）把应用自管文件直接放在 %ProgramData% 下。新布局从
+// <安装根>\user\shared 读全机设置，所以升级必须把旧文件搬过来。
+// 只复制已知清单里的文件；新布局已经有的文件绝不覆盖；源文件保持不动——旧卸载
+// 程序还要用，升级失败也不能弄丢用户的配置。
+bool copyLegacyFile(const path &source, const path &destination)
+{
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(source, error) || error) {
+    return true; // Nothing to migrate for this entry.
+  }
+  if (std::filesystem::exists(destination, error) && !error) {
+    return true; // The new layout already has newer data; a retry must not clobber it.
+  }
+  return CopyFileW(source.c_str(), destination.c_str(), TRUE) != 0;
+}
+
+bool createProtectedDirectory(const path &directory, PSECURITY_ATTRIBUTES attributes)
+{
+  if (CreateDirectoryW(directory.c_str(), attributes)) {
+    return true;
+  }
+  return GetLastError() == ERROR_ALREADY_EXISTS;
+}
+
+bool migrateLegacyDirectory(const path &source, const path &destination)
+{
+  std::error_code error;
+  if (!std::filesystem::exists(source, error) || error) {
+    return true;
+  }
+  // 目标的 ACL 与 MSI 给 <安装根>\user\shared 声明的一致：SYSTEM 和
+  // Administrators 完全控制，交互用户只读。daemon 随后会给控制台用户授予共享
+  // 设置的写权限，GUI 才能保存改动。
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+          L"O:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;IU)", SDDL_REVISION_1, &descriptor, nullptr
+      )) {
+    return false;
+  }
+  SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
+  bool ok = createProtectedDirectory(destination, &attributes);
+
+  for (const auto *name : {
+           L"TuPig Synergy.conf",
+           L"TuPig Synergy.extra.conf",
+           L"synergy-server.conf",
+           L"synergy-daemon.ipc-token",
+           L"synergy-core.ipc-token",
+           L"synergy-gui.ipc-token",
+           L"tls/synergy.pem",
+           L"tls/trusted-clients",
+           L"tls/trusted-servers",
+       }) {
+    if (!ok) {
+      break;
+    }
+    const path relative(name);
+    if (relative.has_parent_path() && !createProtectedDirectory(destination / relative.parent_path(), &attributes)) {
+      ok = false;
+      break;
+    }
+    ok = copyLegacyFile(source / relative, destination / relative);
+  }
+  LocalFree(descriptor);
+  return ok;
+}
+
 enum class RemovalPhase
 {
   Stage,
@@ -997,4 +1064,59 @@ extern "C" __declspec(dllexport) UINT WINAPI StageDataRemoval(MSIHANDLE install)
 extern "C" __declspec(dllexport) UINT WINAPI CommitDataRemoval(MSIHANDLE install)
 {
   return runRemoval(install, RemovalPhase::Commit);
+}
+
+//! 为 deferred 的迁移动作暂存安装根。
+/*!
+deferred 动作跑在服务进程里，那里 MsiGetTargetPathW 不可靠。MSI 会把与动作同名
+的属性作为 CustomActionData 传过去，所以在这里设好该属性，让 deferred 的复制动作
+自己读。和 PrepareDataRemoval 是同一套做法。
+*/
+extern "C" __declspec(dllexport) UINT WINAPI PrepareLegacyMigration(MSIHANDLE install)
+{
+  try {
+    const auto root = transactionInstallRoot(install);
+    if (!root) {
+      // 全新安装也需要设 CustomActionData，否则 deferred 动作拿不到值；
+      // 设成空串就把迁移变成空操作。
+      return MsiSetPropertyW(install, L"MigrateLegacyData", L"") == ERROR_SUCCESS
+                 ? ERROR_SUCCESS
+                 : reportInstallFailure(install, L"LEGACY_MIGRATION_PREPARE_REJECT:property");
+    }
+    return MsiSetPropertyW(install, L"MigrateLegacyData", root->c_str()) == ERROR_SUCCESS
+               ? ERROR_SUCCESS
+               : reportInstallFailure(install, L"LEGACY_MIGRATION_PREPARE_REJECT:property");
+  } catch (...) {
+    return reportInstallFailure(install, L"LEGACY_MIGRATION_PREPARE_REJECT:exception");
+  }
+}
+
+//! 把 %ProgramData% 里的旧版配置复制到新的安装布局。
+/*!
+以 SYSTEM 身份 deferred 执行，此时新文件已经铺好，目标目录的 ACL（仅
+Administrators/SYSTEM）可写。全新安装没有旧目录，是个空操作；原地升级则把用户的
+设置搬过来。任何失败都中止事务，让旧安装和它的数据保持原样以便重试。
+*/
+extern "C" __declspec(dllexport) UINT WINAPI MigrateLegacyData(MSIHANDLE install)
+{
+  try {
+    const auto value = installerProperty(install, L"CustomActionData");
+    if (value.empty()) {
+      return ERROR_SUCCESS; // 没有安装根：不是安装版布局的升级。
+    }
+    const path root(value);
+    if (!plainFilePath(root)) {
+      return reportInstallFailure(install, L"LEGACY_MIGRATION_REJECT:install-root");
+    }
+    const auto programData = knownFolder(FOLDERID_ProgramData);
+    if (programData.empty()) {
+      return reportInstallFailure(install, L"LEGACY_MIGRATION_REJECT:program-data");
+    }
+    if (!migrateLegacyDirectory(programData / kProductDirectory, root / L"user/shared")) {
+      return reportInstallFailure(install, L"LEGACY_MIGRATION_REJECT:copy");
+    }
+    return ERROR_SUCCESS;
+  } catch (...) {
+    return reportInstallFailure(install, L"LEGACY_MIGRATION_REJECT:exception");
+  }
 }

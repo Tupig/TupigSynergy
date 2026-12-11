@@ -31,23 +31,16 @@ else()
 endif()
 add_compile_definitions(SYNERGY_DISPLAY_NAME="${SYNERGY_DISPLAY_NAME}")
 
-# Core flavor seeds headless-build defaults (no GUI, no tests, no installer).
-# No `FORCE` on the cache writes: the seed only fills empty slots, so a user
-# passing -DBUILD_GUI=ON alongside the flavor flag still wins.
+# Core 版本预置无界面构建的默认值（不编译 GUI、不编译安装包）。
+# 缓存写入不加 FORCE：预置只填空槽位，同时传 -DBUILD_GUI=ON 时仍以用户为准。
 if(SYNERGY_CORE_FLAVOR)
   set(BUILD_GUI OFF CACHE BOOL "Build GUI")
-  set(BUILD_TESTS OFF CACHE BOOL "Build tests")
   set(BUILD_INSTALLER OFF CACHE BOOL "Build installer")
-  # On macOS the core normally nests into the GUI .app bundle
-  # ($<TARGET_BUNDLE_CONTENT_DIR:Synergy>), but with BUILD_GUI=OFF that target
-  # doesn't exist and cmake generation fails. Headless builds ship the core
-  # binary directly, so disable the bundle too.
+  # macOS 上 core 通常嵌进 GUI 的 .app 包里
+  # （$<TARGET_BUNDLE_CONTENT_DIR:Synergy>），但 BUILD_GUI=OFF 时那个目标不存在，
+  # cmake 生成会失败。无界面构建直接交付 core 二进制，所以 bundle 也一起关掉。
   set(BUILD_OSX_BUNDLE OFF CACHE BOOL "Build mac os bundle")
 endif()
-
-# Don't run unit tests as part of the build. Devs can opt back in with
-# -DSKIP_BUILD_TESTS=OFF if they want post-build ctest invocation.
-set(SKIP_BUILD_TESTS ON CACHE BOOL "Skip build time test")
 
 # Resource paths consumed by src/lib/app/gui/CMakeLists.txt.
 set(GUI_RES_DIR "${CMAKE_SOURCE_DIR}/src/apps/res/branding")

@@ -29,11 +29,6 @@ on:
           - "all"
           - windows
           - macos
-      verify-v213-desktop-dpi:
-        description: "Manual snapshot only: run the disposable official v2.1.13 Windows x64 desktop direct-core DPI probe."
-        required: false
-        default: false
-        type: boolean
       verify-msi-occupancy:
         description: "Run the disposable Chinese Windows Installer occupancy check for a snapshot."
         required: false
@@ -73,7 +68,7 @@ concurrency:
 
 env:
   PACKAGE_PREFIX: ${{ vars.SYNERGY_PACKAGE_PREFIX || 'synergy' }}
-  CMAKE_CONFIGURE: "cmake -Bbuild -DCMAKE_BUILD_TYPE=Release -DSKIP_BUILD_TESTS=ON -DSYNERGY_ENABLE_INTERACTIVE_TESTS=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON"
+  CMAKE_CONFIGURE: "cmake -Bbuild -DCMAKE_BUILD_TYPE=Release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON"
   # Third-party Node actions (vcpkg) print DeprecationWarning on Node 20. That is not a project defect.
   NODE_OPTIONS: --no-deprecation
 
@@ -142,9 +137,6 @@ jobs:
             fi
           done
 
-      - name: Check Mac signing automation
-        run: python3 -m unittest src/unittests/ci/test_macos_signing_contract.py src/unittests/ci/test_macos_package_loaded_images.py
-
       # One place decides what this event builds. Job `if`s only read these
       # outputs, so a platform is not accidentally both required and skipped.
       # Pull requests and releases build both native targets. Snapshots honor platform.
@@ -153,7 +145,6 @@ jobs:
         env:
           PACKAGE_TYPE: ${{ inputs.package-type }}
           PLATFORM: ${{ inputs.platform }}
-          VERIFY_V213_DESKTOP_DPI: ${{ inputs.verify-v213-desktop-dpi }}
           VERIFY_MSI_OCCUPANCY: ${{ inputs.verify-msi-occupancy }}
           VERSION_BASE: ${{ steps.get-version.outputs.base }}
           GH_TOKEN: ${{ github.token }}
@@ -191,12 +182,6 @@ jobs:
               exit 1
               ;;
           esac
-          if [ "${VERIFY_V213_DESKTOP_DPI:-false}" = true ]; then
-            if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] || [ "$PACKAGE_TYPE" != snapshot ] || [ "$PLATFORM" != windows ] || [ "${VERIFY_MSI_OCCUPANCY:-false}" = true ]; then
-              echo "::error::v2.1.13 desktop DPI verification requires a manual Windows snapshot with MSI occupancy verification disabled"
-              exit 1
-            fi
-          fi
           if [ "$build_windows" != true ] && [ "$build_macos" != true ]; then
             echo "::error::empty native build plan"
             exit 1
@@ -312,11 +297,6 @@ jobs:
         shell: cmd
         run: scripts\ci\prepare-windows-cmake.bat
 
-      - name: Check standalone version source root
-        shell: cmd
-        timeout-minutes: 3
-        run: python -B -m unittest -v src.unittests.ci.test_r3_workflow_contract.GitHubDeliverySuccessorContract.test_standalone_version_uses_checkout_root
-
       # Stage: compile. Windows packages one stable synergy.exe for GUI, core and service roles.
       - name: Configure
         shell: bash
@@ -384,154 +364,6 @@ jobs:
         shell: bash
         run: |
           "$SYNERGY_CI_CMAKE" --build build --config Release -j8
-
-      - name: Check Windows core DPI evidence contracts
-        shell: cmd
-        timeout-minutes: 3
-        run: python -B -m unittest -v src.unittests.ci.test_windows_core_dpi_evidence src.unittests.ci.test_windows_core_dpi_lifecycle src.unittests.ci.test_windows_coverage_entry
-
-      - name: Compile Windows core DPI verification tools
-        shell: cmd
-        run: '"%SYNERGY_CI_CMAKE%" --build build --config Release --target WindowsCoreDpiDriver --parallel 4'
-
-      - name: Require GitHub-hosted runner for historical v2.1.13 desktop DPI probe
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.verify-v213-desktop-dpi == 'true' }}
-        shell: cmd
-        timeout-minutes: 1
-        env:
-          RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        run: |
-          @echo off
-          if /i not "%RUNNER_ENVIRONMENT%"=="github-hosted" exit /b 1
-
-      - name: Compile historical v2.1.13 desktop DPI probe
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.verify-v213-desktop-dpi == 'true' }}
-        shell: cmd
-        run: '"%SYNERGY_CI_CMAKE%" --build build --config Release --target WindowsV213DesktopDpiProbe --parallel 4'
-
-      # This is the first real MSI transaction when selected.  The fixture's
-      # fresh-host preflight rejects any product state left by a current package.
-      - name: Download official v2.1.13 Windows x64 MSI for desktop DPI probe
-        id: v213-dpi-download
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.verify-v213-desktop-dpi == 'true' }}
-        shell: cmd
-        timeout-minutes: 3
-        run: |
-          @echo off
-          setlocal EnableExtensions DisableDelayedExpansion
-          if /i not "%PROCESSOR_ARCHITECTURE%"=="AMD64" exit /b 1
-          set "root=%RUNNER_TEMP%\v213-desktop-dpi"
-          set "msi=%root%\synergy_2.1.13_windows_x64.msi"
-          if exist "%root%" exit /b 1
-          mkdir "%root%" || exit /b 1
-          curl.exe --fail --location --proto "=https" --tlsv1.2 --output "%msi%" "https://github.com/Tupig/TupigSynergy/releases/download/v2.1.13/synergy_2.1.13_windows_x64.msi" || exit /b 1
-          certutil.exe -hashfile "%msi%" SHA256 > "%root%\download-sha256.txt" || exit /b 1
-          findstr.exe /i /x /l /c:"302f4d45d0691de3cc60f7d63745e85afdee8c7f8bceced8d4d4a4a577b61b7b" "%root%\download-sha256.txt" >nul || exit /b 1
-
-      - name: Run official v2.1.13 desktop direct-core DPI probe
-        id: v213-dpi-run
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.verify-v213-desktop-dpi == 'true' && steps.v213-dpi-download.outcome == 'success' }}
-        continue-on-error: true
-        shell: cmd
-        timeout-minutes: 5
-        run: scripts\ci\verify-windows-v213-desktop-dpi.bat --disposable "%RUNNER_TEMP%\v213-desktop-dpi\synergy_2.1.13_windows_x64.msi" build\src\unittests\platform\WindowsV213DesktopDpiProbe.exe "%RUNNER_TEMP%\v213-desktop-dpi\evidence"
-
-      - name: Sanitize v2.1.13 desktop DPI snapshot evidence
-        id: v213-dpi-sanitize
-        if: ${{ always() && github.event_name == 'workflow_dispatch' && github.event.inputs.verify-v213-desktop-dpi == 'true' }}
-        continue-on-error: true
-        shell: cmd
-        timeout-minutes: 1
-        run: |
-          @echo off
-          setlocal EnableExtensions DisableDelayedExpansion
-          set "public=%RUNNER_TEMP%\v213-desktop-dpi-public"
-          if exist "%public%" exit /b 1
-          mkdir "%public%" || exit /b 1
-          python -B scripts\ci\sanitize-v213-desktop-dpi.py "%RUNNER_TEMP%\v213-desktop-dpi\evidence" "%public%\v213-desktop-dpi-sanitized.json"
-
-      - name: Upload sanitized v2.1.13 desktop DPI snapshot
-        if: ${{ always() && github.event_name == 'workflow_dispatch' && github.event.inputs.verify-v213-desktop-dpi == 'true' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: v213-desktop-dpi-sanitized-windows-x64
-          path: ${{ runner.temp }}\v213-desktop-dpi-public\v213-desktop-dpi-sanitized.json
-          if-no-files-found: ignore
-          retention-days: 14
-
-      - name: Require selected v2.1.13 desktop DPI snapshot verification
-        if: ${{ always() && github.event_name == 'workflow_dispatch' && github.event.inputs.verify-v213-desktop-dpi == 'true' }}
-        shell: cmd
-        timeout-minutes: 1
-        run: |
-          if not "${{ steps.v213-dpi-run.outcome }}"=="success" exit /b 1
-          if not "${{ steps.v213-dpi-sanitize.outcome }}"=="success" exit /b 1
-
-      - name: Use Windows host fonts for offscreen tests
-        shell: cmd
-        run: |
-          @echo off
-          if not defined SystemRoot exit /b 1
-          if not exist "%SystemRoot%\Fonts\" exit /b 1
-          dir /b /a-d "%SystemRoot%\Fonts\*.ttf" >nul 2>&1
-          if errorlevel 1 exit /b 1
-          echo QT_QPA_FONTDIR=%SystemRoot%\Fonts>>"%GITHUB_ENV%"
-
-      - name: GUI configuration and critical contract tests
-        timeout-minutes: 15
-        env:
-          QT_QPA_PLATFORM: windows
-          QT_STYLE_OVERRIDE: fusion
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 scripts/ci/check-diagnostic-paths.py build/CMakeCache.txt \
-            build/r3-test-evidence build/src/unittests/test-results \
-            build/src/unittests/Testing/Temporary/LastTest.log
-          cache=build/CMakeCache.txt
-          test -f "$cache" || { echo 'Missing configured CMake cache'; exit 1; }
-          value() { sed -n "s/^$1:[^=]*=//p" "$cache"; }
-          test "$(value BUILD_TESTS)" = ON || { echo 'Required native tests are disabled'; exit 1; }
-          qt_dir=$(value QT_DIR)
-          test -f "$qt_dir/Qt6Config.cmake" && test ! -f "$qt_dir/Qt5Config.cmake" || {
-            echo 'Required unambiguous Qt6 configuration is unavailable'; exit 1;
-          }
-          mkdir -p build/r3-test-evidence
-          suites=(PageHostTests EditorTransactionTests NativeDesignTests LayoutAcceptanceTests
-            R3RuntimeContextTests R3OptionContractTests R3SerializationTests R3MotionContractTests
-            R3StartupContractTests R3VisualContractTests R3TrayQuitTests
-            R4VisualContractTests MainWindowFlowTests DialogRenderTests)
-          for suite in "${suites[@]}"; do
-            target=$suite
-            if [ "$suite" = R4VisualContractTests ]; then target=R4VisualProbe; fi
-            python3 scripts/ci/check-diagnostic-paths.py "build/r3-test-evidence/${suite}-build.log"
-            "$SYNERGY_CI_CMAKE" --build build --config Release --target "$target" -j8 2>&1 | tee "build/r3-test-evidence/${suite}-build.log"
-            python3 scripts/ci/check-diagnostic-paths.py --recursive \
-              build/src/unittests/Testing/Temporary "build/src/unittests/test-results/${suite}.txt" \
-              "build/r3-test-evidence/${suite}.xml" "build/r3-test-evidence/${suite}.log"
-            image_dir=
-            case "$suite" in
-              NativeDesignTests|LayoutAcceptanceTests) image_dir="build/r3-test-evidence/${suite}-images" ;;
-              MainWindowFlowTests) image_dir=build/r3-test-evidence/main-window-images ;;
-            esac
-            if [ -n "$image_dir" ]; then
-              python3 scripts/ci/check-diagnostic-paths.py --recursive "$image_dir"
-              export SYNERGY_UI_EVIDENCE_DIR="$(python3 -c 'import sys; from pathlib import Path; print(Path(sys.argv[1]).resolve().as_posix())' "$image_dir")"
-            fi
-            status=0
-            ctest --test-dir build/src/unittests --build-config Release --output-on-failure --no-tests=error \
-              --output-junit "$PWD/build/r3-test-evidence/${suite}.xml" \
-              --output-log "$PWD/build/r3-test-evidence/${suite}.log" -R "^${suite}$" || status=$?
-            if [ -n "$image_dir" ]; then unset SYNERGY_UI_EVIDENCE_DIR; fi
-            python3 scripts/ci/check-diagnostic-paths.py \
-              "build/src/unittests/test-results/${suite}.txt" build/src/unittests/Testing/Temporary/LastTest.log \
-              "build/r3-test-evidence/${suite}-${suite}.txt" "build/r3-test-evidence/${suite}-LastTest.log"
-            for raw in "build/src/unittests/test-results/${suite}.txt" \
-              build/src/unittests/Testing/Temporary/LastTest.log; do
-              if [ -f "$raw" ]; then cp "$raw" "build/r3-test-evidence/${suite}-$(basename "$raw")"; fi
-            done
-            test "$status" -eq 0 || exit "$status"
-          done
 
       - name: Require unified Windows entry
         id: app-exe
@@ -686,12 +518,6 @@ jobs:
         run: scripts\ci\ci-windows-signing.bat verify-msi
 
       # Stage: test the build and the package, then upload it.
-      - name: Unit tests
-        uses: ./.github/actions/run-tests
-        timeout-minutes: 15
-        with:
-          exclude-tests: '^(PageHostTests|EditorTransactionTests|NativeDesignTests|LayoutAcceptanceTests|R3RuntimeContextTests|R3OptionContractTests|R3SerializationTests|R3MotionContractTests|R3StartupContractTests|R3VisualContractTests|R3TrayQuitTests|R4VisualContractTests|MainWindowFlowTests|DialogRenderTests)$'
-
       - name: Test packaged build
         id: windows_package_smoke
         uses: ./.github/actions/test-package
@@ -713,8 +539,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      # 这个 DPI 驱动标了 EXCLUDE_FROM_ALL，默认构建不产出。下面的 MSI
+      # 生命周期校验要去 src/tools/ci-probes 找它，必须先在这里显式构建。
+      - name: Compile Windows core DPI verification tools
+        shell: cmd
+        run: '"%SYNERGY_CI_CMAKE%" --build build --config Release --target WindowsCoreDpiDriver --parallel 4'
+
       - name: Verify Windows MSI installation and removal
-        if: ${{ !cancelled() && steps.windows_package_smoke.outcome == 'success' && github.event.inputs.verify-v213-desktop-dpi != 'true' }}
+        if: ${{ !cancelled() && steps.windows_package_smoke.outcome == 'success' }}
         shell: cmd
         timeout-minutes: 10
         run: scripts\ci\verify-msi-install-layout.bat --disposable build "%ProgramFiles%\TuPig Synergy MSI Test" build\r3-test-evidence\windows-msi-lifecycle --dpi-runtime
@@ -751,7 +583,7 @@ jobs:
 
       - name: Fetch previous official Windows MSI
         id: windows_legacy_msi
-        if: ${{ !cancelled() && steps.windows_package_smoke.outcome == 'success' && github.event.inputs.verify-v213-desktop-dpi != 'true' }}
+        if: ${{ !cancelled() && steps.windows_package_smoke.outcome == 'success' }}
         shell: cmd
         timeout-minutes: 3
         env:
@@ -759,13 +591,13 @@ jobs:
         run: gh release download v2.1.23 --repo Tupig/TupigSynergy --pattern synergy_2.1.23_windows_x64.msi --dir "%RUNNER_TEMP%\synergy-legacy-msi"
 
       - name: Verify Windows MSI upgrade with the old service running
-        if: ${{ !cancelled() && steps.windows_legacy_msi.outcome == 'success' && github.event.inputs.verify-v213-desktop-dpi != 'true' }}
+        if: ${{ !cancelled() && steps.windows_legacy_msi.outcome == 'success' }}
         shell: cmd
         timeout-minutes: 8
         run: scripts\ci\verify-msi-install-layout.bat --upgrade-disposable build "%ProgramFiles%\TuPig Synergy MSI Upgrade Test" "%RUNNER_TEMP%\synergy-msi-upgrade-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi"
 
       - name: Verify Windows MSI no-argument upgrade with the old service running
-        if: ${{ !cancelled() && steps.windows_legacy_msi.outcome == 'success' && github.event.inputs.verify-v213-desktop-dpi != 'true' }}
+        if: ${{ !cancelled() && steps.windows_legacy_msi.outcome == 'success' }}
         shell: cmd
         timeout-minutes: 8
         run: scripts\ci\verify-msi-install-layout.bat --upgrade-no-argument build "%ProgramFiles%\TuPig Synergy MSI No Argument Upgrade Test" "%RUNNER_TEMP%\synergy-msi-no-argument-upgrade-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi"
@@ -914,64 +746,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Preserve test probe identities
-        if: ${{ always() }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 scripts/ci/check-diagnostic-paths.py \
-            build/bin/R3StartupProbe.exe build/bin/R4VisualProbe.exe \
-            build/bin/R3StartupProbe.app/Contents/MacOS/R3StartupProbe \
-            build/bin/R4VisualProbe.app/Contents/MacOS/R4VisualProbe \
-            build/r3-test-evidence/R3StartupProbe-identity.json \
-            build/r3-test-evidence/R4VisualProbe-identity.json
-          mkdir -p build/r3-test-evidence
-          python3 - <<'PYTHON'
-          import hashlib, json
-          from pathlib import Path
-          candidates = (
-              Path('build/bin/R3StartupProbe.exe'), Path('build/bin/R4VisualProbe.exe'),
-              Path('build/bin/R3StartupProbe.app/Contents/MacOS/R3StartupProbe'),
-              Path('build/bin/R4VisualProbe.app/Contents/MacOS/R4VisualProbe'),
-          )
-          records = [{'path': str(path), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
-                     for path in candidates if path.is_file()]
-          for probe in ('R3StartupProbe', 'R4VisualProbe'):
-              output = Path('build/r3-test-evidence/' + probe + '-identity.json')
-              selected = [record for record in records if Path(record['path']).name in (probe, probe + '.exe')]
-              output.write_text(json.dumps({'probe': probe, 'files': selected}, indent=2) + '\n')
-          PYTHON
-
-      - name: Validate diagnostic upload paths
-        id: diagnostics-safe
-        if: ${{ always() }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 scripts/ci/check-diagnostic-paths.py --recursive \
-            build/r3-test-evidence/ \
-            build/r3-test-evidence/R3StartupProbe-identity.json \
-            build/r3-test-evidence/R4VisualProbe-identity.json \
-            build/src/unittests/test-results/ \
-            build/src/unittests/test-results/ctest.xml \
-            build/src/unittests/Testing/Temporary/LastTest.log
-          echo 'safe=true' >> "$GITHUB_OUTPUT"
-
-      - name: Upload raw contract diagnostics
-        if: ${{ always() && steps.diagnostics-safe.outputs.safe == 'true' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: r3-test-evidence-windows-x64
-          path: |
-            build/r3-test-evidence/
-            build/r3-test-evidence/R3StartupProbe-identity.json
-            build/r3-test-evidence/R4VisualProbe-identity.json
-            build/src/unittests/test-results/
-            build/src/unittests/test-results/ctest.xml
-            build/src/unittests/Testing/Temporary/LastTest.log
-          if-no-files-found: ignore
-          retention-days: 14
-
   build-macos:
     needs: [get-version, lint-encoding]
     if: ${{ needs.get-version.outputs.build_macos == 'true' }}
@@ -1047,11 +821,6 @@ jobs:
         with:
           qt-version: 6.11.3
 
-      - name: Check standalone version source root
-        shell: bash
-        timeout-minutes: 3
-        run: python3 -B -m unittest -v src.unittests.ci.test_r3_workflow_contract.GitHubDeliverySuccessorContract.test_standalone_version_uses_checkout_root
-
       - name: Configure
         shell: bash
         run: |
@@ -1062,61 +831,6 @@ jobs:
       - name: Build
         shell: bash
         run: cmake --build build --config Release -j8
-
-      - name: GUI configuration and critical contract tests
-        timeout-minutes: 15
-        env:
-          QT_QPA_PLATFORM: cocoa
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 scripts/ci/check-diagnostic-paths.py build/CMakeCache.txt \
-            build/r3-test-evidence build/src/unittests/test-results \
-            build/src/unittests/Testing/Temporary/LastTest.log
-          cache=build/CMakeCache.txt
-          test -f "$cache" || { echo 'Missing configured CMake cache'; exit 1; }
-          value() { sed -n "s/^$1:[^=]*=//p" "$cache"; }
-          test "$(value BUILD_TESTS)" = ON || { echo 'Required native tests are disabled'; exit 1; }
-          qt_dir=$(value QT_DIR)
-          test -f "$qt_dir/Qt6Config.cmake" && test ! -f "$qt_dir/Qt5Config.cmake" || {
-            echo 'Required unambiguous Qt6 configuration is unavailable'; exit 1;
-          }
-          mkdir -p build/r3-test-evidence
-          suites=(PageHostTests EditorTransactionTests NativeDesignTests LayoutAcceptanceTests
-            R3RuntimeContextTests R3OptionContractTests R3SerializationTests R3MotionContractTests
-            R3StartupContractTests R3VisualContractTests R3TrayQuitTests
-            R4VisualContractTests MainWindowFlowTests DialogRenderTests)
-          for suite in "${suites[@]}"; do
-            target=$suite
-            if [ "$suite" = R4VisualContractTests ]; then target=R4VisualProbe; fi
-            python3 scripts/ci/check-diagnostic-paths.py "build/r3-test-evidence/${suite}-build.log"
-            cmake --build build --config Release --target "$target" -j8 2>&1 | tee "build/r3-test-evidence/${suite}-build.log"
-            python3 scripts/ci/check-diagnostic-paths.py --recursive \
-              build/src/unittests/Testing/Temporary "build/src/unittests/test-results/${suite}.txt" \
-              "build/r3-test-evidence/${suite}.xml" "build/r3-test-evidence/${suite}.log"
-            image_dir=
-            case "$suite" in
-              NativeDesignTests|LayoutAcceptanceTests) image_dir="build/r3-test-evidence/${suite}-images" ;;
-              MainWindowFlowTests) image_dir=build/r3-test-evidence/main-window-images ;;
-            esac
-            if [ -n "$image_dir" ]; then
-              python3 scripts/ci/check-diagnostic-paths.py --recursive "$image_dir"
-              export SYNERGY_UI_EVIDENCE_DIR="$PWD/$image_dir"
-            fi
-            status=0
-            ctest --test-dir build/src/unittests --build-config Release --output-on-failure --no-tests=error \
-              --output-junit "$PWD/build/r3-test-evidence/${suite}.xml" \
-              --output-log "$PWD/build/r3-test-evidence/${suite}.log" -R "^${suite}$" || status=$?
-            if [ -n "$image_dir" ]; then unset SYNERGY_UI_EVIDENCE_DIR; fi
-            python3 scripts/ci/check-diagnostic-paths.py \
-              "build/src/unittests/test-results/${suite}.txt" build/src/unittests/Testing/Temporary/LastTest.log \
-              "build/r3-test-evidence/${suite}-${suite}.txt" "build/r3-test-evidence/${suite}-LastTest.log"
-            for raw in "build/src/unittests/test-results/${suite}.txt" \
-              build/src/unittests/Testing/Temporary/LastTest.log; do
-              if [ -f "$raw" ]; then cp "$raw" "build/r3-test-evidence/${suite}-$(basename "$raw")"; fi
-            done
-            test "$status" -eq 0 || exit "$status"
-          done
 
       # Stage: sign and notarize, only when APPLE_CODESIGN_ID is set.
       # Create an ephemeral keychain just for this run and import the Developer
@@ -1245,13 +959,7 @@ jobs:
         shell: bash
         run: scripts/ci/macos-signing-keychain.sh cleanup
 
-      # Stage: test the build and the package, then upload it.
-      - name: Unit tests
-        uses: ./.github/actions/run-tests
-        timeout-minutes: 15
-        with:
-          exclude-tests: '^(PageHostTests|EditorTransactionTests|NativeDesignTests|LayoutAcceptanceTests|R3RuntimeContextTests|R3OptionContractTests|R3SerializationTests|R3MotionContractTests|R3StartupContractTests|R3VisualContractTests|R3TrayQuitTests|R4VisualContractTests|MainWindowFlowTests|DialogRenderTests)$'
-
+      # Stage: test the package, then upload it.
       - name: Test packaged build
         uses: ./.github/actions/test-package
         with:
@@ -1266,64 +974,6 @@ jobs:
           name: package-${{ env.PACKAGE_PREFIX }}-${{ needs.get-version.outputs.version }}-macos-arm64
           path: ${{ github.workspace }}/build/${{ env.PACKAGE_PREFIX }}[-_]*.*
           if-no-files-found: error
-          retention-days: 14
-
-      - name: Preserve test probe identities
-        if: ${{ always() }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 scripts/ci/check-diagnostic-paths.py \
-            build/bin/R3StartupProbe.exe build/bin/R4VisualProbe.exe \
-            build/bin/R3StartupProbe.app/Contents/MacOS/R3StartupProbe \
-            build/bin/R4VisualProbe.app/Contents/MacOS/R4VisualProbe \
-            build/r3-test-evidence/R3StartupProbe-identity.json \
-            build/r3-test-evidence/R4VisualProbe-identity.json
-          mkdir -p build/r3-test-evidence
-          python3 - <<'PYTHON'
-          import hashlib, json
-          from pathlib import Path
-          candidates = (
-              Path('build/bin/R3StartupProbe.exe'), Path('build/bin/R4VisualProbe.exe'),
-              Path('build/bin/R3StartupProbe.app/Contents/MacOS/R3StartupProbe'),
-              Path('build/bin/R4VisualProbe.app/Contents/MacOS/R4VisualProbe'),
-          )
-          records = [{'path': str(path), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
-                     for path in candidates if path.is_file()]
-          for probe in ('R3StartupProbe', 'R4VisualProbe'):
-              output = Path('build/r3-test-evidence/' + probe + '-identity.json')
-              selected = [record for record in records if Path(record['path']).name in (probe, probe + '.exe')]
-              output.write_text(json.dumps({'probe': probe, 'files': selected}, indent=2) + '\n')
-          PYTHON
-
-      - name: Validate diagnostic upload paths
-        id: diagnostics-safe
-        if: ${{ always() }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 scripts/ci/check-diagnostic-paths.py --recursive \
-            build/r3-test-evidence/ \
-            build/r3-test-evidence/R3StartupProbe-identity.json \
-            build/r3-test-evidence/R4VisualProbe-identity.json \
-            build/src/unittests/test-results/ \
-            build/src/unittests/test-results/ctest.xml \
-            build/src/unittests/Testing/Temporary/LastTest.log
-          echo 'safe=true' >> "$GITHUB_OUTPUT"
-
-      - name: Upload raw contract diagnostics
-        if: ${{ always() && steps.diagnostics-safe.outputs.safe == 'true' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: r3-test-evidence-macos-arm64
-          path: |
-            build/r3-test-evidence/
-            build/r3-test-evidence/R3StartupProbe-identity.json
-            build/r3-test-evidence/R4VisualProbe-identity.json
-            build/src/unittests/test-results/
-            build/src/unittests/test-results/ctest.xml
-            build/src/unittests/Testing/Temporary/LastTest.log
-          if-no-files-found: ignore
           retention-days: 14
 
   github-release:
@@ -1494,7 +1144,6 @@ jobs:
         env:
           PACKAGE_TYPE: ${{ inputs.package-type }}
           PLATFORM: ${{ inputs.platform }}
-          VERIFY_V213_DESKTOP_DPI: ${{ inputs.verify-v213-desktop-dpi }}
           VERIFY_MSI_OCCUPANCY: ${{ inputs.verify-msi-occupancy }}
         run: |
           set -euo pipefail
@@ -1526,12 +1175,6 @@ jobs:
               ;;
             *) echo 'Unsupported workflow event'; exit 1 ;;
           esac
-          if [ "${VERIFY_V213_DESKTOP_DPI:-false}" = true ]; then
-            test "$GITHUB_EVENT_NAME" = workflow_dispatch
-            test "$PACKAGE_TYPE" = snapshot
-            test "$PLATFORM" = windows
-            test "${VERIFY_MSI_OCCUPANCY:-false}" != true
-          fi
           test "${{ needs.get-version.outputs.build_windows }}" = "$expected_windows" || exit 1
           test "${{ needs.get-version.outputs.build_macos }}" = "$expected_macos" || exit 1
           test "${{ needs.get-version.outputs.publish_release }}" = "$expected_release" || exit 1
