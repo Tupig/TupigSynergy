@@ -539,6 +539,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      # The DPI driver is EXCLUDE_FROM_ALL, so the MSI lifecycle step below can
+      # only find it under src/tools/ci-probes after this explicit build.
+      - name: Compile Windows core DPI verification tools
+        shell: cmd
+        run: '"%SYNERGY_CI_CMAKE%" --build build --config Release --target WindowsCoreDpiDriver --parallel 4'
+
       - name: Verify Windows MSI installation and removal
         if: ${{ !cancelled() && steps.windows_package_smoke.outcome == 'success' }}
         shell: cmd
