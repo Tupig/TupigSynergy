@@ -72,9 +72,15 @@
       <!-- Copy the legacy %ProgramData% settings into the new layout before
            StageDataRemoval moves those files to a backup. PrepareLegacyMigration
            stages the install root as CustomActionData for the deferred SYSTEM
-           copy; a plain new install has no legacy directory and is a no-op. -->
-      <Custom Action="PrepareLegacyMigration" After="PrepareDataRemoval" Condition="NOT Installed" />
-      <Custom Action="MigrateLegacyData" After="PrepareLegacyMigration" Condition="NOT Installed" />
+           copy; a plain new install has no legacy directory and is a no-op.
+           Both use an explicit sequence number: a deferred action is only valid
+           between InstallInitialize (1500) and InstallFinalize (6600), so it
+           cannot be anchored on SynergyGuardInstallRoot (1050), and anchoring on
+           a conditional action such as PrepareDataRemoval fails with MSI error
+           2762 whenever that condition is false. 3400/3401 sit just before
+           RemoveFiles, so the copy still precedes the data removal. -->
+      <Custom Action="PrepareLegacyMigration" Sequence="3400" Condition="NOT Installed" />
+      <Custom Action="MigrateLegacyData" Sequence="3401" Condition="NOT Installed" />
       <Custom Action="StageDataRemoval" Before="RemoveFiles" Condition="StageDataRemoval" />
       <Custom Action="CommitDataRemoval" Before="InstallFinalize" Condition="CommitDataRemoval" />
     </InstallExecuteSequence>
