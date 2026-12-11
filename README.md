@@ -231,8 +231,8 @@ TuPig Synergy (repo root / 仓库根目录)
 ├── src/                        # Source / 源码
 │   ├── apps/                   # core, daemon, gui, and res/ branding / 入口与 res/ 品牌资源
 │   ├── lib/                    # 10 libraries / 10 个库（app 为应用库）
-│   ├── translations/           # Qt .ts files / Qt .ts 翻译
-│   └── unittests/              # Qt Test cases / Qt Test 用例
+│   ├── tools/ci-probes/        # Windows installer probes (CI only) / Windows 安装探针（仅 CI）
+│   └── translations/           # Qt .ts files / Qt .ts 翻译
 ├── vcpkg.json                  # vcpkg manifest / vcpkg 依赖清单
 ├── CMakeLists.txt              # Root build file / 根构建文件
 ├── CMakePresets.json           # Per-platform presets / 各平台预设

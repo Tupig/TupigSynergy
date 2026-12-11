@@ -58,9 +58,8 @@ Code standards:
   skipped directories, and `on_violation` (`fail` or `warn`) are in
   [`scripts/ci/encoding-check.json`](../scripts/ci/encoding-check.json).
   The reference is [Source encoding](../docs/build.md#source-encoding).
-- Tests: Qt Test + CTest. From a Windows Release build,
-  `ctest --test-dir build/src/unittests -C Release --output-on-failure`.
-  Linux and macOS omit `-C Release`. `ctest --test-dir build` finds nothing.
+- Tests: the test suite is not tracked in this repository. Run it locally from
+  your own checkout before opening a pull request.
 - Commits: one logical change per commit, on a feature or fix branch, using the
   types above. Do not commit straight to `main`.
 - Windows automation is `.bat` only — no `.ps1` anywhere (AGENTS R1).
@@ -85,7 +84,7 @@ PR checklist:
 - [ ] Commits follow Conventional Commits, with a Chinese subject
 - [ ] Code passes `clang-format`
 - [ ] `python3 scripts/ci/check-encoding.py` passes
-- [ ] Tests pass (`ctest --test-dir build/src/unittests`, plus `-C Release` on Windows)
+- [ ] Tests run and pass locally
 - [ ] Docs and GitHub Issues updated if user-facing behavior changed
 
 ---
@@ -133,9 +132,7 @@ chore: 其余仓库杂务
   `on_violation`（`fail` 或 `warn`）写在
   [`scripts/ci/encoding-check.json`](../scripts/ci/encoding-check.json)。
   说明见 [源码编码](../docs/build.md#源码编码)。
-- 测试：Qt Test + CTest。Windows Release 构建使用
-  `ctest --test-dir build/src/unittests -C Release --output-on-failure`。
-  Linux 与 macOS 去掉 `-C Release`。`ctest --test-dir build` 找不到用例。
+- 测试：测试套件不入库，提交 PR 前请在你自己的检出里本地跑一遍。
 - 提交：一提交一事，放在功能或修复分支上，类型见上一节。不要直接提交到 `main`。
 - Windows 自动化脚本只允许 `.bat` —— 全仓库禁止 `.ps1`（AGENTS R1）。
 
@@ -157,5 +154,5 @@ PR 检查清单：
 - [ ] 提交遵循 Conventional Commits，标题为中文
 - [ ] 代码通过 `clang-format`
 - [ ] `python3 scripts/ci/check-encoding.py` 通过
-- [ ] 测试全部通过（`ctest --test-dir build/src/unittests`，Windows 加 `-C Release`）
+- [ ] 本地跑过测试且全部通过
 - [ ] 用户可见行为有变化时同步更新文档与 GitHub Issues

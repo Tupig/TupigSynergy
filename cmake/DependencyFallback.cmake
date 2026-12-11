@@ -13,8 +13,7 @@
 #
 # 若探测到的 Qt6 版本低于 REQUIRED_QT_VERSION（debian-12 / ubuntu-24.04 自带
 # 6.4.x，项目下限 6.7.0），回退探测 Qt5 而不是硬失败——这些发行版的 qtbase5-dev
-# 可用，且 Qt5 路径已由 rocky CI 腿覆盖。回退后须同步关闭依赖 Qt6 Test 的测试
-# （矩阵对该腿传 -DBUILD_TESTS=OFF）。
+# 可用，且 Qt5 路径已由 rocky CI 腿覆盖。
 macro(find_qt_with_fallback)
   find_package(QT NAMES Qt6 Qt5 QUIET COMPONENTS Core Widgets Network)
   if(QT_FOUND AND QT_VERSION_MAJOR EQUAL 6 AND QT_VERSION VERSION_LESS "${REQUIRED_QT_VERSION}")

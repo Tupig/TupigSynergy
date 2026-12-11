@@ -31,12 +31,11 @@ else()
 endif()
 add_compile_definitions(SYNERGY_DISPLAY_NAME="${SYNERGY_DISPLAY_NAME}")
 
-# Core flavor seeds headless-build defaults (no GUI, no tests, no installer).
+# Core flavor seeds headless-build defaults (no GUI, no installer).
 # No `FORCE` on the cache writes: the seed only fills empty slots, so a user
 # passing -DBUILD_GUI=ON alongside the flavor flag still wins.
 if(SYNERGY_CORE_FLAVOR)
   set(BUILD_GUI OFF CACHE BOOL "Build GUI")
-  set(BUILD_TESTS OFF CACHE BOOL "Build tests")
   set(BUILD_INSTALLER OFF CACHE BOOL "Build installer")
   # On macOS the core normally nests into the GUI .app bundle
   # ($<TARGET_BUNDLE_CONTENT_DIR:Synergy>), but with BUILD_GUI=OFF that target
@@ -44,10 +43,6 @@ if(SYNERGY_CORE_FLAVOR)
   # binary directly, so disable the bundle too.
   set(BUILD_OSX_BUNDLE OFF CACHE BOOL "Build mac os bundle")
 endif()
-
-# Don't run unit tests as part of the build. Devs can opt back in with
-# -DSKIP_BUILD_TESTS=OFF if they want post-build ctest invocation.
-set(SKIP_BUILD_TESTS ON CACHE BOOL "Skip build time test")
 
 # Resource paths consumed by src/lib/app/gui/CMakeLists.txt.
 set(GUI_RES_DIR "${CMAKE_SOURCE_DIR}/src/apps/res/branding")

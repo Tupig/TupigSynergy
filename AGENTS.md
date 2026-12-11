@@ -57,11 +57,12 @@ The current tree is normative for new files:
 - `src/lib/` — libraries: `arch/`, `base/`, `client/`, `common/`, `gui/`, `io/`,
   `net/`, `platform/`, `server/`, and `app/` (including the TuPig `gui/` and `hooks/`).
   Threading code lives under `base/mt/`.
-- `src/unittests/` — tests by module, including `app/`, `gui/`, and `base/mt/`.
+- `src/tools/ci-probes/` — Windows installer-acceptance probes. Built only when a
+  CI step names the target; never part of a default build or the MSI payload.
 - `src/translations/` — application translations.
 - `cmake/` — CMake modules (`Synergy.cmake`, `Version.cmake`, …); `deploy/` — packaging;
   `scripts/` — user entry points, with `scripts/ci/` for CI-only helpers and tooling such
-  as SonarQube and the test-settings sample.
+  as SonarQube.
 - `extra/` no longer exists — do not reintroduce it; put assets at the location above
   that owns them.
 
@@ -115,11 +116,12 @@ release builds and for every local build. The exception carries three requiremen
    `scripts/build.bat release` (the runtime block in `CMakeLists.txt` derives the CRT from the
    triplet).
 
-### Interactive test safety
+### Test suite
 
-Review host side effects before registering new tests. Default CTest execution must not inject real input or replace the live system clipboard. `SYNERGY_ENABLE_INTERACTIVE_TESTS` defaults to `OFF`: keep `OSXKeyStateTests`, `OSXClipboardTests`, `MSWindowsClipboardTests`, and X11's `XWindowsClipboardTests` registered and built when available, but set their CTest `DISABLED` property. The first injects keys into the focused application; the clipboard targets clear/replace clipboard contents or change X11 selection ownership. Keep pure Windows conversion, DropData, key-state and policy tests enabled. Report disabled targets as `Disabled` / `Not Run`, separately from passes.
-
-Explicit `-DSYNERGY_ENABLE_INTERACTIVE_TESTS=ON` is reserved for a disposable test environment; native CI sets it in the common Configure command. Do not infer consent from CI environment variables, grant OS permissions, or treat opt-in as hardware/secure-desktop acceptance. Direct test-executable invocation bypasses this CTest safeguard.
+The test suite is not tracked in this repository: no build target, CI job or
+document may reference test sources or a test directory. Run tests from your own
+local checkout. Commit messages, code comments and documentation must not
+describe local test runs.
 
 ### Package runtime completeness (RPACKAGE)
 
@@ -217,10 +219,11 @@ This section is the authoritative list. The following are deliberate, not defect
   （`res/branding`、`res/icons`）。
 - `src/lib/` —— 库：`arch/`、`base/`、`client/`、`common/`、`gui/`、`io/`、`net/`、
   `platform/`、`server/`，以及 `app/`（包含 TuPig 的 `gui/` 和 `hooks/`）。线程相关代码放在 `base/mt/`。
-- `src/unittests/` —— 按模块组织测试，包括 `app/`、`gui/` 和 `base/mt/`。
+- `src/tools/ci-probes/` —— Windows 安装验收探针。只有 CI 步骤显式指定目标时才编译，
+  不进入默认构建，也不进 MSI 载荷。
 - `src/translations/` —— 应用翻译文件。
 - `cmake/` —— CMake 模块（`Synergy.cmake`、`Version.cmake` 等）；`deploy/` —— 打包；
-  `scripts/` —— 用户入口，CI 专用辅助脚本及 SonarQube、测试样例等工具配置放 `scripts/ci/`。
+  `scripts/` —— 用户入口，CI 专用辅助脚本及 SonarQube 等工具配置放 `scripts/ci/`。
 - `extra/` 已不存在 —— 不要恢复；资源放到上述真正拥有它的位置。
 
 ### 构建与依赖策略
@@ -264,11 +267,10 @@ manifest 仍是发布构建与所有本地构建的唯一真源。该例外附�
    CI 的 Windows 腿从不覆盖 `/MT`。该路径请用本地 `scripts\build.bat release` 验证
    （运行库由 `CMakeLists.txt` 的运行库块依据 triplet 推导）。
 
-### 交互测试安全
+### 测试套件
 
-注册新测试前须审查宿主副作用。默认 CTest 不得注入真实输入或替换用户实时系统剪贴板。`SYNERGY_ENABLE_INTERACTIVE_TESTS` 默认 `OFF`：当前平台存在的 `OSXKeyStateTests`、`OSXClipboardTests`、`MSWindowsClipboardTests` 及 X11 的 `XWindowsClipboardTests` 仍注册并编译，但设置 CTest `DISABLED` 属性。第一个会向焦点应用注入按键；剪贴板目标会清空/替换内容或改变 X11 selection 所有权。纯 Windows 转换、DropData、键状态和策略测试保持启用。禁用目标按 `Disabled` / `Not Run` 单独报告，不计为通过。
-
-仅在一次性测试环境中显式设置 `-DSYNERGY_ENABLE_INTERACTIVE_TESTS=ON`；原生 CI 在公共 Configure 命令中设置。不得根据 CI 环境变量猜测同意、授予系统权限，或将开启选项当作硬件/安全桌面验收。直接运行测试程序会绕过这层 CTest 保护。
+测试套件不入库：任何构建目标、CI 作业或文档都不得引用测试源码或测试目录。
+请在你自己的本地检出里跑测试。提交信息、代码注释和文档都不得描述本机测试过程。
 
 ### 打包运行依赖完整性（RPACKAGE）
 

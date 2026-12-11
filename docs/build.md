@@ -31,17 +31,10 @@ arm64 must pass their builds, contracts and extracted-payload audits. All packag
 uploaded to a new draft before it is made public. No published code/tag/assets are replaced;
 a later source fix needs a newly committed version and new tag.
 
-The 14 critical R2/R3/R4 and real-window contracts build and run explicitly with exact CTest
-names and `--no-tests=error`. The remaining complete native suite excludes those already run.
-Both test steps have a 15-minute budget. `r3-test-evidence-*` is uploaded even after failure,
-including per-suite logs/JUnit, Qt text, the remaining-suite `ctest.xml` and probe identities.
-Diagnostic probes are never installed or selected by the `package-*` release artifact glob.
-Diagnostic cache reads, tee/CTest outputs, raw copies and fixed probe hashes/writes use the
-metadata-only `scripts/ci/check-diagnostic-paths.py` guard before use. Before upload, all declared
-paths and directory descendants are checked again; only a successful check enables the always-run
-upload. Links, Windows reparse points, special files and workspace escapes are refused. Missing
-outputs remain valid for early-failure diagnostics. These checks do not provide atomic protection
-against active concurrent filesystem replacement.
+CI builds no test binaries and runs no CTest suite. The Windows
+installer-acceptance probes under `src/tools/ci-probes` are the only executables that a
+CI step builds explicitly; they are never installed and never match the `package-*`
+release artifact glob.
 Only Windows x64 and macOS arm64 are built on GitHub; no Linux job or additional architecture is scheduled.
 
 Normal builds and `app_translations` only run lrelease on the reviewed `.ts` inputs, generating
@@ -140,8 +133,8 @@ Those builds run on GitHub-hosted runners. Qt and OpenSSL are downloaded there, 
 ### Source responsibilities
 
 The entry points remain `setup.bat` and `scripts/build.{bat,sh}`. Runtime code stays under
-`src/lib`, applications and packaging assets under `src/apps` and `deploy`, and tests mirror
-the owning library under `src/unittests`.
+`src/lib`, applications and packaging assets under `src/apps` and `deploy`, and CI-only
+installer probes under `src/tools/ci-probes`.
 
 - `server/config/` owns configuration parsing, action syntax, link cells, serialization and read context;
   `server/Config.h` remains the public model interface.
@@ -166,20 +159,15 @@ The following components are enabled by default:
 - ✅ TuPig Synergy (`synergy.exe` on Windows; `synergy` on Linux; `TuPig Synergy.app` on macOS)
 - ✅ Windows core and service roles through `synergy.exe --core` and `synergy.exe --service`
 - ✅ Separate core helper on macOS and Linux (`synergy-core`)
-- ✅ Build-time Unit Tests (Qt Test + CTest)
 
 ### CMake Configuration Options
 
 | Option | Description | Default |
 |--------|-------------|---------|
 | `BUILD_GUI` | Build the Qt GUI | `ON` |
-| `BUILD_TESTS` | Build unit tests | `ON` |
 | `BUILD_INSTALLER` | Build platform installers | `ON` |
 | `BUILD_X11_SUPPORT` | Build X11 backend (Linux/BSD) | `ON` |
 | `BUILD_OSX_BUNDLE` | Build macOS `.app` bundle | `ON` |
-| `SKIP_BUILD_TESTS` | Skip tests during build | `ON` |
-| `SYNERGY_ENABLE_INTERACTIVE_TESTS` | Enable tests that inject input or change the system clipboard | `OFF` |
-| `ENABLE_COVERAGE` | Enable code coverage reports | `OFF` |
 | `CLEAN_TRS` | Remove obsolete translation strings | `OFF` |
 | `SYNERGY_CORE_FLAVOR` | Build as "TuPig Synergy Core"; seeds headless defaults (GUI/tests/installer off) | `OFF` |
 | `APPLE_CODESIGN_DEV` | Apple Developer code-sign identity (cache variable, not an `option()`) | unset |
@@ -416,7 +404,6 @@ the package it names and run the script again. Downloads already in
 ```bash
 cmake --preset linux-asan-build && cmake --build --preset linux-asan-build
 cmake --preset linux-tsan-build && cmake --build --preset linux-tsan-build
-cmake --preset linux-coverage-build && cmake --build --preset linux-coverage-build
 ```
 
 Windows ASan is preset `windows-msvc-asan`. It uses the dynamic-CRT triplet `x64-windows` because MSVC ASan requires `/MD`. There is no MemorySanitizer preset.
@@ -432,23 +419,9 @@ cmake -S . -B build \
 
 ### 🧪 Testing
 
-Tests are registered under `src/unittests`, so `ctest --test-dir build` reports that no tests were found. `BUILD_TESTS` defaults to `ON` (the test binaries are compiled). `SKIP_BUILD_TESTS` defaults to `ON`, which only skips running them at the end of the build.
-
-`SYNERGY_ENABLE_INTERACTIVE_TESTS` defaults to `OFF`. CTest keeps the available interactive targets registered and built, but reports them as `Disabled` / `Not Run`; count them separately from passing tests. The exact targets are `OSXKeyStateTests` (real key injection into the focused application), `OSXClipboardTests` and `MSWindowsClipboardTests` (replace or clear the system clipboard), and `XWindowsClipboardTests` when X11 is enabled (changes X11 clipboard selection ownership). Pure Windows conversion, DropData, key-state and policy tests remain enabled. `SKIP_BUILD_TESTS` does not opt into interactive targets.
-
-Only a disposable test environment should explicitly configure `-DSYNERGY_ENABLE_INTERACTIVE_TESTS=ON`; the shared native CI Configure command does this. The option does not derive its value from `CI` or `GITHUB_ACTIONS`, and an explicit `OFF` remains off. Opting in permits these side effects; it does not grant macOS permissions or establish secure-desktop, hardware or multi-machine acceptance. Directly launching a test executable bypasses CTest's disabled property. Review new tests for host side effects before registering them.
-
-```bash
-# Windows (Visual Studio preset)
-ctest --test-dir build/src/unittests -C Release --output-on-failure
-
-# Linux / macOS (Ninja)
-ctest --test-dir build/src/unittests --output-on-failure
-
-ctest --test-dir build/src/unittests -C Release -R "ClipboardTests" --output-on-failure
-```
-
-Pass `-DSKIP_BUILD_TESTS=OFF` to run that ctest invocation automatically after the build. Coverage uses preset `linux-coverage-build`.
+The test suite is not tracked in this repository. No build target, CI job or
+document references test sources, and no default build compiles test binaries.
+Run tests from your own local checkout.
 
 ---
 
@@ -546,13 +519,9 @@ Windows CI 将已核验的 CMake 4.3.4 Windows amd64 wheel 解包到 runner 临�
 重跑不覆盖它。Windows x64与macOS arm64必须构建、契约和解包载荷审计全部成功，才把完整资产上传
 新草稿并最后公开。不替换已发布代码/标签/资产；后续源码修正须提交新版本并使用新标签。
 
-14项关键R2/R3/R4与真实窗口契约均显式构建，按准确CTest名称执行并禁止空测试成功；其余完整
-原生套件排除已经执行的关键项，两类测试步骤各15分钟。失败后仍上传 `r3-test-evidence-*`，包括
-逐套件日志/JUnit、Qt文本、剩余套件 `ctest.xml` 及探针身份。探针不安装、不进入 `package-*`
-发布资产。cache读取、tee/CTest输出、raw复制及固定探针hash/写入前统一调用只检查元数据的
-`scripts/ci/check-diagnostic-paths.py`；上传前再次核全部声明路径及目录后代，只有成功后才允许始终运行的
-上传步骤。链接、Windows reparse、特殊文件与越出工作区路径均拒绝；早期失败的缺失输出允许。
-该检查不提供针对主动并发文件系统替换的原子保证。GitHub仅构建Windows x64和macOS arm64，不调度Linux或其他架构；绿灯仅证明记录中的编译/检查范围，不代表真实输入或硬件验收。
+CI 不编译测试程序，也不运行任何 CTest 套件。`src/tools/ci-probes` 下的 Windows 安装验收探针
+是 CI 步骤唯一显式构建的可执行程序；它们不安装，也不匹配 `package-*` 发布资产。
+GitHub仅构建Windows x64和macOS arm64，不调度Linux或其他架构；绿灯仅证明记录中的编译/检查范围，不代表真实输入或硬件验收。
 
 普通构建及 `app_translations` 仅用lrelease编译已审核 `.ts`，在构建目录生成 `.qm`。需要有意更新
 翻译源时，运行 `cmake --build build --target update_translations`，审核所有目录变化并完成中文，
@@ -638,7 +607,7 @@ macOS 与 Linux 的 vcpkg overlay 使用平台系统运行库（`VCPKG_CRT_LINKA
 ### 源码职责划分
 
 入口保持为 `setup.bat` 和 `scripts/build.{bat,sh}`。运行时代码放在 `src/lib`，应用与打包资源分别放在
-`src/apps` 和 `deploy`，测试在 `src/unittests` 按所属库分组。
+`src/apps` 和 `deploy`，仅 CI 使用的安装探针放在 `src/tools/ci-probes`。
 
 - `server/config/` 分别负责配置解析、动作语法、连接单元、序列化与读取上下文；`server/Config.h` 仍是公开模型接口。
 - `ServerInput.cpp`、`ServerSwitching.cpp` 和 `ServerClipboard.cpp` 将输入派发、屏幕切换、剪贴板与文件传输
@@ -656,20 +625,15 @@ CMake 显式列出每个编译单元。拆分源码时必须保留平台条件�
 - ✅ TuPig Synergy（Windows 为 `synergy.exe`，Linux 为 `synergy`，macOS 为 `TuPig Synergy.app`）
 - ✅ Windows 核心与服务角色：`synergy.exe --core`、`synergy.exe --service`
 - ✅ macOS 与 Linux 的独立核心 helper（`synergy-core`）
-- ✅ 编译时单元测试 (Qt Test + CTest)
 
 ### CMake 配置选项
 
 | 选项 | 说明 | 默认值 |
 |------|------|--------|
 | `BUILD_GUI` | 编译 Qt GUI | `ON` |
-| `BUILD_TESTS` | 编译单元测试 | `ON` |
 | `BUILD_INSTALLER` | 编译平台安装包 | `ON` |
 | `BUILD_X11_SUPPORT` | 编译 X11 后端 (Linux/BSD) | `ON` |
 | `BUILD_OSX_BUNDLE` | 编译 macOS `.app` 包 | `ON` |
-| `SKIP_BUILD_TESTS` | 跳过编译时测试 | `ON` |
-| `SYNERGY_ENABLE_INTERACTIVE_TESTS` | 启用注入真实输入或改变系统剪贴板的测试 | `OFF` |
-| `ENABLE_COVERAGE` | 启用代码覆盖率报告 | `OFF` |
 | `CLEAN_TRS` | 清理翻译文件中过时字符串 | `OFF` |
 | `SYNERGY_CORE_FLAVOR` | 以 “TuPig Synergy Core” 构建；同时将 GUI/测试/安装包默认置为关闭（无界面构建） | `OFF` |
 | `APPLE_CODESIGN_DEV` | Apple 开发者代码签名身份（缓存变量，非 `option()`） | 未设置 |
@@ -852,7 +816,6 @@ sudo pacman -S \
 ```bash
 cmake --preset linux-asan-build && cmake --build --preset linux-asan-build
 cmake --preset linux-tsan-build && cmake --build --preset linux-tsan-build
-cmake --preset linux-coverage-build && cmake --build --preset linux-coverage-build
 ```
 
 Windows ASan 使用预设 `windows-msvc-asan`。它改用动态 CRT triplet `x64-windows`，因为 MSVC ASan 需要 `/MD`。没有 MemorySanitizer 预设。
@@ -868,23 +831,8 @@ cmake -S . -B build \
 
 ### 🧪 测试
 
-测试注册在 `src/unittests`，所以 `ctest --test-dir build` 会报找不到测试。`BUILD_TESTS` 默认 `ON`（会编译测试程序）。`SKIP_BUILD_TESTS` 默认 `ON`，只是不在构建结束时自动跑它们。
-
-`SYNERGY_ENABLE_INTERACTIVE_TESTS` 默认 `OFF`。CTest 仍注册并编译当前平台存在的交互目标，但将其报告为 `Disabled` / `Not Run`，须与通过的测试分开计数。精确范围为 `OSXKeyStateTests`（向当前焦点应用注入真实按键）、`OSXClipboardTests` 与 `MSWindowsClipboardTests`（替换或清空系统剪贴板），以及启用 X11 时的 `XWindowsClipboardTests`（改变 X11 剪贴板 selection 所有权）。纯 Windows 转换、DropData、键状态和策略测试保持启用。`SKIP_BUILD_TESTS` 不会启用交互目标。
-
-仅在一次性测试环境中显式配置 `-DSYNERGY_ENABLE_INTERACTIVE_TESTS=ON`；原生 CI 的公共 Configure 命令已这样处理。选项不会根据 `CI` 或 `GITHUB_ACTIONS` 自动开启，显式 `OFF` 保持关闭。开启即允许上述副作用，不会授予 macOS 权限，也不代表安全桌面、硬件或多机验收通过。直接启动测试程序会绕过 CTest 的禁用属性。注册新测试前须检查宿主副作用。
-
-```bash
-# Windows（Visual Studio 预设）
-ctest --test-dir build/src/unittests -C Release --output-on-failure
-
-# Linux / macOS（Ninja）
-ctest --test-dir build/src/unittests --output-on-failure
-
-ctest --test-dir build/src/unittests -C Release -R "ClipboardTests" --output-on-failure
-```
-
-加上 `-DSKIP_BUILD_TESTS=OFF` 会在构建结束后自动跑上述 ctest。覆盖率使用预设 `linux-coverage-build`。
+测试套件不入库。没有任何构建目标、CI 作业或文档引用测试源码，默认构建也不编译测试程序。
+请在你自己的本地检出里跑测试。
 
 ---
 
@@ -977,8 +925,7 @@ The `*-release` presets set `SYNERGY_VERSION_RELEASE=ON`, so the version string 
 
 Both scripts accept only `release`: every vcpkg overlay triplet in this repository sets
 `VCPKG_BUILD_TYPE release`, so a Debug configuration cannot link the dependencies. For
-instrumented builds use the diagnostics presets (`linux-asan-build` / `linux-tsan-build` /
-`linux-coverage-build`).
+instrumented builds use the diagnostics presets (`linux-asan-build` / `linux-tsan-build`).
 
 Both scripts call `scripts/bootstrap-vcpkg.{bat,sh}`, which clones the repository-local vcpkg into
 `vendor/vcpkg`, checks out the baseline pinned by `builtin-baseline` in `vcpkg.json`, and bootstraps
@@ -991,7 +938,7 @@ duplicated in the scripts.
 
 两个脚本都只接受 `release`：本仓库所有 vcpkg overlay triplet 均设置
 `VCPKG_BUILD_TYPE release`，Debug 配置无法链接依赖。需要插桩构建请使用诊断预设
-（`linux-asan-build` / `linux-tsan-build` / `linux-coverage-build`）。
+（`linux-asan-build` / `linux-tsan-build`）。
 
 > **Windows prerequisite / Windows 前置条件**: a C++ toolchain (Visual Studio 2022 or 2026 Build Tools with
 > the "Desktop development with C++" workload), CMake 3.25+ and Git. Run `setup.bat` once to install
@@ -1010,7 +957,7 @@ duplicated in the scripts.
 | `windows-msvc-2026`, `windows-msvc-2026-release` | Windows x64, Visual Studio 2026, static triplet. `scripts\build.bat` selects this when VS 2026 is the newest install. |
 | `linux`, `linux-release` | Linux x64, Ninja, static triplet |
 | `macos`, `macos-release` | macOS arm64, Ninja, static triplet |
-| `linux-asan-build`, `linux-tsan-build`, `linux-coverage-build` | Linux diagnostics (`RelWithDebInfo` + `-O1`) / Linux 诊断构建 |
+| `linux-asan-build`, `linux-tsan-build` | Linux diagnostics (`RelWithDebInfo` + `-O1`) / Linux 诊断构建 |
 
 ```bash
 # List presets / 列出预设
