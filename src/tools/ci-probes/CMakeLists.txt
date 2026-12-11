@@ -7,7 +7,10 @@
 # （scripts/ci/verify-msi-install-layout.bat 和 run-windows-core-dpi.py）在安装完
 # 包之后显式调用它们，用来读回 MSI 的实际状态。
 #
-# 全部 EXCLUDE_FROM_ALL：默认构建不编译，只有 CI 显式 --target 时才产出。
+# 除 WindowsMsiAccessProbe 外全部 EXCLUDE_FROM_ALL：默认构建不编译，CI 显式
+# --target 时才产出。WindowsMsiAccessProbe 是例外，见其定义处的说明。
+#
+# 整个目录只在 Windows 上参与构建。
 
 if(NOT WIN32)
   return()
@@ -39,7 +42,9 @@ target_compile_definitions(WindowsMsiOccupancyProbe PRIVATE NOMINMAX UNICODE _UN
 target_link_libraries(WindowsMsiOccupancyProbe PRIVATE Qt::Core msi rstrtmgr user32)
 
 # 一次性 MSI 校验脚本在安装完成后显式调用该可执行文件。
-add_executable(WindowsMsiAccessProbe EXCLUDE_FROM_ALL WindowsMsiAccessProbe.cpp)
+# 不带 EXCLUDE_FROM_ALL：CI 的 MSI 生命周期步骤直接调用它，没有单独的 --target 构建步骤，
+# 只能随主构建产出。
+add_executable(WindowsMsiAccessProbe WindowsMsiAccessProbe.cpp)
 set_target_properties(WindowsMsiAccessProbe PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${ci_probe_output_dir}")
 target_link_libraries(WindowsMsiAccessProbe PRIVATE advapi32 bcrypt netapi32)
