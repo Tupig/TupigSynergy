@@ -515,16 +515,18 @@ rem The grant has to be in place before the legacy installer creates the
 rem install root, because a folder only inherits from its parent when it is
 rem created.
 :prepare_permissive_volume
+rem %%~dpD keeps the trailing separator, which icacls reads as part of the
+rem path, so the trailing dot drops it the way the other fixtures do it.
 for %%D in ("%install_root%") do set "permissive_parent=%%~dpD"
 if "%permissive_parent%"=="%install_root%\" goto :permissive_failed
-if exist "%permissive_parent%" rd "%permissive_parent%" >nul 2>&1
+if exist "%permissive_parent%" rd /s /q "%permissive_parent%" >nul 2>&1
 mkdir "%permissive_parent%" || goto :permissive_failed
-"%system_bin%\icacls.exe" "%permissive_parent%" /save "%evidence%\inherited-acl-before.sddl" /T > "%evidence%\inherited-acl-before.txt" || goto :permissive_failed
-"%system_bin%\icacls.exe" "%permissive_parent%" /grant "*S-1-5-11:(OI)(CI)M" > "%evidence%\inherited-acl-grant.txt" || goto :permissive_failed
+"%system_bin%\icacls.exe" "%permissive_parent%." /save "%evidence%\inherited-acl-before.sddl" /T > "%evidence%\inherited-acl-before.txt" || goto :permissive_failed
+"%system_bin%\icacls.exe" "%permissive_parent%." /grant "*S-1-5-11:(OI)(CI)M" > "%evidence%\inherited-acl-grant.txt" || goto :permissive_failed
 echo PASS: the permissive holder directory is ready.
 exit /b 0
 :permissive_failed
-echo ERROR: could not prepare the permissive holder directory.
+echo ERROR: could not prepare the permissive holder directory "%permissive_parent%".
 exit /b 1
 
 rem Confirm the legacy install root really picked the permissive grant up by
