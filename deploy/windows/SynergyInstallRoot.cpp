@@ -162,22 +162,36 @@ bool trustedPrincipal(PSID sid)
          EqualSid(sid, serviceSid.data());
 }
 
+// How much of the access control list the install root check insists on.
+enum class AccessPolicy
+{
+  // No ordinary principal may hold write access.
+  Strict,
+  // An ordinary principal may hold write access only when the grant was
+  // inherited from an ancestor. The volume's own policy produces such a
+  // grant, and the installer replaces it with the component permissions a
+  // few actions later. An explicit grant is refused because that is what an
+  // attacker adds to make the installer write into a location they control.
+  InheritedGrantsOnly,
+  // The access control list is not this product's to judge. Only the owner
+  // has to be trusted.
+  OwnerOnly,
+};
+
 // Verify that only trusted principals can write to the directory.
 //
-// `strict` demands that no ordinary user holds write access. A fresh install
-// must meet that bar: the folder is about to receive privileged payload, so
-// an ordinary user must not be able to plant a file or swap a reparse point
-// before the installer writes.
+// A fresh install must meet the strict bar: the folder is about to receive
+// privileged payload, so an ordinary user must not be able to plant a file
+// or swap a reparse point before the installer writes.
 //
-// An upgrade cannot demand the same. The folder already exists and belongs to
-// the previously installed product, so its access control list is whatever
-// the volume root handed down. On a non-system volume that usually grants
-// Authenticated Users write access, which the installer itself repairs a few
-// actions later by applying the component permissions. Rejecting such an
-// upgrade would leave the user without any way to update, so the check
-// degrades to "the owner is trusted" instead.
+// An upgrade cannot demand the same of the folders it inherits. A product
+// installed on a non-system volume sits under a "Program Files" whose access
+// control list comes from the volume root and grants Authenticated Users
+// write access. Refusing to upgrade would leave the user without any way to
+// update.
 bool protectedDirectory(
-    HANDLE handle, DWORD prohibited, DWORD inheritedProhibited = 0, bool forNewChild = false, bool strict = true
+    HANDLE handle, DWORD prohibited, DWORD inheritedProhibited = 0, bool forNewChild = false,
+    AccessPolicy policy = AccessPolicy::Strict
 )
 {
   PSID owner = nullptr;
@@ -214,12 +228,15 @@ bool protectedDirectory(
                                (forNewChild && header->AceFlags == creatorOwnerTemplate);
     if (stockTemplate && IsWellKnownSid(&ace->SidStart, WinCreatorOwnerSid))
       continue;
-    if (!strict)
+    if (policy == AccessPolicy::OwnerOnly)
       continue;
     GENERIC_MAPPING mapping{FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
     DWORD rights = ace->Mask;
     MapGenericMask(&rights, &mapping);
-    safe = !(rights & restricted) || trustedPrincipal(&ace->SidStart);
+    if (rights & restricted && !trustedPrincipal(&ace->SidStart)) {
+      if (policy == AccessPolicy::Strict || !(header->AceFlags & INHERITED_ACE))
+        safe = false;
+    }
   }
   LocalFree(descriptor);
   return safe;
@@ -304,14 +321,19 @@ bool safeDestination(const std::wstring &root, bool existingProduct)
 
     const bool leaf = end == root.size();
     const DWORD prohibited = leaf ? writeTree : changeDirectory | FILE_DELETE_CHILD;
-    // An upgrade reuses the folder the previous product installed into. Every
-    // level of it inherits the volume's access control list, and the
-    // installer applies the strict permissions to the leaf only after this
-    // check. Requiring the volume's list to be strict would block updates on
-    // any volume whose root grants Authenticated Users write access, so an
-    // upgrade only demands that the owner is trusted.
-    const bool strict = !existingProduct;
-    if (!protectedDirectory(directory.handle, prohibited, leaf ? writeTree : 0, false, strict))
+    // A fresh install owns every level of the path it creates and must keep
+    // ordinary users out of all of them.
+    //
+    // An upgrade reuses the folder the previous product installed into. The
+    // leaf is the folder this product owns, so an explicit write grant there
+    // is refused; a grant inherited from the parent is the volume's policy
+    // and the installer replaces it with the component permissions a few
+    // actions later. The ancestors belong to the volume, and the volume root
+    // carries an explicit list that no ancestor can inherit from, so only
+    // their owner is judged.
+    const AccessPolicy policy =
+        !existingProduct ? AccessPolicy::Strict : (leaf ? AccessPolicy::InheritedGrantsOnly : AccessPolicy::OwnerOnly);
+    if (!protectedDirectory(directory.handle, prohibited, leaf ? writeTree : 0, false, policy))
       return false;
     if (leaf)
       return existingProduct || emptyDirectory(path);

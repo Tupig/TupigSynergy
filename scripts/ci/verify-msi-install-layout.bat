@@ -505,16 +505,22 @@ echo PASS: unrelated installation directory rejected with contents and access ru
 exit /b 0
 
 rem Hand the install root the permissive access control list that a non-system
-rem volume grants. An install on such a volume leaves every folder under it
-rem writable by ordinary users, and the candidate must still complete the
-rem upgrade: the installer applies the strict permissions to the folders it
-rem owns, but only after it has resolved the root.
+rem volume grants. On such a volume the grant reaches the install root
+rem through inheritance, so the fixture puts it on the parent with the
+rem inheritable flags and lets the install root pick it up. The candidate
+rem must still complete the upgrade: the installer applies the strict
+rem permissions to the folders it owns, but only after it has resolved the
+rem root.
 :relax_install_root_acl
-"%system_bin%\icacls.exe" "%install_root%" /save "%evidence%\inherited-acl-before.sddl" /T > "%evidence%\inherited-acl-before.txt" || exit /b 1
-"%system_bin%\icacls.exe" "%install_root%" /grant "*S-1-5-11:(OI)(CI)M" > "%evidence%\inherited-acl-grant.txt" || exit /b 1
-"%system_bin%\icacls.exe" "%install_root%" /save "%evidence%\inherited-acl-after.sddl" /T > "%evidence%\inherited-acl-after.txt" || exit /b 1
-"%system_bin%\icacls.exe" "%install_root%" /save "%evidence%\inherited-acl-after.txt" >nul 2>&1
-findstr.exe /i /c:"*S-1-5-11" "%evidence%\inherited-acl-after.txt" >nul || exit /b 1
+for %%D in ("%install_root%") do set "install_parent=%%~dpD"
+rem The parent is the volume's own "Program Files" on a real system and
+rem cannot be reconfigured, so the fixture uses its own holder directory and
+rem the candidate installs into a folder below it.
+if not exist "%install_parent%" mkdir "%install_parent%" || exit /b 1
+"%system_bin%\icacls.exe" "%install_parent%" /save "%evidence%\inherited-acl-before.sddl" /T > "%evidence%\inherited-acl-before.txt" || exit /b 1
+"%system_bin%\icacls.exe" "%install_parent%" /grant "*S-1-5-11:(OI)(CI)M" > "%evidence%\inherited-acl-grant.txt" || exit /b 1
+"%system_bin%\icacls.exe" "%install_root%" > "%evidence%\inherited-acl-after.txt" 2>&1 || exit /b 1
+findstr.exe /i /c:"Authenticated Users" "%evidence%\inherited-acl-after.txt" >nul || exit /b 1
 echo PASS: the install root now inherits a permissive access control list.
 exit /b 0
 
