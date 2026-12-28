@@ -7,6 +7,8 @@
 #include "UpdateDialog.h"
 
 #include "UpdateDownloader.h"
+#include "common/RuntimeContext.h"
+#include "common/Settings.h"
 #include "common/VersionInfo.h"
 #include "gui/Logger.h"
 #include "gui/StyleUtils.h"
@@ -152,6 +154,13 @@ UpdateDialog::UpdateDialog(const UpdateInfo &info, QWidget *parent, const Downlo
     : QDialog(parent),
 #if defined(Q_OS_MACOS)
       m_downloadDirectory(synergy::platform::macUpdateDownloadTemplate(info.asset.sha256)),
+#elif defined(Q_OS_WIN)
+      m_downloadDirectory(
+          Settings::isWindowsInstalledLayout() || runtime::isIsolatedRuntime()
+              ? QDir(Settings::userDir()).filePath(QStringLiteral("update-XXXXXX"))
+          : Settings::isPortableMode() ? QDir(Settings::settingsPath()).filePath(QStringLiteral("update-XXXXXX"))
+                                       : QString{}
+      ),
 #endif
       m_info(info),
       m_downloader(new UpdateDownloader(this, policy))

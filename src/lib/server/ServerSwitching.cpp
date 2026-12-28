@@ -52,7 +52,7 @@ using namespace synergy::server;
 
 bool Server::isLockedToScreenServer() const
 {
-  // locked if scroll-lock is toggled on
+  // 滚动锁定键（scroll lock）开着就算锁定
   return m_lockedToScreen;
 }
 
@@ -62,7 +62,7 @@ bool Server::isLockedToScreen() const
     return false;
   }
 
-  // locked if we say we're locked
+  // 我们自己说锁着就算锁定
   if (isLockedToScreenServer()) {
     if (!m_defaultLockToScreenState) {
       LOG_INFO(QT_TRANSLATE_NOOP("EngineLogMessages", "cursor is locked to screen, check scroll lock key"));
@@ -70,12 +70,12 @@ bool Server::isLockedToScreen() const
     return true;
   }
 
-  // locked if primary says we're locked
+  // 主屏说锁着就算锁定
   if (m_primaryClient->isLockedToScreen()) {
     return true;
   }
 
-  // not locked
+  // 没锁
   return false;
 }
 
@@ -98,10 +98,9 @@ void Server::switchScreen(BaseClientProxy *dst, int32_t x, int32_t y, bool forSc
   int32_t dh;
   dst->getShape(dx, dy, dw, dh);
 
-  // any of these conditions seem to trigger when the portal permission dialog
-  // is visible on wayland. this was previously an assert, but that's pretty
-  // annoying since it makes the mouse unusable on the server and you'll have to
-  // ssh into your machine to kill it. better to just log a warning.
+  // 在 wayland 上弹出门户权限对话框时，这些条件似乎都会触发。以前是
+  // assert，但那很烦：服务端鼠标直接没法用，还得 ssh 进来杀进程。
+  // 打条警告就够了。
   if (x < dx) {
     LOG_WARN(
         "on switch, x (%d) is less than the left boundary dx (%d)", //
@@ -131,10 +130,10 @@ void Server::switchScreen(BaseClientProxy *dst, int32_t x, int32_t y, bool forSc
 
   LOG_INFO("switch from \"%s\" to \"%s\" at %d,%d", getName(m_active).c_str(), getName(dst).c_str(), x, y);
 
-  // stop waiting to switch
+  // 不再等待切换
   stopSwitch();
 
-  // record new position
+  // 记录新位置
   m_x = x;
   m_y = y;
   m_xDelta = 0;
@@ -142,20 +141,19 @@ void Server::switchScreen(BaseClientProxy *dst, int32_t x, int32_t y, bool forSc
   m_xDelta2 = 0;
   m_yDelta2 = 0;
 
-  // wrapping means leaving the active screen and entering it again.
-  // since that's a waste of time we skip that and just warp the
-  // mouse.
+  // 绕一圈等于离开当前屏幕再进一次。纯属浪费时间，
+  // 所以跳过，直接把鼠标挪过去。
   if (m_active != dst) {
-    // Capture any in-progress file drag before leave() warps the cursor away
-    // from the drop target window (Windows). Other platforms return empty.
+    // leave() 会把光标从拖放目标窗口挪走（Windows），走之前先把进行中的
+    // 文件拖放捕获住。其它平台返回空。
     std::vector<std::string> outboundFiles;
     if (m_active == m_primaryClient) {
       outboundFiles = m_screen->takeDraggingPaths();
     }
 
-    // leave active screen
+    // 离开当前屏幕
     if (!m_active->leave()) {
-      // cannot leave screen
+      // 离不开
       LOG_WARN(QT_TRANSLATE_NOOP("EngineLogMessages", "can't leave screen"));
       return;
     }
@@ -168,8 +166,7 @@ void Server::switchScreen(BaseClientProxy *dst, int32_t x, int32_t y, bool forSc
       );
     }
 
-    // update the primary client's clipboards if we're leaving the
-    // primary screen.
+    // 离开的是主屏的话，把主屏客户端的剪贴板刷新一遍。
     if (m_active == m_primaryClient && clipboardSharingEnabled()) {
       for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
         const ClipboardInfo &clipboard = m_clipboards[id];
@@ -183,27 +180,27 @@ void Server::switchScreen(BaseClientProxy *dst, int32_t x, int32_t y, bool forSc
     if (dst != m_primaryClient) {
       std::string secureInputApplication = m_primaryClient->getSecureInputApp();
       if (secureInputApplication != "") {
-        // display notification on the server
+        // 在服务端显示通知
         m_primaryClient->secureInputNotification(secureInputApplication);
-        // display notification on the client
+        // 在客户端显示通知
         dst->secureInputNotification(secureInputApplication);
       }
     }
 #endif
 
-    // cut over
+    // 切过去
     m_active = dst;
 
-    // increment enter sequence number
+    // 进入序号加一
     ++m_seqNum;
 
-    // enter new screen
+    // 进入新屏幕
     m_active->enter(x, y, m_seqNum, m_primaryClient->getToggleMask(), forScreensaver);
 
     if (clipboardSharingEnabled()) {
-      // send the clipboard data to new active screen
+      // 把剪贴板数据发给新的活动屏幕
       for (ClipboardID id = 0; id < kClipboardEnd; ++id) {
-        // Hackity hackity hack
+        // 没办法的权宜之计
         if (m_clipboards[id].m_clipboard.marshall().size() > (m_maximumClipboardSize * 1024)) {
           continue;
         }
@@ -222,10 +219,10 @@ void Server::jumpToScreen(BaseClientProxy *newScreen)
 {
   assert(newScreen != nullptr);
 
-  // record the current cursor position on the active screen
+  // 记下活动屏幕上当前的光标位置
   m_active->setJumpCursorPos(m_x, m_y);
 
-  // get the last cursor position on the target screen
+  // 取目标屏幕上的上一次光标位置
   int32_t x;
   int32_t y;
   newScreen->getJumpCursorPos(x, y);
@@ -289,39 +286,37 @@ bool Server::hasAnyNeighbor(const BaseClientProxy *client, Direction dir) const
 
 BaseClientProxy *Server::getNeighbor(const BaseClientProxy *src, Direction dir, int32_t &x, int32_t &y) const
 {
-  // note -- must be locked on entry
+  // 注意 -- 进入前必须已持有锁
 
   assert(src != nullptr);
 
-  // get source screen name
+  // 取源屏幕名
   std::string srcName = getName(src);
   assert(!srcName.empty());
   LOG_VERBOSE("find neighbor on %s of \"%s\"", Config::dirName(dir), srcName.c_str());
 
-  // convert position to fraction
+  // 把位置换算成比例
   float t = mapToFraction(src, dir, x, y);
 
-  // The route can revisit a screen on a different part of the edge. Compare
-  // both coordinates and periodically advance the checkpoint (Brent's cycle
-  // detection). This uses constant storage and no extra neighbor lookups.
+  // 路线可能在同一条边的另一段重新经过某个屏幕。两个坐标都要比，
+  // 并定期推进检查点（Brent 环检测）。常数存储，不多查邻居。
   std::string checkpointName;
   float checkpointPosition = 0.0f;
   std::size_t checkpointInterval = 1;
   std::size_t remaining = 1;
 
-  // search for the closest neighbor that exists in direction dir
+  // 沿 dir 方向找最近的邻居
   float tTmp;
   for (;;) {
     std::string dstName(m_config->getNeighbor(srcName, dir, t, &tTmp));
 
-    // No further link in this direction.
+    // 这个方向上没有更远的连接了。
     if (dstName.empty()) {
       LOG_VERBOSE("no neighbor on %s of \"%s\"", Config::dirName(dir), srcName.c_str());
       return nullptr;
     }
 
-    // look up neighbor cell.  if the screen is connected and
-    // ready then we can stop.
+    // 查邻居。屏幕已连接且就绪的话就可以停了。
     if (ClientList::const_iterator index = m_clients.find(dstName); index != m_clients.end()) {
       LOG_VERBOSE("\"%s\" is on %s of \"%s\" at %f", dstName.c_str(), Config::dirName(dir), srcName.c_str(), t);
       mapToPixel(index->second, dir, tTmp, x, y);
@@ -339,28 +334,28 @@ BaseClientProxy *Server::getNeighbor(const BaseClientProxy *src, Direction dir, 
       remaining = checkpointInterval;
     }
 
-    // skip over unconnected screen
+    // 跳过未连接的屏幕
     LOG_VERBOSE("ignored \"%s\" on %s of \"%s\"", dstName.c_str(), Config::dirName(dir), srcName.c_str());
     srcName = std::move(dstName);
 
-    // use position on skipped screen
+    // 用被跳过屏幕上的位置
     t = tTmp;
   }
 }
 
 BaseClientProxy *Server::mapToNeighbor(BaseClientProxy *src, Direction srcSide, int32_t &x, int32_t &y) const
 {
-  // note -- must be locked on entry
+  // 注意 -- 进入前必须已持有锁
 
   assert(src != nullptr);
 
-  // get the first neighbor
+  // 取第一个邻居
   BaseClientProxy *dst = getNeighbor(src, srcSide, x, y);
   if (dst == nullptr) {
     return nullptr;
   }
 
-  // get the source screen's size
+  // 取源屏幕尺寸
   int32_t dx;
   int32_t dy;
   int32_t dw;
@@ -368,11 +363,9 @@ BaseClientProxy *Server::mapToNeighbor(BaseClientProxy *src, Direction srcSide, 
   BaseClientProxy *lastGoodScreen = src;
   lastGoodScreen->getShape(dx, dy, dw, dh);
 
-  // find destination screen, adjusting x or y (but not both).  the
-  // searches are done in a sort of canonical screen space where
-  // the upper-left corner is 0,0 for each screen.  we adjust from
-  // actual to canonical position on entry to and from canonical to
-  // actual on exit from the search.
+  // 找目标屏幕，只调 x 或 y 其中一个。搜索在一种「规范屏幕空间」里做：
+  // 每块屏幕的左上角都是 0,0。进搜索前把实际坐标转成规范坐标，
+  // 出来时再转回去。
   switch (srcSide) {
     using enum Direction;
   case Left:
@@ -443,14 +436,13 @@ BaseClientProxy *Server::mapToNeighbor(BaseClientProxy *src, Direction srcSide, 
     throw InvalidProtocolException();
   }
 
-  // save destination screen
+  // 存下目标屏幕
   assert(lastGoodScreen != nullptr);
   dst = lastGoodScreen;
 
-  // if entering primary screen then be sure to move in far enough
-  // to avoid the jump zone.  if entering a side that doesn't have
-  // a neighbor (i.e. an asymmetrical side) then we don't need to
-  // move inwards because that side can't provoke a jump.
+  // 进主屏的话，要往里走得足够深，避开跳转区。
+  // 进的那条边没有邻居（不对称边）就不用往里挪，
+  // 那条边触发不了跳转。
   avoidJumpZone(dst, srcSide, x, y);
 
   return dst;
@@ -458,7 +450,7 @@ BaseClientProxy *Server::mapToNeighbor(BaseClientProxy *src, Direction srcSide, 
 
 void Server::avoidJumpZone(const BaseClientProxy *dst, Direction dir, int32_t &x, int32_t &y) const
 {
-  // we only need to avoid jump zones on the primary screen
+  // 只有主屏才需要避开跳转区
   if (dst != m_primaryClient) {
     return;
   }
@@ -472,9 +464,8 @@ void Server::avoidJumpZone(const BaseClientProxy *dst, Direction dir, int32_t &x
   float t = mapToFraction(dst, dir, x, y);
   int32_t z = getJumpZoneSize(dst);
 
-  // move in far enough to avoid the jump zone.  if entering a side
-  // that doesn't have a neighbor (i.e. an asymmetrical side) then we
-  // don't need to move inwards because that side can't provoke a jump.
+  // 往里走得足够深，避开跳转区。进的那条边没有邻居（不对称边）
+  // 就不用往里挪，那条边触发不了跳转。
   switch (dir) {
     using enum Direction;
   case Left:
@@ -508,10 +499,9 @@ bool Server::isSwitchOkay(
 {
   LOG_VERBOSE("try to leave \"%s\" on %s", getName(m_active).c_str(), Config::dirName(dir));
 
-  // is there a neighbor?
+  // 有邻居吗？
   if (newScreen == nullptr) {
-    // there's no neighbor.  we don't want to switch and we don't
-    // want to try to switch later.
+    // 没邻居。不切，之后也不试了。
     LOG_VERBOSE("no neighbor %s", Config::dirName(dir));
     stopSwitch();
     return false;
@@ -528,32 +518,31 @@ bool Server::isSwitchOkay(
     return false;
   }
 
-  // should we switch or not?
+  // 到底切不切？
   bool preventSwitch = false;
   bool allowSwitch = false;
 
-  // note if the switch direction has changed.  save the new
-  // direction and screen if so.
+  // 记下切换方向有没有变。变了就存下新方向和新屏幕。
   bool isNewDirection = (dir != m_switchDir);
   if (isNewDirection || m_switchScreen == nullptr) {
     m_switchDir = dir;
     m_switchScreen = newScreen;
   }
 
-  // is this a double tap and do we care?
+  // 是不是双击（double tap）？在不在乎？
   if (!allowSwitch && m_switchTwoTapDelay > 0.0) {
     if (isNewDirection || !isSwitchTwoTapStarted() || !shouldSwitchTwoTap()) {
-      // tapping a different or new edge or second tap not
-      // fast enough.  prepare for second tap.
+      // 敲的是另一条边或新边，或者第二次敲得不够快。
+      // 准备等第二下。
       preventSwitch = true;
       startSwitchTwoTap();
     } else {
-      // got second tap
+      // 收到第二下
       allowSwitch = true;
     }
   }
 
-  // if waiting before a switch then prepare to switch later
+  // 切换前要等的话，准备好稍后再切
   if (!allowSwitch && m_switchWaitDelay > 0.0) {
     if (isNewDirection || !isSwitchWaitStarted()) {
       startSwitchWait(x, y);
@@ -561,14 +550,14 @@ bool Server::isSwitchOkay(
     preventSwitch = true;
   }
 
-  // are we in a locked corner?  first check if screen has the option set
-  // and, if not, check the global options.
+  // 是不是在锁定角里？先看屏幕自己有没有设这个选项，
+  // 没有再看全局选项。
   const Config::ScreenOptions *options = m_config->getOptions(getName(m_active));
   if (options == nullptr || !options->contains(kOptionScreenSwitchCorners)) {
     options = m_config->getOptions("");
   }
   if (options != nullptr && options->contains(kOptionScreenSwitchCorners)) {
-    // get corner mask and size
+    // 取角落掩码和大小
     Config::ScreenOptions::const_iterator i = options->find(kOptionScreenSwitchCorners);
     auto corners = static_cast<uint32_t>(i->second);
     i = options->find(kOptionScreenSwitchCornerSize);
@@ -577,9 +566,9 @@ bool Server::isSwitchOkay(
       size = i->second;
     }
 
-    // see if we're in a locked corner
+    // 看是不是在锁定角里
     if ((getCorner(m_active, xActive, yActive, size) & corners) != 0) {
-      // yep, no switching
+      // 是的，不让切
       LOG_VERBOSE("locked in corner");
       preventSwitch = true;
       stopSwitch();
@@ -624,11 +613,11 @@ void Server::armSwitchTwoTap(int32_t x, int32_t y)
 {
   if (m_switchTwoTapEngaged) {
     if (m_switchTwoTapTimer.getTime() > m_switchTwoTapDelay) {
-      // second tap took too long.  disengage.
+      // 第二下隔太久。解除武装。
       stopSwitchTwoTap();
     } else if (!m_switchTwoTapArmed) {
-      // still time for a double tap.  see if we left the tap
-      // zone and, if so, arm the two tap.
+      // 还来得及双击。看有没有离开过敲击区，
+      // 离开过就把双击武装起来。
       int32_t ax;
       int32_t ay;
       int32_t aw;
@@ -639,9 +628,8 @@ void Server::armSwitchTwoTap(int32_t x, int32_t y)
         tapZone = m_switchTwoTapZone;
       }
       if (x >= ax + tapZone && x < ax + aw - tapZone && y >= ay + tapZone && y < ay + ah - tapZone) {
-        // win32 can generate bogus mouse events that appear to
-        // move in the opposite direction that the mouse actually
-        // moved.  try to ignore that crap here.
+        // win32 会造假鼠标事件，方向看起来和实际移动相反。
+        // 这种垃圾在这里尽量忽略掉。
         switch (m_switchDir) {
           using enum Direction;
         case Left:
@@ -681,8 +669,7 @@ bool Server::isSwitchTwoTapStarted() const
 
 bool Server::shouldSwitchTwoTap() const
 {
-  // this is the second tap if two-tap is armed and this tap
-  // came fast enough
+  // 双击已武装且这次敲得够快，才算第二下
   return (m_switchTwoTapArmed && m_switchTwoTapTimer.getTime() <= m_switchTwoTapDelay);
 }
 
@@ -712,14 +699,14 @@ uint32_t Server::getCorner(const BaseClientProxy *client, int32_t x, int32_t y, 
 {
   assert(client != nullptr);
 
-  // get client screen shape
+  // 取客户端屏幕形状
   int32_t ax;
   int32_t ay;
   int32_t aw;
   int32_t ah;
   client->getShape(ax, ay, aw, ah);
 
-  // check for x,y on the left or right
+  // 看 x,y 是否贴左或右边界
   int32_t xSide;
   if (x <= ax) {
     xSide = -1;
@@ -729,7 +716,7 @@ uint32_t Server::getCorner(const BaseClientProxy *client, int32_t x, int32_t y, 
     xSide = 0;
   }
 
-  // check for x,y on the top or bottom
+  // 看 x,y 是否贴上或下边界
   int32_t ySide;
   if (y <= ay) {
     ySide = -1;
@@ -739,7 +726,7 @@ uint32_t Server::getCorner(const BaseClientProxy *client, int32_t x, int32_t y, 
     ySide = 0;
   }
 
-  // if against the left or right then check if y is within size
+  // 贴着左右边界的话，看 y 是否落在角落范围内
   if (xSide != 0) {
     if (y < ay + size) {
       return (xSide < 0) ? s_topLeftCornerMask : s_topRightCornerMask;
@@ -748,7 +735,7 @@ uint32_t Server::getCorner(const BaseClientProxy *client, int32_t x, int32_t y, 
     }
   }
 
-  // if against the left or right then check if y is within size
+  // 贴着上下边界的话，看 x 是否落在角落范围内
   if (ySide != 0) {
     if (x < ax + size) {
       return (ySide < 0) ? s_topLeftCornerMask : s_bottomLeftCornerMask;

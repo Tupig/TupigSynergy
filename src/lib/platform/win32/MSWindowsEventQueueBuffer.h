@@ -21,7 +21,7 @@
 
 class IEventQueue;
 
-//! Event queue buffer for Win32
+//! Win32 的事件队列缓冲区。
 class MSWindowsEventQueueBuffer : public IEventQueueBuffer, private QAbstractNativeEventFilter
 {
 public:

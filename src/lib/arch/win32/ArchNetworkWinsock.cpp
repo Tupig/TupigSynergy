@@ -107,17 +107,17 @@ void ArchNetworkWinsock::init()
   assert(WSACleanup_winsock == nullptr);
   assert(s_networkModule == nullptr);
 
-  // try each winsock library
+  // 挨个试 winsock 库
   for (size_t i = 0; i < sizeof(s_library) / sizeof(s_library[0]); ++i) {
     try {
       initModule((HMODULE)::LoadLibrary(s_library[i]));
       return;
     } catch (ArchNetworkException &) {
-      // ignore
+      // 不管
     }
   }
 
-  // can't initialize any library
+  // 一个库都初始化不了
   throw ArchNetworkSupportException("Cannot load winsock library");
 }
 
@@ -127,11 +127,11 @@ void ArchNetworkWinsock::initModule(HMODULE module)
     throw ArchNetworkSupportException("");
   }
 
-  // get startup function address
+  // 取启动函数地址
   int(PASCAL FAR * startup)(WORD, LPWSADATA);
   setfunc(startup, WSAStartup, int(PASCAL FAR *)(WORD, LPWSADATA));
 
-  // startup network library
+  // 启动网络库
   WORD version = MAKEWORD(2 /*major*/, 2 /*minor*/);
   WSADATA data;
   int err = startup(version, &data);
@@ -139,11 +139,11 @@ void ArchNetworkWinsock::initModule(HMODULE module)
     throw ArchNetworkSupportException(windowsErrorToString(err));
   }
   if (err != 0) {
-    // some other initialization error
+    // 其它初始化错误
     throwError(err);
   }
 
-  // get function addresses
+  // 取各函数地址
   setfunc(accept_winsock, accept, SOCKET(PASCAL FAR *)(SOCKET s, struct sockaddr FAR * addr, int FAR *addrlen));
   setfunc(bind_winsock, bind, int(PASCAL FAR *)(SOCKET s, const struct sockaddr FAR *addr, int namelen));
   setfunc(close_winsock, closesocket, int(PASCAL FAR *)(SOCKET s));
@@ -196,7 +196,7 @@ void ArchNetworkWinsock::initModule(HMODULE module)
 
 ArchSocket ArchNetworkWinsock::newSocket(AddressFamily family, SocketType type)
 {
-  // create socket
+  // 建套接字
   SOCKET fd = socket_winsock(s_family[static_cast<int>(family)], s_type[static_cast<int>(type)], 0);
   if (fd == INVALID_SOCKET) {
     throwError(getsockerror_winsock());
@@ -213,7 +213,7 @@ ArchSocket ArchNetworkWinsock::newSocket(AddressFamily family, SocketType type)
     throw;
   }
 
-  // allocate socket object
+  // 分配套接字对象
   ArchSocketImpl *socket = new ArchSocketImpl;
   socket->m_socket = fd;
   socket->m_refCount = 1;
@@ -226,7 +226,7 @@ ArchSocket ArchNetworkWinsock::copySocket(ArchSocket s)
 {
   assert(s != nullptr);
 
-  // ref the socket and return it
+  // 加引用并返回
   std::scoped_lock lock{m_mutex};
   ++s->m_refCount;
   return s;
@@ -236,17 +236,17 @@ void ArchNetworkWinsock::closeSocket(ArchSocket s)
 {
   assert(s != nullptr);
 
-  // unref the socket and note if it should be released
+  // 减引用，记录是否该释放
   bool doClose = false;
   {
     std::scoped_lock lock{m_mutex};
     doClose = (--s->m_refCount == 0);
   }
 
-  // close the socket if necessary
+  // 需要就关掉套接字
   if (doClose) {
     if (close_winsock(s->m_socket) == SOCKET_ERROR) {
-      // close failed.  restore the last ref and throw.
+      // 关闭失败。把引用加回去再抛。
       int err = getsockerror_winsock();
       {
         std::scoped_lock lock{m_mutex};
@@ -295,7 +295,7 @@ void ArchNetworkWinsock::listenOnSocket(ArchSocket s)
 {
   assert(s != nullptr);
 
-  // hardcoding backlog
+  // 积压队列长度写死（backlog：等待 accept 的连接数上限）
   if (listen_winsock(s->m_socket, 3) != ERROR_SUCCESS) {
     throwError(getsockerror_winsock());
   }
@@ -305,11 +305,11 @@ ArchSocket ArchNetworkWinsock::acceptSocket(ArchSocket s, ArchNetAddress *const 
 {
   assert(s != nullptr);
 
-  // create new socket and temporary address
+  // 建新套接字和临时地址
   std::unique_ptr<ArchNetAddressImpl> tmp(ArchNetAddressImpl::alloc(sizeof(struct sockaddr_in6)));
   auto socket = std::make_unique<ArchSocketImpl>();
 
-  // accept on socket
+  // 在套接字上 accept（接受连接）
   SOCKET fd = accept_winsock(s->m_socket, TYPED_ADDR(struct sockaddr, tmp), &tmp->m_len);
   if (fd == INVALID_SOCKET) {
     int err = getsockerror_winsock();
@@ -332,13 +332,13 @@ ArchSocket ArchNetworkWinsock::acceptSocket(ArchSocket s, ArchNetAddress *const 
     throw;
   }
 
-  // initialize socket
+  // 初始化套接字对象
   socket->m_socket = fd;
   socket->m_refCount = 1;
   socket->m_event = WSACreateEvent_winsock();
   socket->m_pollWrite = true;
 
-  // transfer the accepted peer address if requested
+  // 要的话把对端地址交出去
   if (addr != nullptr) {
     *addr = tmp.release();
   }
@@ -368,21 +368,21 @@ int ArchNetworkWinsock::pollSocket(PollEntry pe[], int num, double timeout)
   int i;
   DWORD n;
 
-  // prepare sockets and wait list
+  // 准备好套接字和等待列表
   bool canRead = false;
   bool canWrite = false;
   WSAEVENT *events = (WSAEVENT *)alloca((num + 1) * sizeof(WSAEVENT));
   for (i = 0, n = 0; i < num; ++i) {
-    // reset return flags
+    // 重置返回标志
     pe[i].m_revents = 0;
 
-    // set invalid flag if socket is bogus then go to next socket
+    // 套接字是坏的就标无效，看下一个
     if (pe[i].m_socket == nullptr) {
       pe[i].m_revents |= PollEventMask::Invalid;
       continue;
     }
 
-    // select desired events
+    // 挑出要监听的事件
     long socketEvents = 0;
     if ((pe[i].m_events & PollEventMask::In) != 0) {
       socketEvents |= FD_READ | FD_ACCEPT | FD_CLOSE;
@@ -390,25 +390,24 @@ int ArchNetworkWinsock::pollSocket(PollEntry pe[], int num, double timeout)
     if ((pe[i].m_events & PollEventMask::Out) != 0) {
       socketEvents |= FD_WRITE | FD_CONNECT | FD_CLOSE;
 
-      // if m_pollWrite is false then we assume the socket is
-      // writable.  winsock doesn't signal writability except
-      // when the state changes from unwritable.
+      // m_pollWrite 为 false 就当套接字可写。winsock 只在
+      // 从不可写变成可写时才发通知，平时不报。
       if (!pe[i].m_socket->m_pollWrite) {
         canWrite = true;
         pe[i].m_revents |= PollEventMask::Out;
       }
     }
 
-    // if no events then ignore socket
+    // 没监听任何事件就跳过这个套接字
     if (socketEvents == 0) {
       continue;
     }
 
-    // select socket for desired events
+    // 让套接字登记这些事件
     WSAEventSelect_winsock(pe[i].m_socket->m_socket, pe[i].m_socket->m_event, socketEvents);
 
-    // Event records can be consumed by a snapshot whose job was replaced.
-    // Query current readability without consuming pending data or accepts.
+    // 事件记录可能被某个换了任务的快照消费掉。
+    // 这里查一下当前可读性，但不消费未取的数据和连接。
     if ((pe[i].m_events & PollEventMask::In) != 0) {
       fd_set readSet;
       FD_ZERO(&readSet);
@@ -425,16 +424,16 @@ int ArchNetworkWinsock::pollSocket(PollEntry pe[], int num, double timeout)
       }
     }
 
-    // add socket event to wait list
+    // 把套接字事件加进等待列表
     events[n++] = pe[i].m_socket->m_event;
   }
 
-  // if no sockets then return immediately
+  // 没有套接字就立刻返回
   if (n == 0) {
     return 0;
   }
 
-  // add the unblock event
+  // 加上解锁事件
   ArchMultithreadWindows *mt = ArchMultithreadWindows::getInstance();
   ArchThread thread = mt->newCurrentThread();
   WSAEVENT *unblockEvent = (WSAEVENT *)mt->getNetworkDataForThread(thread);
@@ -447,23 +446,23 @@ int ArchNetworkWinsock::pollSocket(PollEntry pe[], int num, double timeout)
   }
   events[n++] = *unblockEvent;
 
-  // prepare timeout
+  // 准备超时
   DWORD t = (timeout < 0.0) ? INFINITE : (DWORD)(1000.0 * timeout);
   if (canRead || canWrite) {
-    // if we know we can read or write then don't block
+    // 已经确定能读或能写就不要阻塞
     t = 0;
   }
 
-  // wait
+  // 等待
   DWORD result = WSAWaitForMultipleEvents_winsock(n, events, FALSE, t, FALSE);
 
-  // reset the unblock event
+  // 重置解锁事件
   WSAResetEvent_winsock(*unblockEvent);
 
-  // handle results
+  // 处理结果
   if (result == WSA_WAIT_FAILED) {
     if (getsockerror_winsock() == WSAEINTR) {
-      // interrupted system call
+      // 系统调用被打断
       ARCH->testCancelThread();
       return 0;
     }
@@ -473,16 +472,16 @@ int ArchNetworkWinsock::pollSocket(PollEntry pe[], int num, double timeout)
     return 0;
   }
   if (result == WSA_WAIT_EVENT_0 + n - 1) {
-    // the unblock event was signalled
+    // 解锁事件被触发
     return 0;
   }
   for (i = 0, n = 0; i < num; ++i) {
-    // skip events we didn't check
+    // 跳过没查的事件
     if (pe[i].m_socket == nullptr || (pe[i].m_events & (PollEventMask::In | PollEventMask::Out)) == 0) {
       continue;
     }
 
-    // get events
+    // 取事件
     WSANETWORKEVENTS info;
     if (WSAEnumNetworkEvents_winsock(pe[i].m_socket->m_socket, pe[i].m_socket->m_event, &info) == SOCKET_ERROR) {
       continue;
@@ -496,8 +495,8 @@ int ArchNetworkWinsock::pollSocket(PollEntry pe[], int num, double timeout)
     if ((info.lNetworkEvents & FD_WRITE) != 0) {
       pe[i].m_revents |= PollEventMask::Out;
 
-      // socket is now writable so don't bothing polling for
-      // writable until it becomes unwritable.
+      // 套接字现在可写了，poll（轮询）可写就别白费劲了，
+      // 等它变成不可写再说。
       pe[i].m_socket->m_pollWrite = false;
     }
     if ((info.lNetworkEvents & FD_CONNECT) != 0) {
@@ -530,7 +529,7 @@ int ArchNetworkWinsock::pollSocket(PollEntry pe[], int num, double timeout)
 
 void ArchNetworkWinsock::unblockPollSocket(ArchThread thread)
 {
-  // set the unblock event
+  // 触发解锁事件
   ArchMultithreadWindows *mt = ArchMultithreadWindows::getInstance();
   WSAEVENT *unblockEvent = (WSAEVENT *)mt->getNetworkDataForThread(thread);
   if (unblockEvent != nullptr) {
@@ -576,14 +575,14 @@ void ArchNetworkWinsock::throwErrorOnSocket(ArchSocket s)
 {
   assert(s != nullptr);
 
-  // get the error from the socket layer
+  // 从套接字那层拿错误
   int err = 0;
   int size = sizeof(err);
   if (getsockopt_winsock(s->m_socket, SOL_SOCKET, SO_ERROR, &err, &size) == SOCKET_ERROR) {
     err = getsockerror_winsock();
   }
 
-  // throw if there's an error
+  // 有错就抛
   if (err != 0) {
     throwError(err);
   }
@@ -603,14 +602,14 @@ bool ArchNetworkWinsock::setNoDelayOnSocket(ArchSocket s, bool noDelay)
 {
   assert(s != nullptr);
 
-  // get old state
+  // 取旧状态
   BOOL oflag = FALSE;
   int size = sizeof(oflag);
   if (getsockopt_winsock(s->m_socket, IPPROTO_TCP, TCP_NODELAY, &oflag, &size) == SOCKET_ERROR) {
     throwError(getsockerror_winsock());
   }
 
-  // set new state
+  // 设新状态
   BOOL flag = noDelay ? 1 : 0;
   size = sizeof(flag);
   if (setsockopt_winsock(s->m_socket, IPPROTO_TCP, TCP_NODELAY, &flag, size) == SOCKET_ERROR) {

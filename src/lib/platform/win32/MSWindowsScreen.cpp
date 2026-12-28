@@ -35,23 +35,22 @@
 #include <comutil.h>
 #include <string.h>
 
-// suppress warning about GetVersionEx, which is used indirectly in this
-// compilation unit.
+// 压掉 GetVersionEx 的警告：本编译单元间接用到了它。
 #pragma warning(disable : 4996)
 
 //
-// add backwards compatible multihead support (and suppress bogus warning).
-// this isn't supported on MinGW yet AFAICT.
+// 加上向后兼容的多显示器支持（顺便压掉假警告）。
+// 据我所知 MinGW 上还不支持。
 //
 #if defined(_MSC_VER)
 #pragma warning(push)
-#pragma warning(disable : 4706) // assignment within conditional
+#pragma warning(disable : 4706) // 条件表达式里做赋值
 #define COMPILE_MULTIMON_STUBS
 #include <multimon.h>
 #pragma warning(pop)
 #endif
 
-// X button stuff
+// X 键相关
 #if !defined(WM_XBUTTONDOWN)
 #define WM_XBUTTONDOWN 0x020B
 #define WM_XBUTTONUP 0x020C
@@ -69,7 +68,7 @@
 #define VK_XBUTTON2 0x06
 #endif
 
-// WM_POWERBROADCAST stuff
+// WM_POWERBROADCAST 相关
 #if !defined(PBT_APMRESUMEAUTOMATIC)
 #define PBT_APMRESUMEAUTOMATIC 0x0012
 #endif
@@ -123,8 +122,8 @@ MSWindowsScreen::MSWindowsScreen(bool isPrimary, bool useHooks, IEventQueue *eve
 
     oleInitialized = SUCCEEDED(OleInitialize(0));
 
-    // Separate drop window: the main window is 1x1 and unsuitable as an OLE
-    // target. RegisterDragDrop requires OleInitialize first.
+    // 单独的拖放窗口：主窗口只有 1x1，没法当 OLE 拖放目标。
+    // RegisterDragDrop 要求先做过 OleInitialize。
     m_dropWindow = createDropWindow(m_class);
     m_dropTarget = new MSWindowsDropTarget();
     const HRESULT dropHr = RegisterDragDrop(m_dropWindow, m_dropTarget);
@@ -157,12 +156,12 @@ MSWindowsScreen::MSWindowsScreen(bool isPrimary, bool useHooks, IEventQueue *eve
     throw;
   }
 
-  // install event handlers
+  // 安装事件处理器
   m_events->addHandler(EventTypes::System, m_events->getSystemTarget(), [this](const auto &e) {
     handleSystemEvent(e);
   });
 
-  // install the platform event queue
+  // 安装平台事件队列
   m_events->adoptBuffer(new MSWindowsEventQueueBuffer(m_events));
 }
 
@@ -216,43 +215,41 @@ void MSWindowsScreen::enable()
 
   assert(m_isOnScreen == m_isPrimary);
 
-  // we need to poll some things to fix them
+  // 有些东西得靠轮询来修补
   m_fixTimer = m_events->newTimer(1.0, nullptr);
   m_events->addHandler(EventTypes::Timer, m_fixTimer, [this](const auto &) { handleFixes(); });
 
-  // install our clipboard snooper
+  // 装上剪贴板监听
   if (!AddClipboardFormatListener(m_window)) {
     LOG_WARN("failed to add the clipboard format listener: %d", GetLastError());
   }
 
-  // track the active desk and (re)install the hooks
+  // 跟踪当前活动的桌面，并（重新）安装钩子
   m_desks->enable();
 
   if (m_isPrimary) {
-    // set jump zones
+    // 设置跳转区
     m_hook.setZone(m_x, m_y, m_w, m_h, getJumpZoneSize());
 
-    // watch jump zones
+    // 监视跳转区
     m_hook.setMode(kHOOK_WATCH_JUMP_ZONE);
   }
 }
 
 void MSWindowsScreen::disable()
 {
-  // Idempotent: the matching enable() may already have been undone.
+  // 幂等：同一个操作重复跑，结果一样。配对的 enable() 可能已经被撤销过。
   //
-  // Screen::~Screen() disables the platform screen (guarded by its own m_enabled)
-  // and then deletes it, and ~MSWindowsScreen() calls disable() unconditionally.
-  // Without this guard a normal shutdown therefore reaches the body below twice,
-  // which re-runs every teardown step: desks->disable(), the hook mode, key state,
-  // the fix timer, and RemoveClipboardFormatListener(). The repeated clipboard
-  // removal is the visible symptom - removing a listener that is no longer
-  // registered fails with ERROR_INVALID_PARAMETER (87), logging a warning that
-  // suggests a clipboard problem where there is none. The other repeated calls
-  // happen to be tolerant, but they are just as unintended.
+  // Screen::~Screen() 会先停用平台屏幕（由它自己的 m_enabled 把关）再删掉它，
+  // 而 ~MSWindowsScreen() 又会无条件调一次 disable()。没有这道判断的话，
+  // 正常关闭流程会两次进到下面这段，把每一步拆解都重跑一遍：desks->disable()、
+  // 钩子模式、按键状态、修补定时器，还有 RemoveClipboardFormatListener()。
+  // 重复移除剪贴板监听就是能看到的症状——移除一个早就没注册的监听会失败，
+  // 报 ERROR_INVALID_PARAMETER (87)，于是打出一条警告，让人以为剪贴板出了问题，
+  // 其实什么都没有。其它重复调用碰巧能忍，但同样不是有意为之。
   //
-  // Every resource released below is also released by the destructor or is
-  // already null-safe, so returning early loses no cleanup.
+  // 下面释放的每个资源，析构函数里也都会释放，或者本身就空指针安全，
+  // 所以提前 return 不会漏掉任何清理。
   if (!m_isEnabled) {
     LOG_DEBUG("screen already disabled, skipping");
     return;
@@ -261,26 +258,26 @@ void MSWindowsScreen::disable()
   LOG_DEBUG("disabling %s screen", m_isPrimary ? "primary" : "secondary");
   m_isEnabled = false;
 
-  // stop tracking the active desk
+  // 停止跟踪活动桌面
   m_desks->disable();
 
   if (m_isPrimary) {
-    // disable hooks
+    // 停用钩子
     m_hook.setMode(kHOOK_DISABLE);
 
-    // enable special key sequences on win95 family
+    // 在 win95 系列上重新启用特殊按键序列
     enableSpecialKeys(true);
   }
 
-  // tell key state
+  // 通知按键状态
   m_keyState->disable();
 
-  // stop snooping the clipboard
+  // 停止监听剪贴板
   if (!RemoveClipboardFormatListener(m_window)) {
     LOG_WARN("failed to remove the clipboard format listener: %d", GetLastError());
   }
 
-  // uninstall fix timer
+  // 卸掉修补定时器
   if (m_fixTimer != nullptr) {
     m_events->removeHandler(EventTypes::Timer, m_fixTimer);
     m_events->deleteTimer(m_fixTimer);
@@ -294,19 +291,18 @@ void MSWindowsScreen::enter()
 {
   m_desks->enter();
   if (m_isPrimary) {
-    // enable special key sequences on win95 family
+    // 在 win95 系列上启用特殊按键序列
     enableSpecialKeys(true);
 
-    // watch jump zones
+    // 监视跳转区
     m_hook.setMode(kHOOK_WATCH_JUMP_ZONE);
 
-    // all messages prior to now are invalid
+    // 此刻之前的消息全部作废
     nextMark();
 
     m_primaryKeyDownList.clear();
   } else {
-    // Entering a secondary screen. Ensure that no screensaver is active
-    // and that the screen is not in powersave mode.
+    // 进入副屏。确保没有屏保在跑，屏幕也不在省电模式。
     ArchMiscWindows::wakeupDisplay();
 
     if (m_screensaver != nullptr && m_screensaverActive) {
@@ -315,7 +311,7 @@ void MSWindowsScreen::enter()
     }
   }
 
-  // now on screen
+  // 现在已经在屏幕上了
   m_isOnScreen = true;
   setupMouseKeys();
 }
@@ -324,8 +320,8 @@ bool MSWindowsScreen::canLeave()
 {
   POINT pos;
   if (!getThisCursorPos(&pos)) {
-    // prevent screen leave when cursor position is not available; if unable to get cursor position,
-    // screen will become inaccessible if the cursor leaves the screen.
+    // 拿不到光标位置时就不允许离开屏幕；否则光标一旦离开屏幕，
+    // 这块屏幕就再也进不去了。
     LOG_DEBUG("unable to leave screen, cursor position not available");
     return false;
   }
@@ -335,28 +331,26 @@ bool MSWindowsScreen::canLeave()
 
 void MSWindowsScreen::leave()
 {
-  // get keyboard layout of foreground window.  we'll use this
-  // keyboard layout for translating keys sent to clients.
+  // 取前台窗口的键盘布局。转发给客户端的按键就用这个布局来翻译。
   m_keyLayout = AppUtilWindows::instance().getCurrentKeyboardLayout();
 
-  // tell the key mapper about the keyboard layout
+  // 把键盘布局告诉按键映射器
   m_keyState->setKeyLayout(m_keyLayout);
 
-  // tell desk that we're leaving and tell it the keyboard layout
+  // 告诉桌面对象我们正要离开，顺便把键盘布局给它
   m_desks->leave(m_keyLayout);
 
   if (m_isPrimary) {
     LOG_VERBOSE("centering cursor on leave: %+d, %+d", m_xCenter, m_yCenter);
     warpCursor(m_xCenter, m_yCenter);
 
-    // disable special key sequences on win95 family
+    // 在 win95 系列上停用特殊按键序列
     enableSpecialKeys(false);
 
-    // all messages prior to now are invalid
+    // 此刻之前的消息全部作废
     nextMark();
 
-    // remember the modifier state.  this is the modifier state
-    // reflected in the internal keyboard state.
+    // 记住修饰键状态。这个状态和内部键盘状态是一致的。
     m_keyState->saveModifiers();
 
     m_hook.setMode(kHOOK_RELAY_EVENTS);
@@ -370,7 +364,7 @@ void MSWindowsScreen::leave()
     }
   }
 
-  // now off screen
+  // 现在离开屏幕了
   m_isOnScreen = false;
 }
 
@@ -378,10 +372,10 @@ bool MSWindowsScreen::setClipboard(ClipboardID, const IClipboard *src)
 {
   MSWindowsClipboard dst(m_window);
   if (src != nullptr) {
-    // save clipboard data
+    // 保存剪贴板数据
     return Clipboard::copy(&dst, src);
   } else {
-    // assert clipboard ownership
+    // 宣告对剪贴板的所有权
     if (!dst.open(0)) {
       return false;
     }
@@ -393,17 +387,13 @@ bool MSWindowsScreen::setClipboard(ClipboardID, const IClipboard *src)
 
 void MSWindowsScreen::checkClipboards()
 {
-  // if we think we own the clipboard but we don't then somebody
-  // grabbed the clipboard on this screen without us knowing.
-  // tell the server that this screen grabbed the clipboard.
+  // 如果我们以为剪贴板归自己，其实不是，那就是有人在这块屏幕上
+  // 趁我们不注意把剪贴板抢走了。得告诉服务端：这块屏幕抢到了剪贴板。
   //
-  // this works around bugs in the clipboard viewer chain.
-  // sometimes NT will simply never send WM_DRAWCLIPBOARD
-  // messages for no apparent reason and rebooting fixes the
-  // problem.  since we don't want a broken clipboard until the
-  // next reboot we do this double check.  clipboard ownership
-  // won't be reflected on other screens until we leave but at
-  // least the clipboard itself will work.
+  // 这是在绕剪贴板查看器链的 bug。NT 有时候就是死活不发
+  // WM_DRAWCLIPBOARD 消息，重启才能好。既然我们不想剪贴板一直坏到
+  // 下次重启，就多做这一道检查。其它屏幕上要等我们离开才会看到
+  // 新的剪贴板归属，但至少剪贴板本身能用。
   if (m_ownClipboard && !MSWindowsClipboard::isOwnedBySynergy()) {
     LOG_DEBUG("clipboard changed: lost ownership and no notification received");
     m_ownClipboard = false;
@@ -497,11 +487,9 @@ void MSWindowsScreen::getCursorPos(int32_t &x, int32_t &y) const
 }
 
 /*
- * getThisCursorPos and setThisCursorPos will attempt to negotiate with the
- * system to try get the and set the mouse position, however on the logon screen
- * due to hooks this process has it may unable to work around the problem.
- * Although these functions did not fix the issue at hand (#5294) its worth
- * keeping them here anyway.
+ * getThisCursorPos 和 setThisCursorPos 会试着跟系统协商取/设鼠标位置，
+ * 但在登录界面上，因为本进程装了钩子，可能怎么绕都绕不开。这两个函数
+ * 虽然没解决当时那个问题（#5294），还是留着吧。
  */
 bool MSWindowsScreen::getThisCursorPos(LPPOINT pos)
 {
@@ -573,10 +561,10 @@ uint32_t MSWindowsScreen::activeSides()
 
 void MSWindowsScreen::nextMark()
 {
-  // next mark
+  // 推下一个标记
   ++m_mark;
 
-  // mark point in message queue where the mark was changed
+  // 在消息队列里标出标记发生变化的位置
   PostThreadMessage(GetCurrentThreadId(), SYNERGY_MSG_MARK, m_mark, 0);
 }
 
@@ -587,10 +575,10 @@ bool MSWindowsScreen::ignore() const
 
 void MSWindowsScreen::handleFixes()
 {
-  // fix clipboard chain
+  // 修复剪贴板链
   fixClipboardViewer();
 
-  // update keys if keyboard layouts have changed
+  // 键盘布局变了就更新按键
   if (m_keyState->didGroupsChange()) {
     updateKeys();
   }
@@ -598,13 +586,11 @@ void MSWindowsScreen::handleFixes()
 
 void MSWindowsScreen::fixClipboardViewer()
 {
-  // XXX -- disable this code for now.  somehow it can cause an infinite
-  // recursion in the WM_DRAWCLIPBOARD handler.  either we're sending
-  // the message to our own window or some window farther down the chain
-  // forwards the message to our window or a window farther up the chain.
-  // i'm not sure how that could happen.  the m_nextClipboardWindow = nullptr
-  // was not in the code that infinite loops and may fix the bug but i
-  // doubt it.
+  // XXX -- 这段先停用。不知怎么搞的，它会让 WM_DRAWCLIPBOARD 处理器无限递归。
+  // 要么是我们把消息发给了自己的窗口，要么是链上某个下游窗口把消息转发回了
+  // 我们的窗口，或者转给了上游某个窗口。我想不通这怎么可能发生。
+  // 出无限递归的那段代码里并没有 m_nextClipboardWindow = nullptr，加上也许能
+  // 修好这个 bug，但我表示怀疑。
   /*
       ChangeClipboardChain(m_window, m_nextClipboardWindow);
       m_nextClipboardWindow = nullptr;
@@ -618,7 +604,7 @@ void MSWindowsScreen::enableSpecialKeys(bool) const
 
 void MSWindowsScreen::updateKeysCB(const void *)
 {
-  // record which keys we think are down
+  // 记下我们以为按着的那些键
   bool down[IKeyState::s_numButtons];
   bool sendFixes = (isPrimary() && !m_isOnScreen);
   if (sendFixes) {
@@ -627,16 +613,16 @@ void MSWindowsScreen::updateKeysCB(const void *)
     }
   }
 
-  // update layouts if necessary
+  // 需要的话更新布局
   if (m_keyState->didGroupsChange()) {
     PlatformScreen::updateKeyMap();
   }
 
-  // now update the keyboard state
+  // 现在更新键盘状态
   PlatformScreen::updateKeyState();
 
-  // now see which keys we thought were down but now think are up.
-  // send key releases for these keys to the active client.
+  // 找出那些我们以为按着、现在却认为已经松开的键，
+  // 给当前活动的客户端补发松开事件。
   if (sendFixes) {
     KeyModifierMask mask = pollActiveModifiers();
     for (KeyButton i = 0; i < IKeyState::s_numButtons; ++i) {
@@ -653,7 +639,7 @@ void MSWindowsScreen::updateKeysCB(const void *)
 
 MSWindowsScreen::HotKeyItem::HotKeyItem(UINT keycode, UINT mask) : m_keycode(keycode), m_mask(mask)
 {
-  // do nothing
+  // 什么都不做
 }
 
 UINT MSWindowsScreen::HotKeyItem::getVirtualKey() const
@@ -668,6 +654,6 @@ bool MSWindowsScreen::HotKeyItem::operator<(const HotKeyItem &x) const
 
 std::string MSWindowsScreen::getSecureInputApp() const
 {
-  // ignore on Windows
+  // Windows 上忽略
   return "";
 }

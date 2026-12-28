@@ -9,7 +9,7 @@
 
 #include "MSWindowsClipboard.h"
 
-//! Convert to/from some text encoding
+//! 在某种文本编码之间来回转换。
 class MSWindowsClipboardAnyTextConverter : public IMSWindowsClipboardConverter
 {
 public:
@@ -23,19 +23,17 @@ public:
   std::string toIClipboard(HANDLE) const override;
 
 protected:
-  //! Convert from IClipboard format
+  //! 从 IClipboard 格式转换过来。
   /*!
-  Do UTF-8 conversion only.  Memory handle allocation and
-  linefeed conversion is done by this class.  doFromIClipboard()
-  must include the nul terminator in the returned string (not
-  including the std::string's nul terminator).
+  这里只做 UTF-8 转换。内存句柄分配和换行符转换由本类负责。
+  doFromIClipboard() 返回的字符串必须带上 nul 终止符（不含 std::string
+  自身的 nul 终止符）。
   */
   virtual std::string doFromIClipboard(const std::string &) const = 0;
 
-  //! Convert to IClipboard format
+  //! 转换成 IClipboard 格式。
   /*!
-  Do UTF-8 conversion only.  Memory handle allocation and
-  linefeed conversion is done by this class.
+  这里只做 UTF-8 转换。内存句柄分配和换行符转换由本类负责。
   */
   virtual std::string doToIClipboard(const std::string &) const = 0;
 };

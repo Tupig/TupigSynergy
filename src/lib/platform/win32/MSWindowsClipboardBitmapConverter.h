@@ -9,7 +9,7 @@
 
 #include "MSWindowsClipboard.h"
 
-//! Convert to/from some text encoding
+//! 在某种文本编码之间来回转换。
 class MSWindowsClipboardBitmapConverter : public IMSWindowsClipboardConverter
 {
 public:

@@ -131,14 +131,14 @@ bool isWindowsMsiLayout()
          (markerAttrs & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
 }
 
-QString windowsInstalledLogDirectory(bool forService)
+static QString installedLogDirectory(const QString &branchName, bool forService)
 {
   if (!isWindowsMsiLayout())
     return {};
   const auto bin = QFileInfo(executablePath()).absoluteDir();
   const auto root = QDir::cleanPath(bin.filePath(QStringLiteral("..")));
   const auto logs = QDir(root).filePath(QStringLiteral("logs"));
-  const auto branch = QDir(logs).filePath(forService ? QStringLiteral("service") : QStringLiteral("accounts"));
+  const auto branch = QDir(logs).filePath(branchName);
   if (!plainDirectory(logs) || !plainDirectory(branch))
     return {};
   if (forService)
@@ -146,6 +146,12 @@ QString windowsInstalledLogDirectory(bool forService)
   const auto sid = processSid();
   if (sid.isEmpty())
     return {};
+  // 提权后的 core 以 SYSTEM 身份运行，绝不能让它写进角色目录下普通账号也能创建或
+  // 填充的子目录。
+  if (sid == QStringLiteral("S-1-5-18") && branchName != QStringLiteral("accounts")) {
+    const auto service = QDir(branch).filePath(QStringLiteral("service"));
+    return trustedExistingDirectory(service, {}, true) ? service : QString();
+  }
   const auto account = QDir(branch).filePath(sid);
   if (plainDirectory(account)) {
     return trustedExistingDirectory(account, sid) ? account : QString();
@@ -166,5 +172,15 @@ QString windowsInstalledLogDirectory(bool forService)
       return {};
   }
   return plainDirectory(account) ? account : QString();
+}
+
+QString windowsInstalledLogDirectory(bool forService)
+{
+  return installedLogDirectory(forService ? QStringLiteral("service") : QStringLiteral("accounts"), forService);
+}
+
+QString windowsInstalledCoreLogDirectory(bool server)
+{
+  return installedLogDirectory(server ? QStringLiteral("server") : QStringLiteral("client"), false);
 }
 } // namespace synergy::platform

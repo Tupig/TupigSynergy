@@ -9,7 +9,7 @@
 
 #include "MSWindowsClipboardAnyTextConverter.h"
 
-//! Convert to/from HTML encoding
+//! 在 HTML 编码之间来回转换。
 class MSWindowsClipboardHTMLConverter : public MSWindowsClipboardAnyTextConverter
 {
 public:

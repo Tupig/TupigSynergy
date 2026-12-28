@@ -17,16 +17,16 @@
 
 MSWindowsEventQueueBuffer::MSWindowsEventQueueBuffer(IEventQueue *events) : m_events(events)
 {
-  // remember thread.  we'll be posting messages to it.
+  // 记住线程，后面要向它投递消息。
   m_thread = GetCurrentThreadId();
 
-  // create a message type for custom events
+  // 为自定义事件创建消息类型。
   m_userEvent = RegisterWindowMessage(L"SYNERGY_USER_EVENT");
 
-  // get message type for daemon quit
+  // 获取守护进程退出消息的类型。
   m_daemonQuit = ArchDaemonWindows::getDaemonQuitMessage();
 
-  // make sure this thread has a message queue
+  // 确保这个线程有消息队列。
   MSG dummy;
   PeekMessage(&dummy, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
 
@@ -51,24 +51,22 @@ bool MSWindowsEventQueueBuffer::nativeEventFilter(const QByteArray &eventType, v
   if (msg.hwnd || (msg.message != m_userEvent && (m_daemonQuit == 0 || msg.message != m_daemonQuit)))
     return false;
 
-  // Qt pumps the same Win32 queue for socket notifications. It removes
-  // private thread messages too, but DispatchMessage cannot deliver them
-  // without a window. Preserve them for the core's normal event dispatch.
+  // Qt 用同一个 Win32 队列处理套接字通知，也会取走私有线程消息。
+  // 但没有窗口时 DispatchMessage 无法送达这些消息，先留给核心正常分发。
   m_deferredMessages.push(msg);
   return true;
 }
 
 void MSWindowsEventQueueBuffer::waitForEvent(double timeout)
 {
-  // check if messages are available first.  if we don't do this then
-  // MsgWaitForMultipleObjects() will block even if the queue isn't
-  // empty if the messages in the queue were there before the last
-  // call to GetMessage()/PeekMessage().
+  // 先检查有没有消息。否则，如果队列里的消息在上次调用
+  // GetMessage()/PeekMessage() 前就已存在，即使队列不为空，
+  // MsgWaitForMultipleObjects() 也会阻塞。
   if (!isEmpty()) {
     return;
   }
 
-  // convert timeout
+  // 转换超时时间。
   DWORD t;
   if (timeout < 0.0) {
     t = INFINITE;
@@ -76,9 +74,8 @@ void MSWindowsEventQueueBuffer::waitForEvent(double timeout)
     t = (DWORD)(1000.0 * timeout);
   }
 
-  // wait for a message.  we cannot be interrupted by thread
-  // cancellation but that's okay because we're run in the main
-  // thread and we never cancel that thread.
+  // 等待消息。线程取消无法打断等待，不过这里运行在主线程，
+  // 而我们从不取消主线程，所以没关系。
   HANDLE dummy[1];
   MsgWaitForMultipleObjects(0, dummy, FALSE, t, m_supportedMessages);
 }
@@ -86,12 +83,11 @@ void MSWindowsEventQueueBuffer::waitForEvent(double timeout)
 IEventQueueBuffer::Type MSWindowsEventQueueBuffer::getEvent(Event &event, uint32_t &dataID)
 {
   using enum IEventQueueBuffer::Type;
-  // NOTE: QS_ALLINPUT was replaced with m_supportedMessages.
+  // 注意：QS_ALLINPUT 已替换为 m_supportedMessages。
   //
-  // peek at messages first.  waiting for QS_ALLINPUT will return
-  // if a message has been sent to our window but GetMessage will
-  // dispatch that message behind our backs and block.  PeekMessage
-  // will also dispatch behind our backs but won't block.
+  // 先查看消息。如果消息已发送到我们的窗口，等待 QS_ALLINPUT 会返回，
+  // 但 GetMessage 会自行分发该消息并阻塞。PeekMessage 也会自行分发，
+  // 但不会阻塞。
   if (!m_deferredMessages.empty()) {
     m_event = m_deferredMessages.front();
     m_deferredMessages.pop();

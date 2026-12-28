@@ -12,6 +12,8 @@ enum class RuntimeLogRole
 {
   Gui,
   Core,
+  ServerCore,
+  ClientCore,
   Daemon,
   Update
 };

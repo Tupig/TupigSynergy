@@ -14,28 +14,26 @@
 
 class Thread;
 
-//! Microsoft windows screen saver implementation
+//! Microsoft Windows 屏保实现
 class MSWindowsScreenSaver : public IScreenSaver
 {
 public:
   MSWindowsScreenSaver();
   ~MSWindowsScreenSaver() override;
 
-  //! @name manipulators
+  //! @name 修改器
   //@{
 
-  //! Check if screen saver started
+  //! 检查屏保是否已启动
   /*!
-  Check if the screen saver really started.  Returns false if it
-  hasn't, true otherwise.  When the screen saver stops, \c msg will
-  be posted to the current thread's message queue with the given
-  parameters.
+  检查屏保是不是真启动了。没启动返回 false，启动了返回 true。
+  屏保停下时，\c msg 会带着给定参数投到当前线程的消息队列里。
   */
   bool checkStarted(UINT msg, WPARAM, LPARAM);
 
   //@}
 
-  // IScreenSaver overrides
+  // IScreenSaver 接口实现
   void enable() override;
   void disable() override;
   void activate() override;
@@ -68,7 +66,6 @@ private:
   WPARAM m_wParam = 0;
   LPARAM m_lParam = 0;
 
-  // checkActive state.  true if the screen saver is being watched
-  // for deactivation (and is therefore active).
+  // checkActive 状态。屏保正被盯着停用时为 true（所以也就说明它活动着）。
   bool m_active = false;
 };

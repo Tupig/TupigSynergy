@@ -26,150 +26,140 @@ class IJob;
 class IScreenSaver;
 class IEventQueue;
 
-//! Microsoft Windows desk handling
+//! Microsoft Windows 的桌面（desk）处理
 /*!
-Desks in Microsoft Windows are only remotely like desktops on X11
-systems.  A desk is another virtual surface for windows but desks
-impose serious restrictions:  a thread can interact with only one
-desk at a time, you can't switch desks if the thread has any hooks
-installed or owns any windows, windows cannot exist on multiple
-desks at once, etc.  Basically, they're useless except for running
-the login window or the screensaver, which is what they're used
-for.  Synergy must deal with them mainly because of the login
-window and screensaver but users can create their own desks and
-Synergy should work on those too.
+Windows 里的 desk 和 X11 的桌面只有一丁点像。desk 是窗口的另一块虚拟
+表面，但限制一大堆：一个线程同一时刻只能跟一个 desk 打交道；线程装了钩子
+或者持有窗口就没法切 desk；窗口不能同时存在于多个 desk 上，等等。基本上
+除了跑登录窗口和屏保，它没别的用处——而它们也正是为此存在的。Synergy
+必须处理它们，主要就是因为登录窗口和屏保；不过用户也能自己建 desk，
+Synergy 也该能在那些上面跑。
 
-This class encapsulates all the desk nastiness.  Clients of this
-object don't have to know anything about desks.
+这个类把所有 desk 的恶心事都封起来了。用它的代码不需要懂 desk。
 */
 class MSWindowsDesks
 {
 public:
-  //! Constructor
+  //! 构造函数
   /*!
-  \p isPrimary is true iff the desk is for a primary screen.
-  \p screensaver points to a screensaver object and it's used
-  only to check if the screensaver is active.  The \p updateKeys
-  job is adopted and is called when the key state should be
-  updated in a thread attached to the current desk.
-  \p hookLibrary must be a handle to the hook library.
+  \p isPrimary 为 true 表示这个 desk 属于主屏。
+  \p screensaver 指向屏保对象，只用来查屏保是否活动。
+  \p updateKeys 这个任务会被接管，在需要于当前 desk 所属的线程里
+  更新按键状态时调用。
+  \p hookLibrary 必须是钩子库的句柄。
   */
   MSWindowsDesks(bool isPrimary, bool useHooks, const IScreenSaver *screensaver, IEventQueue *events, IJob *updateKeys);
   ~MSWindowsDesks();
 
-  //! @name manipulators
+  //! @name 修改器
   //@{
 
-  //! Enable desk tracking
+  //! 打开 desk 跟踪
   /*!
-  Enables desk tracking.  While enabled, this object checks to see
-  if the desk has changed and ensures that the hooks are installed
-  on the new desk.  \c setShape should be called at least once
-  before calling \c enable.
+  打开 desk 跟踪。开启期间，本对象会检查 desk 有没有变，
+  并确保钩子装到了新的 desk 上。调 \c enable 之前，
+  至少要先调一次 \c setShape。
   */
   void enable();
 
-  //! Disable desk tracking
+  //! 关掉 desk 跟踪
   /*!
-  Disables desk tracking.  \sa enable.
+  关掉 desk 跟踪。\sa enable。
   */
   void disable();
 
-  //! Notify of entering a desk
+  //! 通知进入某个 desk
   /*!
-  Prepares a desk for when the cursor enters it.
+  光标要进来之前，先把 desk 准备好。
   */
   void enter();
 
-  //! Notify of leaving a desk
+  //! 通知离开某个 desk
   /*!
-  Prepares a desk for when the cursor leaves it.
+  光标要离开之前，先把 desk 准备好。
   */
   void leave(HKL keyLayout);
 
-  //! Notify of options changes
+  //! 通知选项有变化
   /*!
-  Resets all options to their default values.
+  把所有选项重置为默认值。
   */
   void resetOptions();
 
-  //! Notify of options changes
+  //! 通知选项有变化
   /*!
-  Set options to given values.  Ignores unknown options and doesn't
-  modify options that aren't given in \c options.
+  把选项设成给定值。不认识的选项忽略掉，\c options 里没给的选项不动。
   */
   void setOptions(const OptionsList &options);
 
-  //! Update the key state
+  //! 更新按键状态
   /*!
-  Causes the key state to get updated to reflect the physical keyboard
-  state and current keyboard mapping.
+  让按键状态刷新成物理键盘的实际状态和当前的键盘映射。
   */
   void updateKeys();
 
-  //! Tell desk about new size
+  //! 告诉 desk 新的尺寸
   /*!
-  This tells the desks that the display size has changed.
+  告诉各个 desk 显示尺寸变了。
   */
   void setShape(int32_t x, int32_t y, int32_t width, int32_t height, int32_t xCenter, int32_t yCenter, bool isMultimon);
 
-  //! Install/uninstall screensaver hooks
+  //! 安装/卸载屏保钩子
   /*!
-  If \p install is true then the screensaver hooks are installed and,
-  if desk tracking is enabled, updated whenever the desk changes.  If
-  \p install is false then the screensaver hooks are uninstalled.
+  \p install 为 true 时装上屏保钩子；开了 desk 跟踪的话，每次 desk
+  变化都会重新装一遍。\p install 为 false 时卸掉屏保钩子。
   */
   void installScreensaverHooks(bool install);
 
-  //! Start ignoring user input
+  //! 开始忽略用户输入
   /*!
-  Starts ignoring user input so we don't pick up our own synthesized events.
+  开始忽略用户输入，免得把我们自己合成的输入又收回来。
   */
   void fakeInputBegin();
 
-  //! Stop ignoring user input
+  //! 停止忽略用户输入
   /*!
-  Undoes whatever \c fakeInputBegin() did.
+  撤销 \c fakeInputBegin() 干的事。
   */
   void fakeInputEnd();
 
   //@}
-  //! @name accessors
+  //! @name 访问器
   //@{
 
-  //! Get cursor position
+  //! 取光标位置
   /*!
-  Return the current position of the cursor in \c x and \c y.
+  把光标的当前位置写到 \c x 和 \c y 里。
   */
   void getCursorPos(int32_t &x, int32_t &y) const;
 
-  //! Fake key press/release
+  //! 模拟按键按下/松开
   /*!
-  Synthesize a press or release of key \c button.
+  合成一次 \c button 键的按下或松开。
   */
   void fakeKeyEvent(WORD virtualKey, WORD scanCode, DWORD flags, bool isAutoRepeat) const;
 
-  //! Fake mouse press/release
+  //! 模拟鼠标键按下/松开
   /*!
-  Synthesize a press or release of mouse button \c id.
+  合成一次鼠标 \c id 键的按下或松开。
   */
   void fakeMouseButton(ButtonID id, bool press);
 
-  //! Fake mouse move
+  //! 模拟鼠标移动
   /*!
-  Synthesize a mouse move to the absolute coordinates \c x,y.
+  把鼠标合成移动到绝对坐标 \c x,y。
   */
   void fakeMouseMove(int32_t x, int32_t y) const;
 
-  //! Fake mouse move
+  //! 模拟鼠标移动
   /*!
-  Synthesize a mouse move to the relative coordinates \c dx,dy.
+  把鼠标合成移动到相对坐标 \c dx,dy。
   */
   void fakeMouseRelativeMove(int32_t dx, int32_t dy) const;
 
-  //! Fake mouse wheel
+  //! 模拟鼠标滚轮
   /*!
-  Synthesize a mouse wheel event of amount \c delta in direction \c axis.
+  在 \c axis 方向上合成一次滚动量为 \c delta 的滚轮事件。
   */
   void fakeMouseWheel(int32_t xDelta, int32_t yDelta) const;
 
@@ -190,7 +180,7 @@ private:
   };
   using Desks = std::map<std::wstring, Desk *>;
 
-  // initialization and shutdown operations
+  // 初始化与关闭相关的操作
   HCURSOR createBlankCursor() const;
   void destroyCursor(HCURSOR cursor) const;
   ATOM createDeskWindowClass(bool isPrimary) const;
@@ -198,51 +188,51 @@ private:
   HWND createWindow(ATOM windowClass, const wchar_t *name) const;
   void destroyWindow(HWND) const;
 
-  // message handlers
+  // 消息处理函数
   void deskMouseMove(int32_t x, int32_t y) const;
   void deskMouseRelativeMove(int32_t dx, int32_t dy) const;
   void deskEnter(Desk *desk);
   void deskLeave(Desk *desk, HKL keyLayout);
   void deskThread(const void *vdesk);
 
-  // desk switch checking and handling
+  // desk 切换的检查与处理
   Desk *addDesk(const std::wstring &name, HDESK hdesk);
   void removeDesks();
   void checkDesk();
   bool isDeskAccessible(const Desk *desk) const;
   void handleCheckDesk();
 
-  // communication with desk threads
+  // 跟 desk 线程通信
   void waitForDesk() const;
   void sendMessage(UINT, WPARAM, LPARAM) const;
 
-  // work around for messed up keyboard events from low-level hooks
+  // 绕开底层钩子发出来的错乱键盘事件
   HWND getForegroundWindow() const;
 
-  // desk API wrappers
+  // desk API 的包装
   HDESK openInputDesktop();
   void closeDesktop(HDESK);
   std::wstring getDesktopName(HDESK);
 
-  // our desk window procs
+  // 我们的 desk 窗口过程
   static LRESULT CALLBACK primaryDeskProc(HWND, UINT, WPARAM, LPARAM);
   static LRESULT CALLBACK secondaryDeskProc(HWND, UINT, WPARAM, LPARAM);
 
 private:
-  // true if screen is being used as a primary screen, false otherwise
+  // 本屏幕是否被当作主屏使用
   bool m_isPrimary;
 
-  // true if hooks are to be installed (when debugging, it can be useful to disable hooks)
+  // 是否安装钩子（调试时关掉钩子往往很有用）
   bool m_useHooks;
 
-  // true if mouse has entered the screen
+  // 鼠标是否已进入本屏幕
   bool m_isOnScreen;
 
-  // our resources
+  // 我们自己的资源
   ATOM m_deskClass;
   HCURSOR m_cursor;
 
-  // screen shape stuff
+  // 屏幕尺寸相关
   int32_t m_x = 0;
   int32_t m_y = 9;
   int32_t m_w = 0;
@@ -250,31 +240,31 @@ private:
   int32_t m_xCenter = 0;
   int32_t m_yCenter = 0;
 
-  // true if system appears to have multiple monitors
+  // 系统看起来接了多个显示器时为 true
   bool m_multimon = false;
 
-  // the timer used to check for desktop switching
+  // 用来检查桌面切换的定时器
   EventQueueTimer *m_timer = nullptr;
 
-  // screen saver stuff
+  // 屏保相关
   DWORD m_threadID;
   const IScreenSaver *m_screensaver;
   bool m_screensaverNotify = false;
 
-  // the current desk and it's name
+  // 当前的 desk 及其名字
   Desk *m_activeDesk = nullptr;
   std::wstring m_activeDeskName;
 
-  // one desk per desktop and a cond var to communicate with it
+  // 每个桌面一个 desk 对象，外加一个条件变量跟它通信
   Mutex m_mutex;
   CondVar<bool> m_deskReady;
   Desks m_desks;
 
-  // keyboard stuff
+  // 键盘相关
   IJob *m_updateKeys;
   HKL m_keyLayout;
 
-  // options
+  // 选项
   bool m_leaveForegroundOption;
 
   IEventQueue *m_events;

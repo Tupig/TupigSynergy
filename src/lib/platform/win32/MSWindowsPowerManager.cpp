@@ -21,7 +21,7 @@ void MSWindowsPowerManager::disableSleep()
 
 void MSWindowsPowerManager::enableSleep()
 {
-  // allow the system to enter power saving mode
+  // 允许系统进入省电模式。
   ArchMiscWindows::removeBusyState(ArchMiscWindows::kSYSTEM);
   ArchMiscWindows::removeBusyState(ArchMiscWindows::kDISPLAY);
 }

@@ -29,7 +29,7 @@ void FingerprintDatabase::read(const QString &path)
 
 void FingerprintDatabase::readStream(QTextStream &in)
 {
-  // Make sure the stream has something to read
+  // 确保流里有东西可读
   if (!in.device() && !in.string())
     return;
 
@@ -58,15 +58,13 @@ bool FingerprintDatabase::write(const QString &path)
   if (!QDir().mkpath(dir)) {
     return false;
   }
-  // Harden the machine-wide directory this trust store lives in (best effort;
-  // no-op on platforms without a DACL model) so other local users cannot
-  // replace or tamper with the trust stores.
+  // 尽力收紧信任库所在的系统目录权限，避免其他本地用户替换或篡改信任库；
+  // 没有 DACL（自主访问控制列表）的平台不做处理。
   if (!synergy::restrictSystemDirectoryPermissions(dir)) {
     LOG_WARN("failed to restrict the trust store directory: %s", qPrintable(dir));
   }
 
-  // write atomically so a failed write (full disk, permissions) cannot leave a
-  // truncated trust store behind
+  // 原子写入：写入要么全部完成，要么不生效，避免磁盘满或权限不足时留下不完整的信任库
   QSaveFile file(path);
   if (!file.open(QIODevice::WriteOnly))
     return false;
@@ -84,8 +82,7 @@ bool FingerprintDatabase::write(const QString &path)
     return false;
   }
 
-  // The trust store decides which peers are accepted: keep it beyond the
-  // reach of other local users.
+  // 信任库决定接受哪些对端，不能让其他本地用户接触到。
   if (!synergy::restrictSecretFilePermissions(path)) {
     LOG_WARN("failed to restrict the trust store file: %s", qPrintable(path));
     return false;
@@ -95,7 +92,7 @@ bool FingerprintDatabase::write(const QString &path)
 
 bool FingerprintDatabase::writeStream(QTextStream &out)
 {
-  // Make sure the stream has somewhere to write
+  // 确保流有地方可写
   if (!out.device() && !out.string())
     return false;
 

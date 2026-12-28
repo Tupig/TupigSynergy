@@ -59,7 +59,8 @@ using namespace synergy::server;
 // ServerApp
 //
 
-ServerApp::ServerApp(IEventQueue *events, const QString &processName) : App(events, processName)
+ServerApp::ServerApp(IEventQueue *events, const QString &processName)
+    : App(events, processName, synergy::RuntimeLogRole::ServerCore)
 {
   m_name = Settings::value(Settings::Core::ComputerName).toString().toStdString();
   // do nothing

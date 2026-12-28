@@ -45,7 +45,8 @@
 
 #include <memory>
 
-ClientApp::ClientApp(IEventQueue *events, const QString &processName) : App(events, processName)
+ClientApp::ClientApp(IEventQueue *events, const QString &processName)
+    : App(events, processName, synergy::RuntimeLogRole::ClientCore)
 {
   // do nothing
 }

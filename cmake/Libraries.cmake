@@ -9,10 +9,6 @@
 # 根），宏内用 ${CMAKE_CURRENT_LIST_DIR} 会解析到 cmake/DependencyFallback.cmake 之外
 # 的位置并导致 configure 失败。放在文件作用域时，CMAKE_CURRENT_LIST_DIR 正确指向本文件
 # 所在的 cmake/ 目录。
-#
-# 注意：本文件第 80 行上游既有的 include(cmake/CodeCoverage.cmake) 依赖同样机制，但它靠
-# 「相对仓库根目录」恰好解析正确；若日后 configure_libs 改由子目录调用，两处都需改为
-# 文件作用域或使用 CMAKE_CURRENT_FUNCTION_LIST_DIR。
 include("${CMAKE_CURRENT_LIST_DIR}/DependencyFallback.cmake")
 include(CheckCXXSourceCompiles)
 
@@ -109,21 +105,6 @@ macro(configure_libs)
 
   if(HAVE_FORMAT)
     add_definitions(-DHAVE_FORMAT)
-  endif()
-
-  option(ENABLE_COVERAGE "Enable test coverage" OFF)
-  if(ENABLE_COVERAGE)
-    message(STATUS "Enabling code coverage")
-    include(cmake/CodeCoverage.cmake)
-    append_coverage_compiler_flags()
-    set(test_exclude subprojects/* build/* src/unittests/*)
-    set(test_src ${PROJECT_SOURCE_DIR}/src)
-
-    # Apparently solves the bug in gcov where it returns negative counts and confuses gcovr.
-    # > Got negative hit value in gcov line 'branch  2 taken -1' caused by a bug in gcov tool
-    # Bug report: https://gcc.gnu.org/bugzilla/show_bug.cgi?id=68080
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fprofile-update=atomic")
-
   endif()
 
 endmacro()

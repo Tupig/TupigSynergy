@@ -10,9 +10,8 @@
 
 namespace synergy::windows {
 
-// Side-effect-free decisions shared by the native desktop, hook and watchdog
-// implementations. Keeping OS calls at the call sites makes these boundaries
-// testable without installing hooks or switching the user's active desktop.
+// 原生桌面、钩子和看门狗实现共用的无副作用判断。把系统调用留在调用点，
+// 这些边界就能在不装钩子、不切换用户当前桌面的前提下测试。
 enum class DesktopAction
 {
   None,

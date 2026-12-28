@@ -9,7 +9,7 @@
 
 #include "MSWindowsClipboardAnyTextConverter.h"
 
-//! Convert to/from UTF-16 encoding
+//! 在 UTF-16 编码之间来回转换。
 class MSWindowsClipboardUTF16Converter : public MSWindowsClipboardAnyTextConverter
 {
 public:

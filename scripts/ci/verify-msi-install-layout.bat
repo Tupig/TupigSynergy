@@ -146,6 +146,7 @@ for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe) do (
 "%system_bin%\find.exe" /i "%install_root%\synergy-daemon.exe" "%evidence%\legacy-service.txt" >nul || goto :failed
 call :await_running_service "%evidence%\legacy-service-state.txt" || goto :failed
 echo PASS: the legacy service is running from the previous install layout.
+if defined legacy_msi call :seed_legacy_data || goto :failed
 if defined occupancy_ui goto :occupancy_trial
 if defined legacy_msi if not defined candidate_no_argument (
     set "stage=rejected_upgrade"
@@ -198,6 +199,7 @@ call :verify_runtime_directory "%install_root%\user\shared" user-shared || goto 
 call :verify_runtime_directory "%install_root%\user\shared\service-input" user-service-input || goto :failed
 call :verify_runtime_directory "%install_root%\user\service" user-service || goto :failed
 call :verify_runtime_directory "%install_root%\user\defaults" user-defaults || goto :failed
+if defined legacy_msi call :verify_legacy_data_migrated || goto :failed
 set "stage=service"
 "%system_bin%\sc.exe" qc "%service_name%" > "%evidence%\service.txt" || goto :failed
 "%system_bin%\find.exe" /i "%install_root%\bin\synergy.exe" "%evidence%\service.txt" >nul || goto :failed
@@ -232,7 +234,7 @@ if exist "%install_root%\plugins\." (
     call :verify_program_acl "%install_root%\plugins" plugins || goto :failed
 )
 set "stage=standard_account_access"
-"%package_dir%\src\unittests\platform\WindowsMsiAccessProbe.exe" --disposable "%install_root%" > "%evidence%\standard-account-access.txt" 2>&1
+"%package_dir%\src\tools\ci-probes\WindowsMsiAccessProbe.exe" --disposable "%install_root%" > "%evidence%\standard-account-access.txt" 2>&1
 set "standard_account_result=%ERRORLEVEL%"
 set "stage=registry"
 "%system_bin%\reg.exe" query "%arp%" /s /f "%install_root%" /d /reg:64 > "%evidence%\registered-location.txt" || goto :failed
@@ -416,21 +418,21 @@ set "candidate_started=1"
 if defined occupancy_error_1610 goto :occupancy_1610_trial
 if defined occupancy_error_1611 goto :occupancy_1611_trial
 if defined occupancy_rm_shape goto :occupancy_rm_shape_trial
-"%package_dir%\src\unittests\platform\WindowsMsiOccupancyProbe.exe" --disposable "%package%" "%occupancy_digest%" > "%evidence%\occupancy-ui.txt" 2>&1 || goto :failed
+"%package_dir%\src\tools\ci-probes\WindowsMsiOccupancyProbe.exe" --disposable "%package%" "%occupancy_digest%" > "%evidence%\occupancy-ui.txt" 2>&1 || goto :failed
 goto :occupancy_cleanup
 
 :occupancy_1610_trial
-"%package_dir%\src\unittests\platform\WindowsMsiOccupancyProbe.exe" --disposable-1610 "%package%" "%occupancy_digest%" > "%evidence%\occupancy-ui.txt" 2>&1 || goto :failed
+"%package_dir%\src\tools\ci-probes\WindowsMsiOccupancyProbe.exe" --disposable-1610 "%package%" "%occupancy_digest%" > "%evidence%\occupancy-ui.txt" 2>&1 || goto :failed
 
 goto :occupancy_cleanup
 
 :occupancy_1611_trial
-"%package_dir%\src\unittests\platform\WindowsMsiOccupancyProbe.exe" --disposable-1611 "%package%" "%occupancy_digest%" > "%evidence%\occupancy-ui.txt" 2>&1 || goto :failed
+"%package_dir%\src\tools\ci-probes\WindowsMsiOccupancyProbe.exe" --disposable-1611 "%package%" "%occupancy_digest%" > "%evidence%\occupancy-ui.txt" 2>&1 || goto :failed
 
 goto :occupancy_cleanup
 
 :occupancy_rm_shape_trial
-"%package_dir%\src\unittests\platform\WindowsMsiOccupancyProbe.exe" --disposable-rm-shape "%package%" "%occupancy_digest%" > "%evidence%\rm-shape-report.txt" 2> "%evidence%\rm-shape-stderr.txt" || goto :failed
+"%package_dir%\src\tools\ci-probes\WindowsMsiOccupancyProbe.exe" --disposable-rm-shape "%package%" "%occupancy_digest%" > "%evidence%\rm-shape-report.txt" 2> "%evidence%\rm-shape-stderr.txt" || goto :failed
 
 :occupancy_cleanup
 set "candidate_started="
@@ -582,6 +584,43 @@ if not exist "%~1\." exit /b 1
 "%system_bin%\findstr.exe" /i /l /c:"SYSTEM" /c:"BUILTIN\Administrators" "%evidence%\%~2-acl.txt" >nul || exit /b 1
 exit /b 0
 
+:seed_legacy_data
+rem The legacy layout keeps application data in %ProgramData%. Write a sentinel
+rem configuration there so the upgrade has something recognizable to migrate.
+set "legacy_data=%ProgramData%\TuPig Synergy"
+if not exist "%legacy_data%\." mkdir "%legacy_data%" || exit /b 1
+>"%legacy_data%\synergy-server.conf" echo section: screens
+>>"%legacy_data%\synergy-server.conf" echo     LEGACY-SENTINEL:
+>>"%legacy_data%\synergy-server.conf" echo         halfDuplexCapsLock = false
+>>"%legacy_data%\synergy-server.conf" echo end
+if not exist "%legacy_data%\synergy-server.conf" exit /b 1
+echo PASS: seeded the legacy %ProgramData% configuration before upgrading.
+exit /b 0
+
+:verify_legacy_data_migrated
+rem The upgrade must copy the legacy configuration into <install-root>\user\shared
+rem and leave no application data behind in %ProgramData%.
+set "legacy_data=%ProgramData%\TuPig Synergy"
+set "migrated=%install_root%\user\shared\synergy-server.conf"
+"%system_bin%\findstr.exe" /i /l /c:"LEGACY-SENTINEL:" "%migrated%" > "%evidence%\migrated-server-conf.txt" 2>&1
+if not "%ERRORLEVEL%"=="0" (
+    echo ERROR: the legacy server configuration was not migrated into user\shared.
+    exit /b 1
+)
+echo PASS: the legacy server configuration now lives under the install root.
+rem The old uninstaller's cleanup must remove the migrated source files.
+if exist "%legacy_data%\synergy-server.conf" (
+    echo ERROR: the legacy %ProgramData% configuration remains after upgrade.
+    exit /b 1
+)
+if exist "%legacy_data%\." (
+    dir /a "%legacy_data%" > "%evidence%\legacy-programdata-remaining.txt" 2>&1
+    echo ERROR: %ProgramData%\TuPig Synergy remains after upgrade.
+    exit /b 1
+)
+echo PASS: %ProgramData% holds no legacy application data after the upgrade.
+exit /b 0
+
 :await_running_service
 set /a service_wait=0
 :poll_service_state
@@ -659,7 +698,7 @@ exit /b 0
 set /a rollback_service_wait=0
 :poll_rollback_service
 if "%~1"=="stopped" (
-    "%package_dir%\src\unittests\platform\WindowsMsiAccessProbe.exe" --rollback-service-stopped "%install_root%" "%~2" >nul 2>&1 && exit /b 0
+    "%package_dir%\src\tools\ci-probes\WindowsMsiAccessProbe.exe" --rollback-service-stopped "%install_root%" "%~2" >nul 2>&1 && exit /b 0
 ) else (
     call :read_rollback_service_pid && exit /b 0
 )
@@ -670,7 +709,7 @@ goto :poll_rollback_service
 
 :read_rollback_service_pid
 set "rollback_service_pid="
-for /f "delims=" %%P in ('""%package_dir%\src\unittests\platform\WindowsMsiAccessProbe.exe" --rollback-service-pid "%install_root%""') do set "rollback_service_pid=%%P"
+for /f "delims=" %%P in ('""%package_dir%\src\tools\ci-probes\WindowsMsiAccessProbe.exe" --rollback-service-pid "%install_root%""') do set "rollback_service_pid=%%P"
 if not defined rollback_service_pid exit /b 1
 exit /b 0
 

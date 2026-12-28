@@ -14,15 +14,14 @@
 #include <Windows.h>
 #include <oleidl.h>
 
-//! OLE drop target that captures `CF_HDROP` paths via Win32DropData.
+//! OLE 放置目标，通过 Win32DropData 抓取 `CF_HDROP` 里的路径。
 /*!
-Restored from the skeleton removed in 5365e34f0, but the CF_HDROP walk itself
-lives in Win32DropData: this class only speaks COM (`IDropTarget` / `IUnknown`)
-and hands the locked block to the tested parser.
+从 5365e34f0 删掉的骨架恢复而来，但遍历 CF_HDROP 的逻辑放在 Win32DropData
+里：本类只负责 COM 部分（`IDropTarget` / `IUnknown`），把锁定的内存块交给
+已测试的解析器。
 
-`DragEnter` records the paths; `Drop` accepts a copy effect so a real drop onto
-our window also works. The old Escape + fake mouse-up capture hack is
-deliberately not restored here.
+`DragEnter` 记录路径；`Drop` 接受复制效果，所以真实拖到我们窗口上也能工作。
+旧的「Esc + 伪造鼠标抬起」抓取手法特意没有恢复。
 */
 class MSWindowsDropTarget final : public IDropTarget
 {
@@ -41,13 +40,13 @@ public:
   HRESULT __stdcall DragLeave() override;
   HRESULT __stdcall Drop(IDataObject *dataObject, DWORD keyState, POINTL point, DWORD *effect) override;
 
-  //! Paths captured by the most recent DragEnter/Drop that carried CF_HDROP.
+  //! 最近一次携带 CF_HDROP 的 DragEnter/Drop 抓到的路径。
   [[nodiscard]] const std::vector<std::string> &draggingPaths() const;
 
-  //! Clear the captured paths (e.g. after a transfer has consumed them).
+  //! 清空已抓取的路径（例如传输已经消费掉它们之后）。
   void clearDraggingPaths();
 
-  //! Whether the current drag offers CF_HDROP.
+  //! 当前拖拽是否提供 CF_HDROP。
   [[nodiscard]] bool allowDrop() const;
 
 private:

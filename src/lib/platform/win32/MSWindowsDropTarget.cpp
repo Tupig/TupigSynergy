@@ -20,7 +20,7 @@ FORMATETC hdropFormat()
   return fmt;
 }
 
-//! Lock an HGLOBAL HDROP block and parse it with the shared, tested walker.
+//! 锁定 HGLOBAL 形式的 HDROP 块，交给共用的、已测试的遍历器解析。
 std::vector<std::string> pathsFromHGlobal(HGLOBAL handle)
 {
   if (handle == nullptr) {
@@ -144,8 +144,8 @@ HRESULT __stdcall MSWindowsDropTarget::Drop(IDataObject *dataObject, DWORD, POIN
     return S_OK;
   }
 
-  // Prefer the data object handed to Drop: DragEnter's copy can be stale if the
-  // source changed the payload between enter and drop.
+  // 优先用传给 Drop 的数据对象：如果来源在 enter 和 drop 之间改了载荷，
+  // DragEnter 拿到的副本可能已经过期。
   capturePaths(dataObject);
   *effect = m_draggingPaths.empty() ? DROPEFFECT_NONE : DROPEFFECT_COPY;
   m_allowDrop = false;

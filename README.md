@@ -1,4 +1,4 @@
-# TuPig Synergy / 跨平台键鼠共享
+# TuPig Synergy 跨平台键鼠共享
 
 <div align="center">
 
@@ -11,7 +11,7 @@
 
 ---
 
-## 📊 Project Status / 项目状态
+## 📊 项目状态
 
 <div align="center">
 
@@ -29,7 +29,7 @@
 
 ---
 
-## ✨ Key Features / 核心特性
+## ✨ 核心特性
 
 <div align="center">
 
@@ -48,7 +48,7 @@
 
 ---
 
-## 🏗️ Architecture Overview / 架构概览
+## 🏗️ 架构概览
 
 <div align="center">
 
@@ -88,19 +88,15 @@ graph TB
 
 </div>
 
-The diagram names CMake targets. Windows packages one stable `synergy.exe`: it starts the GUI by default, the core with `--core`, and the service with `--service`. Linux keeps an unversioned `synergy` binary. macOS ships `TuPig Synergy.app`; their core helpers remain separate.
-
 图中是 CMake 目标名。Windows 包只含一个稳定文件 `synergy.exe`：默认启动界面，`--core` 启动核心，`--service` 启动服务。Linux 的 GUI 仍是不带版本号的 `synergy`。macOS 交付 `TuPig Synergy.app`，两者的 core helper 保持独立。
 
 ---
 
-## 🚀 Quick Start / 快速开始
+## 🚀 快速开始
 
-### One-click build / 一键构建（Windows）
+### 一键构建（Windows）
 
 **双击 `一键构建.bat` 即可**——它会自动装齐工具链（CMake / MSVC / Git）、引导仓库内 vcpkg 并完成编译。全程无需手动操作，首次约 20-40 分钟（主要是下载和编译依赖），之后因为依赖有本地二进制缓存，几秒到几分钟。
-
-**Just double-click `一键构建.bat`** — it installs the toolchain, bootstraps the repository-local vcpkg and builds. No manual steps; the first run takes 20–40 minutes (downloading and compiling dependencies), later runs are fast thanks to the local vcpkg binary cache.
 
 ```bat
 git clone https://github.com/Tupig/Tupig_synergy.git
@@ -108,24 +104,22 @@ cd Tupig_synergy
 一键构建.bat
 ```
 
-### Manual build / 手动构建
+### 手动构建
 
 Qt 与 OpenSSL 由仓库内 vcpkg 清单安装，不要再装一份系统 Qt，也不要设置 `VCPKG_ROOT`。版本号只来自 `cmake/Version.cmake`。`scripts\build.bat release` 与 `./scripts/build.sh release` 会打开 `SYNERGY_VERSION_RELEASE`，版本字符串是 `X.Y.Z`，不含 `-dev`。
-
-Qt and OpenSSL come from the repository vcpkg manifest. Do not install a second Qt, and do not set `VCPKG_ROOT`. The version comes only from `cmake/Version.cmake`. `scripts\build.bat release` and `./scripts/build.sh release` set `SYNERGY_VERSION_RELEASE`, so the version string is `X.Y.Z` with no `-dev` suffix.
 
 ```bat
 git clone https://github.com/Tupig/Tupig_synergy.git
 cd Tupig_synergy
 
-REM Windows: once, as Administrator (CMake, MSVC Build Tools, Git)
+REM Windows：以管理员身份运行一次（装 CMake、MSVC 生成工具、Git）
 setup.bat
 scripts\build.bat release
 ```
 
 ```bash
-# macOS Apple Silicon, or Linux. Host tools only: CMake 3.25+, Ninja, a C++ compiler.
-# macOS also needs full selected Xcode and the host tools in docs/build.md. Linux needs the documented X11 / libei / libportal packages.
+# macOS Apple Silicon 或 Linux。只装宿主工具：CMake 3.25+、Ninja、C++ 编译器。
+# macOS 还需要完整的所选 Xcode 以及 docs/build.md 里的宿主工具。Linux 需要文档中列出的 X11 / libei / libportal 包。
 ./scripts/build.sh release
 ```
 
@@ -143,11 +137,9 @@ scripts\build.bat release
 
 macOS 上 `./scripts/build.sh` 使用预设 `macos-release`（`arm64-osx`）。GitHub 仅构建 macOS arm64 与 Windows x64，其他平台/架构的源码支持不代表有现行 GitHub 产物。发布的二进制都是 64 位（`vcpkg.json` 的 `supports` 为 `x64 | arm64`）。没有 32 位构建。打包与测试见 [docs/build.md](docs/build.md)；辅助功能授权跨版本保留的自签名方案见 [docs/macos-signing.md](docs/macos-signing.md)。
 
-### Run / 运行
+### 运行
 
 日常使用打开 GUI。Windows 通过稳定的 `synergy.exe` 进入其他角色；下面列出 core 命令。`server` 和 `client` 是位置参数，必须写上。没有 `--debug`，也没有 `--no-daemon`。详细键名见 [docs/configuration.md](docs/configuration.md)。
-
-Open the GUI for normal use. On Windows, the stable `synergy.exe` selects the other roles; core commands are listed below. `server` and `client` are required positional arguments. There is no `--debug` flag and no `--no-daemon` flag. Key names are in [docs/configuration.md](docs/configuration.md).
 
 ```bat
 build\bin\Release\synergy.exe --core --version
@@ -164,8 +156,6 @@ build\bin\Release\synergy.exe --core client --settings "%APPDATA%\TuPig Synergy\
 
 客户端至少要在配置里写上要连接的主机。TLS 和对端指纹校验默认已经打开，不用再设密码。
 
-A client needs the host it should connect to. TLS and peer-fingerprint checks are already on by default. There is no separate password.
-
 ```ini
 [client]
 remoteHost=192.168.1.10
@@ -177,15 +167,12 @@ toFile=false
 
 > **MSVC**：`setup.bat` 弹出 Visual Studio 安装器时，安装前必须勾选 **“使用 C++ 的桌面开发”**。换机器时重新运行 `setup.bat` 即可，它只补缺。
 >
-> When `setup.bat` opens the Visual Studio installer, select **Desktop development with C++** before installing. On another machine, run `setup.bat` again; it only installs what is missing.
 
-### Prebuilt packages / 预编译包
+### 预编译包
 
 构建入口、依赖来源、CI 与本地发布构建的差异及打包验证见[构建指南](docs/build.md)。发布版本与产物以对应的标签、提交和实际工作流回执为准。下载产物后，按其实际签名、摘要和构建来源证明核验；不能用文档中的旧版本示例推断当前发布状态。
 
-See the [build guide](docs/build.md) for entry points, dependency sources, CI/local release differences and package verification. Identify a release by its actual tag, commit and workflow receipts. Verify the downloaded asset's actual signature, digest and provenance; historical version examples do not establish current release state.
-
-### Updates / 自动更新
+### 自动更新
 
 GUI 启动约 3 秒后（也可用 **Help → Check for Updates** 手动触发）查询
 `https://api.github.com/repos/Tupig/TupigSynergy/releases/latest`。只有语义版本
@@ -199,78 +186,55 @@ GUI 启动约 3 秒后（也可用 **Help → Check for Updates** 手动触发�
 才显示系统管理员提示；Linux 交给 `xdg-open` 的包管理器。用户仍须点击确认下载，任何一步
 都不会静默安装或静默提权。可在 `[gui]` 中设置 `checkForUpdates=false` 关闭启动检查。
 
-About three seconds after startup (or via **Help → Check for Updates**), the GUI
-queries `https://api.github.com/repos/Tupig/TupigSynergy/releases/latest`. Only a
-newer semantic version triggers a prompt; the dialog shows the version and release
-notes, and nothing downloads until the user agrees.
-
-Downloads prefer assets under
-`https://github.com/Tupig/TupigSynergy/releases/download/`; only when that route
-cannot continue does the updater use its constrained GitHub Asset API fallback for
-the same Release asset ID. The SHA-256 is computed while the bytes are written and
-checked again before installer handoff. A missing or mismatched digest, or a changed
-downloaded file, is rejected and requires a fresh download. Windows opens the MSI
-(UAC owns the elevation prompt). On macOS, the app-managed verified installer copies
-and rechecks the DMG, mounts it, atomically replaces the app bundle, and reopens the
-app; it requests system administrator approval only when needed. Linux hands the
-package to `xdg-open`. The user still must confirm the download, and nothing installs
-or elevates silently. Set `checkForUpdates=false` under `[gui]` to disable the startup
-check.
-
 
 ---
 
-## 📁 Project Structure / 项目结构
+## 📁 项目结构
 
 ```
-TuPig Synergy (repo root / 仓库根目录)
-├── cmake/                      # CMake modules + vcpkg overlay triplets / CMake 模块 + vcpkg 叠加 triplet
-├── deploy/                     # Packages: DEB/RPM, DMG, MSI/7Z, Flatpak / 安装包（含 Windows 签名配置）
-├── docs/                       # One entry: docs/README.md / 统一文档入口
-├── scripts/                    # Build and CI scripts / 构建与 CI 脚本（build.bat、build.sh、ci/）
-├── src/                        # Source / 源码
-│   ├── apps/                   # core, daemon, gui, and res/ branding / 入口与 res/ 品牌资源
-│   ├── lib/                    # 10 libraries / 10 个库（app 为应用库）
-│   ├── translations/           # Qt .ts files / Qt .ts 翻译
-│   └── unittests/              # Qt Test cases / Qt Test 用例
-├── vcpkg.json                  # vcpkg manifest / vcpkg 依赖清单
-├── CMakeLists.txt              # Root build file / 根构建文件
-├── CMakePresets.json           # Per-platform presets / 各平台预设
-└── README.md                   # This file / 本文件
+TuPig Synergy（仓库根目录）
+├── cmake/                      # CMake 模块 + vcpkg 叠加 triplet
+├── deploy/                     # 安装包（DEB/RPM、DMG、MSI/7Z、Flatpak，含 Windows 签名配置）
+├── docs/                       # 统一文档入口：docs/README.md
+├── scripts/                    # 构建与 CI 脚本（build.bat、build.sh、ci/）
+├── src/                        # 源码
+│   ├── apps/                   # 入口（core、daemon、gui）与 res/ 品牌资源
+│   ├── lib/                    # 10 个库（app 为应用库）
+│   ├── tools/ci-probes/        # Windows 安装探针（仅 CI）
+│   └── translations/           # Qt .ts 翻译
+├── vcpkg.json                  # vcpkg 依赖清单
+├── CMakeLists.txt              # 根构建文件
+├── CMakePresets.json           # 各平台预设
+└── README.md                   # 本文件
 ```
 
 ---
 
-## 🔧 Configuration / 配置
+## 🔧 配置
 
-### Settings (GUI INI / 设置文件)
+### 设置文件（GUI INI）
 
 键名以 `src/lib/common/Settings.h` 为准，说明和可运行示例在 [docs/configuration.md](docs/configuration.md)。上面「运行」一节里的 `[client]` 片段可以直接写入 `TuPig Synergy.conf`。屏幕布局是另一份服务端配置（`screens`、`main.position`），不是这份 INI。
 
-Keys are defined in `src/lib/common/Settings.h`. The reference and runnable commands are in [docs/configuration.md](docs/configuration.md). The `[client]` block in the Run section above can be pasted into `TuPig Synergy.conf`. Screen layout is a separate server file (`screens`, `main.position`), not this INI.
-
 ---
 
-## 📚 Documentation / 文档
+## 📚 文档
 
 [文档索引 / Documentation index](docs/README.md) 是统一维护入口，包含用户指南与验证流程。
 
-The [documentation index](docs/README.md) is the maintained entry point for user guides and verification procedures.
-
 ---
 
-## 📜 License / 许可证
+## 📜 许可证
 
 <div align="center">
 
 本项目遵循 **GPL-2.0-only WITH LicenseRef-OpenSSL-Exception** — 详见 [LICENSE](LICENSE) 与 [LICENSES/LicenseRef-OpenSSL-Exception.txt](LICENSES/LicenseRef-OpenSSL-Exception.txt)  
-This project is licensed under **GPL-2.0-only WITH LicenseRef-OpenSSL-Exception** — see [LICENSE](LICENSE) and [LICENSES/LicenseRef-OpenSSL-Exception.txt](LICENSES/LicenseRef-OpenSSL-Exception.txt)
 
 </div>
 
 ---
 
-## 🙏 Acknowledgments / 致谢
+## 🙏 致谢
 
 | Project / 项目 | Role / 作用 | License / 许可证 |
 |---|---|---|
@@ -285,7 +249,7 @@ This project is licensed under **GPL-2.0-only WITH LicenseRef-OpenSSL-Exception*
 
 <div align="center">
 
-### ⭐ If you find this project useful, please consider giving it a star! / 如果这个项目对你有帮助，欢迎点个 Star！
+### ⭐ 如果这个项目对你有帮助，欢迎点个 Star！
 
 [![Star History Chart](https://api.star-history.com/svg?repos=Tupig/Tupig_synergy&type=Date&theme=dark)](https://star-history.com/#Tupig/Tupig_synergy&Date)
 

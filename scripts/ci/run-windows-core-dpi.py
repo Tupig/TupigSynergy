@@ -202,7 +202,7 @@ def run_fixture(build, package, install, evidence):
         source = source_revision()
         msi_hash, image_hash = package_identity(build, package, install)
         bin_dir = install / "bin"
-        tools = build / "src/unittests/platform"
+        tools = build / "src/tools/ci-probes"
         hashes = {name: sha256(tools / name) for name in TOOLS}
         if any(os.path.lexists(bin_dir / name) for name in TOOLS):
             raise FixtureFailure("staged-destination-occupied")

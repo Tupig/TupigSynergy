@@ -54,6 +54,11 @@
       DllEntry="StageDataRemoval" Execute="deferred" Impersonate="no" Return="check" HideTarget="yes" />
     <CustomAction Id="CommitDataRemoval" BinaryRef="SynergyInstallActions"
       DllEntry="CommitDataRemoval" Execute="commit" Impersonate="no" Return="check" HideTarget="yes" />
+    <Property Id="MigrateLegacyData" Hidden="yes" />
+    <CustomAction Id="PrepareLegacyMigration" BinaryRef="SynergyInstallActions"
+      DllEntry="PrepareLegacyMigration" Execute="immediate" Return="check" />
+    <CustomAction Id="MigrateLegacyData" BinaryRef="SynergyInstallActions"
+      DllEntry="MigrateLegacyData" Execute="deferred" Impersonate="no" Return="check" HideTarget="yes" />
     <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALL_ROOT]" After="CostFinalize" />
     <InstallUISequence>
       <Custom Action="SynergyResolveInstallRoot" Sequence="60" />
@@ -64,6 +69,17 @@
       <Custom Action="PrepareDataRemoval" After="SynergyGuardInstallRoot"
         Condition="(WIX_UPGRADE_DETECTED AND NOT REMOVE~=&quot;ALL&quot;) OR (SYNERGY_REMOVE_DATA=&quot;1&quot; AND REMOVE~=&quot;ALL&quot;)" />
       <Custom Action="RollbackDataRemoval" Before="StageDataRemoval" Condition="RollbackDataRemoval" />
+      <!-- 在 StageDataRemoval 把旧文件挪进备份之前，先把 %ProgramData% 里的
+           旧版配置复制到新布局。PrepareLegacyMigration 把安装根放进
+           CustomActionData，交给 deferred 的 SYSTEM 复制动作;全新安装没有旧
+           目录，是个空操作。
+           两个动作都用显式序号：deferred 动作只允许落在
+           InstallInitialize(1500) 与 InstallFinalize(6600) 之间，所以不能锚在
+           SynergyGuardInstallRoot(1050) 上；而锚在带条件的动作（如
+           PrepareDataRemoval）上时，一旦条件为假就会报 MSI 错误 2762。
+           3400/3401 紧挨 RemoveFiles 之前，复制仍然先于数据清理。 -->
+      <Custom Action="PrepareLegacyMigration" Sequence="3400" Condition="NOT Installed" />
+      <Custom Action="MigrateLegacyData" Sequence="3401" Condition="NOT Installed" />
       <Custom Action="StageDataRemoval" Before="RemoveFiles" Condition="StageDataRemoval" />
       <Custom Action="CommitDataRemoval" Before="InstallFinalize" Condition="CommitDataRemoval" />
     </InstallExecuteSequence>

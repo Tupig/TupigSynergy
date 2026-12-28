@@ -62,23 +62,21 @@ ArchMultithreadPosix::ArchMultithreadPosix()
 
   s_instance = this;
 
-  // no signal handlers
+  // 不装信号处理器
   for (size_t i = 0; i < static_cast<size_t>(ThreadSignal::MaxSignals); ++i) {
     m_signalFunc[i] = nullptr;
     m_signalUserData[i] = nullptr;
   }
 
-  // create thread for calling (main) thread and add it to our
-  // list.  no need to lock the mutex since we're the only thread.
+  // 给调用者（主）线程建线程对象，加进我们的列表。
+  // 只有我们这一个线程，不用锁互斥量。
   m_mainThread = new ArchThreadImpl;
   m_mainThread->m_thread = pthread_self();
   insert(m_mainThread);
 
-  // install SIGWAKEUP handler.  this causes SIGWAKEUP to interrupt
-  // system calls.  we use that when cancelling a thread to force it
-  // to wake up immediately if it's blocked in a system call.  we
-  // won't need this until another thread is created but it's fine
-  // to install it now.
+  // 装 SIGWAKEUP 处理器。它会让 SIGWAKEUP 打断系统调用。
+  // 取消线程时用得上：线程卡在系统调用里也能立刻醒来。
+  // 现在还没别的线程，用不上，但现在装了也无妨。
   struct sigaction act;
   sigemptyset(&act.sa_mask);
 #if defined(SA_INTERRUPT)
@@ -89,8 +87,8 @@ ArchMultithreadPosix::ArchMultithreadPosix()
   act.sa_handler = &threadCancel;
   sigaction(SIGWAKEUP, &act, nullptr);
 
-  // set desired signal dispositions.  let SIGWAKEUP through but
-  // ignore SIGPIPE (we'll handle EPIPE).
+  // 设好想要的信号处置。放行 SIGWAKEUP，忽略 SIGPIPE
+  // （EPIPE 我们自己处理）。
   sigset_t sigset;
   sigemptyset(&sigset);
   sigaddset(&sigset, SIGWAKEUP);
@@ -157,22 +155,19 @@ void ArchMultithreadPosix::broadcastCondVar(ArchCond cond)
 
 bool ArchMultithreadPosix::waitCondVar(ArchCond cond, ArchMutex mutex, double timeout)
 {
-  // we can't wait on a condition variable and also wake it up for
-  // cancellation since we don't use posix cancellation.  so we
-  // must wake up periodically to check for cancellation.  we
-  // can't simply go back to waiting after the check since the
-  // condition may have changed and we'll have lost the signal.
-  // so we have to return to the caller.  since the caller will
-  // always check for spurious wakeups the only drawback here is
-  // performance:  we're waking up a lot more than desired.
+  // 我们不用 posix 的取消机制，所以没法在等条件变量（cond var：线程间
+  // 等某个条件成立的同步原语）的同时顺手被取消唤醒。只能周期性醒来
+  // 检查取消标志。检查完不能直接接着等——条件可能已经变了，
+  // 信号就丢了。只能返回给调用方。调用方本来就会处理虚假唤醒，
+  // 所以唯一的代价是性能：我们醒得比期望的频繁得多。
   if (static const double maxCancellationLatency = 0.1; timeout < 0.0 || timeout > maxCancellationLatency) {
     timeout = maxCancellationLatency;
   }
 
-  // see if we should cancel this thread
+  // 看看该不该取消这个线程
   testCancelThread();
 
-  // get final time
+  // 算出截止时刻
   struct timeval now;
   gettimeofday(&now, nullptr);
   struct timespec finalTime;
@@ -187,15 +182,15 @@ bool ArchMultithreadPosix::waitCondVar(ArchCond cond, ArchMutex mutex, double ti
     finalTime.tv_sec += 1;
   }
 
-  // wait
+  // 等待
   int status = pthread_cond_timedwait(&cond->m_cond, &mutex->m_mutex, &finalTime);
 
-  // check for cancel again
+  // 再查一次取消
   testCancelThread();
 
   switch (status) {
   case 0:
-    // success
+    // 成功
     return true;
 
   case ETIMEDOUT:
@@ -233,7 +228,7 @@ void ArchMultithreadPosix::lockMutex(ArchMutex mutex)
 
   switch (status) {
   case 0:
-    // success
+    // 成功
     return;
 
   case EDEADLK:
@@ -249,13 +244,13 @@ void ArchMultithreadPosix::lockMutex(ArchMutex mutex)
 
 void ArchMultithreadPosix::unlockMutex(ArchMutex mutex)
 {
-  // TODO: S1-1767, we should use raii c++17 mutex instead of archaeic pthread
-  // to solve possible lock order reversal.
+  // TODO: S1-1767，应该换成 C++17 的 RAII 互斥量，别用这套老掉牙的
+  // pthread 接口，免得锁顺序反转（死锁的一种）。
   int status = pthread_mutex_unlock(&mutex->m_mutex);
 
   switch (status) {
   case 0:
-    // success
+    // 成功
     return;
 
   case EPERM:
@@ -270,28 +265,25 @@ ArchThread ArchMultithreadPosix::newThread(ThreadFunc func, void *data)
 {
   assert(func != nullptr);
 
-  // initialize signal handler.  we do this here instead of the
-  // constructor so we can avoid daemonizing (using fork())
-  // when there are multiple threads.  clients can safely
-  // use condition variables and mutexes before creating a
-  // new thread and they can safely use the only thread
-  // they have access to, the main thread, so they really
-  // can't tell the difference.
+  // 初始化信号处理器。放这里而不是构造函数里做，是为了多线程时
+  // 能避开守护化（用 fork() 那套）。建线程之前，客户端可以放心用
+  // 条件变量和互斥量，也可以放心用它们唯一能碰到的线程——主线程，
+  // 所以它们其实看不出区别。
   if (!m_newThreadCalled) {
     m_newThreadCalled = true;
     startSignalHandler();
   }
 
-  // note that the child thread will wait until we release this mutex
+  // 注意：子线程会一直等到我们释放这把互斥量
   std::scoped_lock lock{m_threadMutex};
 
-  // create thread impl for new thread
+  // 给新线程建实现对象
   auto *thread = new ArchThreadImpl;
   thread->m_func = func;
   thread->m_userData = data;
 
-  // create the thread.  pthread_create() on RedHat 7.2 smp fails
-  // if passed a nullptr attr so use a default attr.
+  // 建线程。RedHat 7.2 smp 上 pthread_create() 传 nullptr 属性会失败，
+  // 所以传一个默认属性。
   pthread_attr_t attr;
   int status = pthread_attr_init(&attr);
   if (status == 0) {
@@ -299,16 +291,16 @@ ArchThread ArchMultithreadPosix::newThread(ThreadFunc func, void *data)
     pthread_attr_destroy(&attr);
   }
 
-  // check if thread was started
+  // 查线程起没起来
   if (status != 0) {
-    // failed to start thread so clean up
+    // 没起来，清理掉
     delete thread;
     thread = nullptr;
   } else {
-    // add thread to list
+    // 加进线程列表
     insert(thread);
 
-    // increment ref count to account for the thread itself
+    // 引用计数加一，算上线程自己那一份
     refThread(thread);
   }
 
@@ -327,21 +319,21 @@ void ArchMultithreadPosix::closeThread(ArchThread thread)
 {
   assert(thread != nullptr);
 
-  // decrement ref count and clean up thread if no more references
+  // 引用计数减一，没人引用了就清理线程
   if (--thread->m_refCount == 0) {
-    // detach from thread (unless it's the main thread)
+    // 分离线程（主线程除外）
     if (thread->m_func != nullptr) {
       pthread_detach(thread->m_thread);
     }
 
-    // remove thread from list
+    // 从列表里移除线程
     {
       std::scoped_lock lock{m_threadMutex};
       assert(findNoRef(thread->m_thread) == thread);
       erase(thread);
     }
 
-    // done with thread
+    // 线程用完了
     delete thread;
   }
 }
@@ -356,7 +348,7 @@ void ArchMultithreadPosix::cancelThread(ArchThread thread)
 {
   assert(thread != nullptr);
 
-  // set cancel and wakeup flags if thread can be cancelled
+  // 线程可取消的话，设上取消和唤醒标志
   bool wakeup = false;
 
   {
@@ -367,7 +359,7 @@ void ArchMultithreadPosix::cancelThread(ArchThread thread)
     }
   }
 
-  // force thread to exit system calls if wakeup is true
+  // wakeup 为 true 时，把线程从系统调用里踹出来
   if (wakeup) {
     pthread_kill(thread->m_thread, SIGWAKEUP);
   }
@@ -378,18 +370,18 @@ void ArchMultithreadPosix::setPriorityOfThread(ArchThread thread, int /*n*/)
   assert(thread != nullptr);
   (void)thread;
 
-  // FIXME
+  // FIXME（待办）
 }
 
 void ArchMultithreadPosix::testCancelThread()
 {
-  // find current thread
+  // 找当前线程
   ArchThreadImpl *thread = nullptr;
   {
     std::scoped_lock lock{m_threadMutex};
     thread = findNoRef(pthread_self());
   }
-  // test cancel on thread
+  // 对该线程测试取消
   testCancelThreadImpl(thread);
 }
 
@@ -400,18 +392,18 @@ bool ArchMultithreadPosix::wait(ArchThread target, double timeout)
   ArchThreadImpl *self = nullptr;
   {
     std::scoped_lock lock{m_threadMutex};
-    // find current thread
+    // 找当前线程
     self = findNoRef(pthread_self());
-    // ignore wait if trying to wait on ourself
+    // 想等自己就别等了，直接忽略
     if (target == self) {
       return false;
     }
-    // ref the target so it can't go away while we're watching it
+    // 给目标加引用，免得我们盯着盯着它就没了
     refThread(target);
   }
 
   try {
-    // do first test regardless of timeout
+    // 不管有没有超时，先测一次
     if (self != nullptr)
       testCancelThreadImpl(self);
     if (isExitedThread(target)) {
@@ -419,7 +411,7 @@ bool ArchMultithreadPosix::wait(ArchThread target, double timeout)
       return true;
     }
 
-    // wait and repeat test if there's a timeout
+    // 有超时的话就边等边反复测
     if (timeout != 0.0) {
       const double start = Arch::time();
       do {
@@ -427,7 +419,7 @@ bool ArchMultithreadPosix::wait(ArchThread target, double timeout)
           Arch::sleep(0.05);
           testCancelThreadImpl(self);
         } else {
-          // Arch::sleep checks cancellation, which foreign callers cannot have.
+          // Arch::sleep 会检查取消，外部来的线程没这个机制，不能用。
           std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
         if (isExitedThread(target)) {
@@ -435,7 +427,7 @@ bool ArchMultithreadPosix::wait(ArchThread target, double timeout)
           return true;
         }
 
-        // repeat wait and test until timed out
+        // 反复等待和测试，直到超时
       } while (timeout < 0.0 || (Arch::time() - start) <= timeout);
     }
 
@@ -493,17 +485,15 @@ void ArchMultithreadPosix::raiseSignal(ThreadSignal signal)
 
 void ArchMultithreadPosix::startSignalHandler()
 {
-  // set signal mask.  the main thread blocks these signals and
-  // the signal handler thread will listen for them.
+  // 设信号掩码。主线程屏蔽这些信号，
+  // 信号处理线程负责监听它们。
   sigset_t sigset;
   sigset_t oldsigset;
   setSignalSet(&sigset);
   pthread_sigmask(SIG_BLOCK, &sigset, &oldsigset);
 
-  // fire up the INT and TERM signal handler thread.  we could
-  // instead arrange to catch and handle these signals but
-  // we'd be unable to cancel the main thread since no pthread
-  // calls are allowed in a signal handler.
+  // 起一个线程处理 INT 和 TERM 信号。也可以改成直接捕获处理，
+  // 但那样就没法取消主线程了——信号处理器里禁止调 pthread 函数。
   pthread_attr_t attr;
   int status = pthread_attr_init(&attr);
   if (status == 0) {
@@ -511,8 +501,7 @@ void ArchMultithreadPosix::startSignalHandler()
     pthread_attr_destroy(&attr);
   }
   if (status != 0) {
-    // can't create thread to wait for signal so don't block
-    // the signals.
+    // 起不了等信号的线程，那就别屏蔽这些信号了。
     pthread_sigmask(SIG_UNBLOCK, &oldsigset, nullptr);
   }
 }
@@ -530,9 +519,8 @@ ArchThreadImpl *ArchMultithreadPosix::findNoRefOrInsert(pthread_t thread)
 {
   ArchThreadImpl *impl = findNoRef(thread);
   if (impl == nullptr) {
-    // create thread for calling thread which isn't in our list and
-    // add it to the list. this can happen when a foreign thread
-    // (e.g. a Qt thread) calls into the arch layer.
+    // 调用方线程不在列表里时给它建一个对象，加进列表。
+    // 外来线程（比如 Qt 的线程）调进 arch 层时会出现这种情况。
     impl = new ArchThreadImpl;
     impl->m_thread = thread;
     insert(impl);
@@ -542,7 +530,7 @@ ArchThreadImpl *ArchMultithreadPosix::findNoRefOrInsert(pthread_t thread)
 
 ArchThreadImpl *ArchMultithreadPosix::findNoRef(pthread_t thread)
 {
-  // linear search
+  // 线性搜索
   for (ThreadList::const_iterator index = m_threadList.begin(); index != m_threadList.end(); ++index) {
     if ((*index)->m_thread == thread) {
       return *index;
@@ -555,16 +543,14 @@ void ArchMultithreadPosix::insert(ArchThreadImpl *thread)
 {
   assert(thread != nullptr);
 
-  // thread shouldn't already be on the list
+  // 线程不该已经在列表里
   assert(findNoRef(thread->m_thread) == nullptr);
 
-  // set thread id.  note that we don't worry about m_nextID
-  // wrapping back to 0 and duplicating thread ID's since the
-  // likelihood of Synergy running that long is vanishingly
-  // small.
+  // 设线程 ID。m_nextID 回绕到 0 导致 ID 重复的事不用担心——
+  // Synergy 能连续跑那么久，概率小到可以忽略。
   thread->m_id = ++m_nextID;
 
-  // append to list
+  // 追加到列表
   m_threadList.push_back(thread);
 }
 
@@ -589,7 +575,7 @@ void ArchMultithreadPosix::testCancelThreadImpl(ArchThreadImpl *thread)
 {
   assert(thread != nullptr);
 
-  // update cancel state
+  // 更新取消状态
   std::scoped_lock lock{m_threadMutex};
   bool cancel = false;
   if (thread->m_cancel && !thread->m_cancelling) {
@@ -598,7 +584,7 @@ void ArchMultithreadPosix::testCancelThreadImpl(ArchThreadImpl *thread)
     cancel = true;
   }
 
-  // unwind thread's stack if cancelling
+  // 要取消的话就让线程的调用栈展开（异常方式退出）
   if (cancel) {
     throw ThreadCancelException();
   }
@@ -606,42 +592,42 @@ void ArchMultithreadPosix::testCancelThreadImpl(ArchThreadImpl *thread)
 
 void *ArchMultithreadPosix::threadFunc(void *vrep)
 {
-  // get the thread
+  // 拿线程对象
   auto *thread = static_cast<ArchThreadImpl *>(vrep);
 
-  // setup pthreads
+  // 设置 pthreads
   pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, nullptr);
   pthread_setcanceltype(PTHREAD_CANCEL_DEFERRED, nullptr);
 
-  // run thread
+  // 跑线程
   s_instance->doThreadFunc(thread);
 
-  // terminate the thread
+  // 结束线程
   return nullptr;
 }
 
 void ArchMultithreadPosix::doThreadFunc(ArchThread thread)
 {
-  // default priority is slightly below normal
+  // 默认优先级略低于正常
   setPriorityOfThread(thread, 1);
 
-  // wait for parent to initialize this object
+  // 等父线程把本对象初始化完
   {
     std::scoped_lock lock{m_threadMutex};
   }
 
   void *result = nullptr;
   try {
-    // go
+    // 干活
     result = (*thread->m_func)(thread->m_userData);
   }
 
   catch (ThreadCancelException &) {
-    // client called cancel()
-    // set base value
+    // 客户端调了 cancel()
+    // 设基础值
     result = nullptr;
   } catch (...) {
-    // note -- don't catch (...) to avoid masking bugs
+    // 注意 -- 别在这里 catch (...)，会把真正的 bug 掩盖掉
     {
       std::scoped_lock lock{m_threadMutex};
       thread->m_exited = true;
@@ -650,48 +636,45 @@ void ArchMultithreadPosix::doThreadFunc(ArchThread thread)
     throw;
   }
 
-  // thread has exited
+  // 线程已退出
   {
     std::scoped_lock lock{m_threadMutex};
     thread->m_result = result;
     thread->m_exited = true;
   }
 
-  // done with thread
+  // 线程用完了
   closeThread(thread);
 }
 
 void ArchMultithreadPosix::threadCancel(int)
 {
-  // do nothing
+  // 什么都不做
 }
 
 void *ArchMultithreadPosix::threadSignalHandler(void *)
 {
-  // detach
+  // 自我分离
   pthread_detach(pthread_self());
 
-  // add signal to mask
+  // 把信号加进掩码
   sigset_t sigset;
   setSignalSet(&sigset);
 
-  // also wait on SIGABRT.  on linux (others?) this thread (process)
-  // will persist after all the other threads evaporate due to an
-  // assert unless we wait on SIGABRT.  that means our resources (like
-  // the socket we're listening on) are not released and never will be
-  // until the lingering thread is killed.  i don't know why sigwait()
-  // should protect the thread from being killed.  note that sigwait()
-  // doesn't actually return if we receive SIGABRT and, for some
-  // reason, we don't have to block SIGABRT.
+  // SIGABRT 也要等。linux（别的平台？）上，assert 触发会把其它线程
+  // 全带走，但这个线程（进程）只要没在等 SIGABRT 就会赖着不走——
+  // 我们监听的 socket 那些资源就永远不释放，直到把这条残留线程杀掉。
+  // 为什么 sigwait() 能让线程免于被杀，我想不通。注意收到 SIGABRT 时
+  // sigwait() 其实不会返回，而且不知为何我们不用屏蔽 SIGABRT。
   sigaddset(&sigset, SIGABRT);
 
-  // we exit the loop via thread cancellation in sigwait()
+  // 循环靠 sigwait() 里的线程取消退出
   for (;;) {
-    // wait
+    // 等信号
     int signal = 0;
     sigwait(&sigset, &signal);
 
-    // if we get here then the signal was raised
+    // 能走到这里说明信号来了
     switch (signal) {
       using enum ThreadSignal;
     case SIGINT:
@@ -711,7 +694,7 @@ void *ArchMultithreadPosix::threadSignalHandler(void *)
       break;
 
     default:
-      // ignore
+      // 不管
       break;
     }
   }

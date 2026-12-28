@@ -54,7 +54,7 @@ TCPSocket::TCPSocket(IEventQueue *events, SocketMultiplexer *socketMultiplexer, 
 
   LOG_DEBUG("opening new socket: %08X", m_socket);
 
-  // socket starts in connected state
+  // 套接字（socket）初始处于连接状态
   init();
   onConnected();
   setJob(newJob());
@@ -63,7 +63,7 @@ TCPSocket::TCPSocket(IEventQueue *events, SocketMultiplexer *socketMultiplexer, 
 TCPSocket::~TCPSocket()
 {
   try {
-    // warning virtual function in destructor is very danger practice
+    // 注意：在析构函数中调用虚函数非常危险
     close();
   } catch (...) {
     LOG_DEBUG("error while TCP socket destruction");
@@ -85,25 +85,25 @@ void TCPSocket::close()
 {
   LOG_DEBUG("closing socket: %08X", m_socket);
 
-  // remove ourself from the multiplexer
+  // 从多路复用器中移除自身（多路复用：一个线程同时盯着多个套接字）
   setJob(nullptr);
 
   Lock lock(&m_mutex);
 
-  // clear buffers and enter disconnected state
+  // 清空缓冲并进入断开状态
   if (m_connected) {
     sendEvent(EventTypes::SocketDisconnected);
   }
   onDisconnected();
 
-  // close the socket
+  // 关闭套接字
   if (m_socket != nullptr) {
     ArchSocket socket = m_socket;
     m_socket = nullptr;
     try {
       ARCH->closeSocket(socket);
     } catch (const ArchNetworkException &e) {
-      // ignore, there's not much we can do
+      // 忽略错误，这里没有更多办法
       LOG_WARN("error closing socket: %s", e.what());
     }
   }
@@ -120,7 +120,7 @@ uint32_t TCPSocket::read(void *buffer, uint32_t n)
   {
     Lock lock(&m_mutex);
 
-    // copy data directly from our input buffer
+    // 直接从输入缓冲复制数据
     if (uint32_t size = m_inputBuffer.getSize(); n > size) {
       n = size;
     }
@@ -129,13 +129,13 @@ uint32_t TCPSocket::read(void *buffer, uint32_t n)
     }
     m_inputBuffer.pop(n);
 
-    // re-arm readability polling once the buffer drained below the low mark
+    // 缓冲降到低水位以下时，重新启用可读状态轮询
     if (m_readPaused && m_inputBuffer.getSize() <= s_inputBufferHighWater / 2) {
       m_readPaused = false;
       rearmRead = true;
     }
 
-    // if no more data and we cannot read or write then send disconnected
+    // 如果没有剩余数据且不能读写，发送断开连接事件
     if (n > 0 && m_inputBuffer.getSize() == 0 && !m_readable && !m_writable) {
       sendEvent(EventTypes::SocketDisconnected);
       m_connected = false;
@@ -143,7 +143,7 @@ uint32_t TCPSocket::read(void *buffer, uint32_t n)
   }
 
   if (rearmRead) {
-    // newJob()/setJob() run outside this socket's mutex (see write())
+    // newJob()/setJob() 在此套接字的互斥锁外运行，见 write()
     setJob(newJob());
   }
 
@@ -156,26 +156,26 @@ void TCPSocket::write(const void *buffer, uint32_t n)
   {
     Lock lock(&m_mutex);
 
-    // must not have shutdown output
+    // 输出不能已关闭
     if (!m_writable) {
       sendEvent(EventTypes::StreamOutputError);
       return;
     }
 
-    // ignore empty writes
+    // 忽略空写入
     if (n == 0) {
       return;
     }
 
-    // copy data to the output buffer
+    // 将数据复制到输出缓冲
     wasEmpty = (m_outputBuffer.getSize() == 0);
     m_outputBuffer.write(buffer, n);
 
-    // there's data to write
+    // 有数据需要写入
     m_flushed = false;
   }
 
-  // make sure we're waiting to write
+  // 确保正在等待写入
   if (wasEmpty) {
     setJob(newJob());
   }
@@ -202,15 +202,15 @@ void TCPSocket::shutdownInput()
   {
     Lock lock(&m_mutex);
 
-    // shutdown socket for reading
+    // 关闭套接字读取
     try {
       ARCH->closeSocketForRead(m_socket);
     } catch (const ArchNetworkException &e) {
-      // ignore, there's not much we can do
+      // 忽略错误，这里没有更多办法
       LOG_WARN("error closing socket: %s", e.what());
     }
 
-    // shutdown buffer for reading
+    // 关闭缓冲读取
     if (m_readable) {
       sendEvent(EventTypes::StreamInputShutdown);
       onInputShutdown();
@@ -228,15 +228,15 @@ void TCPSocket::shutdownOutput()
   {
     Lock lock(&m_mutex);
 
-    // shutdown socket for writing
+    // 关闭套接字写入
     try {
       ARCH->closeSocketForWrite(m_socket);
     } catch (const ArchNetworkException &e) {
-      // ignore, there's not much we can do
+      // 忽略错误，这里没有更多办法
       LOG_WARN("error closing socket: %s", e.what());
     }
 
-    // shutdown buffer for writing
+    // 关闭缓冲写入
     if (m_writable) {
       sendEvent(EventTypes::StreamOutputShutdown);
       onOutputShutdown();
@@ -256,7 +256,7 @@ bool TCPSocket::isReady() const
 
 bool TCPSocket::isFatal() const
 {
-  // TCP sockets aren't ever left in a fatal state.
+  // TCP 套接字不会保持在致命错误状态。
   LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "isFatal() not valid for non-secure connections"));
   return false;
 }
@@ -272,7 +272,7 @@ void TCPSocket::connect(const NetworkAddress &addr)
   {
     Lock lock(&m_mutex);
 
-    // fail on attempts to reconnect
+    // 尝试重新连接时返回失败
     if (m_socket == nullptr || m_connected) {
       sendConnectionFailedEvent("busy");
       return;
@@ -283,7 +283,7 @@ void TCPSocket::connect(const NetworkAddress &addr)
         sendEvent(EventTypes::DataSocketConnected);
         onConnected();
       } else {
-        // connection is in progress
+        // 正在连接
         m_writable = true;
       }
     } catch (const ArchNetworkException &e) {
@@ -295,25 +295,24 @@ void TCPSocket::connect(const NetworkAddress &addr)
 
 void TCPSocket::init()
 {
-  // default state
+  // 默认状态
   m_connected = false;
   m_readable = false;
   m_writable = false;
 
   try {
-    // turn off Nagle algorithm.  we send lots of very short messages
-    // that should be sent without (much) delay.  for example, the
-    // mouse motion messages are much less useful if they're delayed.
+    // 关闭 Nagle 算法（合并小数据包再发送），因为我们会发送大量需要及时送达的短消息。
+    // 例如鼠标移动消息如果延迟，作用就小得多。
     ARCH->setNoDelayOnSocket(m_socket, true);
 
-    // turn on keep-alive to avoid dead connections from lingering indefinitely
+    // 开启保活检测，避免失效连接一直占着资源
     ARCH->setKeepAliveOnSocket(m_socket, true);
   } catch (const ArchNetworkException &e) {
     try {
       ARCH->closeSocket(m_socket);
       m_socket = nullptr;
     } catch (const ArchNetworkException &e) {
-      // ignore, there's not much we can do
+      // 忽略错误，这里没有更多办法
       LOG_WARN("error closing socket: %s", e.what());
     }
     throw SocketCreateException(e.what());
@@ -331,9 +330,8 @@ TCPSocket::JobResult TCPSocket::doRead()
   if (bytesRead > 0) {
     bool wasEmpty = (m_inputBuffer.getSize() == 0);
 
-    // slurp up as much as possible; pause at the high-water mark so a hostile
-    // or stalled peer cannot grow the buffer without bound (the consumer
-    // re-arms reads after draining, see read())
+    // 尽可能多地读取，到达高水位时暂停，防止恶意或停滞的对端让缓冲无限增长。
+    // 消费方读完缓冲后会重新启用读取，见 read()。
     do {
       m_inputBuffer.write(buffer, static_cast<uint32_t>(bytesRead));
 
@@ -345,7 +343,7 @@ TCPSocket::JobResult TCPSocket::doRead()
       bytesRead = ARCH->readSocket(m_socket, buffer, sizeof(buffer));
     } while (bytesRead > 0);
 
-    // send input ready if input buffer was empty
+    // 如果输入缓冲原本为空，发送输入就绪事件
     if (wasEmpty) {
       sendEvent(EventTypes::StreamInputReady);
     }
@@ -354,9 +352,8 @@ TCPSocket::JobResult TCPSocket::doRead()
       return JobResult::New;
     }
   } else {
-    // remote write end of stream hungup.  our input side
-    // has therefore shutdown but don't flush our buffer
-    // since there's still data to be read.
+    // 远端流的写入端已挂断，因此本端输入已关闭；
+    // 但缓冲里还有数据要读，不要清空。
     sendEvent(EventTypes::StreamInputShutdown);
     if (!m_writable && m_inputBuffer.getSize() == 0) {
       sendEvent(EventTypes::SocketDisconnected);
@@ -371,7 +368,7 @@ TCPSocket::JobResult TCPSocket::doRead()
 
 TCPSocket::JobResult TCPSocket::doWrite()
 {
-  // write data
+  // 写入数据
   uint32_t bufferSize = 0;
   int bytesWrote = 0;
 
@@ -389,7 +386,7 @@ TCPSocket::JobResult TCPSocket::doWrite()
 
 void TCPSocket::setJob(ISocketMultiplexerJob *job)
 {
-  // multiplexer will delete the old job
+  // 多路复用器会删除旧任务
   if (job == nullptr) {
     m_socketMultiplexer->removeSocket(this);
   } else {
@@ -399,7 +396,7 @@ void TCPSocket::setJob(ISocketMultiplexerJob *job)
 
 ISocketMultiplexerJob *TCPSocket::newJob()
 {
-  // note -- must have m_mutex locked on entry
+  // 注意：进入时必须持有 m_mutex
 
   if (m_socket == nullptr) {
     return nullptr;
@@ -417,8 +414,8 @@ ISocketMultiplexerJob *TCPSocket::newJob()
     if (!wantRead && !wantWrite && !m_readPaused) {
       return nullptr;
     }
-    // while paused the job stays registered (with no read interest) so the
-    // socket is not dropped; read() re-arms it after the buffer drains
+    // 暂停期间任务仍保持注册（不关注读取），避免套接字被移除；
+    // 缓冲排空后 read() 会重新启用读取。
     return new TSocketMultiplexerMethodJob<TCPSocket>(
         this, &TCPSocket::serviceConnected, m_socket, wantRead, wantWrite
     );
@@ -464,14 +461,14 @@ void TCPSocket::onOutputShutdown()
   m_outputBuffer.pop(m_outputBuffer.getSize());
   m_writable = false;
 
-  // we're now flushed
+  // 现在已全部写出
   m_flushed = true;
   m_flushed.broadcast();
 }
 
 void TCPSocket::onDisconnected()
 {
-  // disconnected
+  // 已断开
   onInputShutdown();
   onOutputShutdown();
   m_connected = false;
@@ -481,26 +478,18 @@ ISocketMultiplexerJob *TCPSocket::serviceConnecting(ISocketMultiplexerJob *job, 
 {
   Lock lock(&m_mutex);
 
-  // should only check for errors if error is true but checking a new
-  // socket (and a socket that's connecting should be new) for errors
-  // should be safe and Mac OS X appears to have a bug where a
-  // non-blocking stream socket that fails to connect immediately is
-  // reported by select as being writable (i.e. connected) even when
-  // the connection has failed.  this is easily demonstrated on OS X
-  // 10.3.4 by starting a Synergy client and telling to connect to
-  // another system that's not running a Synergy server.  it will
-  // claim to have connected then quickly disconnect (i guess because
-  // read returns 0 bytes).  unfortunately, Synergy attempts to
-  // reconnect immediately, the process repeats and we end up
-  // spinning the CPU.  luckily, OS X does set SO_ERROR on the
-  // socket correctly when the connection has failed so checking for
-  // errors works.  (curiously, sometimes OS X doesn't report
-  // connection refused.  when that happens it at least doesn't
-  // report the socket as being writable so Synergy is able to time
-  // out the attempt.)
+  // 本应只在 error 为 true 时检查错误，但检查新套接字应当是安全的，
+  // 而正在连接的套接字也应当是新的。Mac OS X 似乎有个问题：非阻塞流套接字
+  // 即使连接立即失败，select 仍可能报告它可写（即已连接）。
+  // 在 OS X 10.3.4 上启动 Synergy 客户端并连接到没有运行 Synergy 服务器的系统，
+  // 就能轻易复现：客户端声称连接成功后很快断开（猜测是因为 read 返回 0 字节）。
+  // 遗憾的是，Synergy 会立即重连并重复此过程，导致 CPU 空转。
+  // 好在 OS X 连接失败时会正确设置套接字的 SO_ERROR，因此检查错误有效。
+  // （奇怪的是 OS X 有时不会报告连接被拒绝，但至少也不会报告套接字可写，
+  // 这样 Synergy 可以等待连接超时。）
   if (error || true) {
     try {
-      // connection may have failed or succeeded
+      // 连接可能已经失败或成功
       ARCH->throwErrorOnSocket(m_socket);
     } catch (const ArchNetworkException &e) {
       sendConnectionFailedEvent(e.what());
@@ -537,8 +526,7 @@ ISocketMultiplexerJob *TCPSocket::serviceConnected(ISocketMultiplexerJob *job, b
     try {
       writeResult = doWrite();
     } catch (ArchNetworkShutdownException &) {
-      // remote read end of stream hungup.  our output side
-      // has therefore shutdown.
+      // 远端流的读取端已挂断，因此本端输出已关闭。
       onOutputShutdown();
       sendEvent(StreamOutputShutdown);
       if (!m_readable && m_inputBuffer.getSize() == 0) {
@@ -547,12 +535,12 @@ ISocketMultiplexerJob *TCPSocket::serviceConnected(ISocketMultiplexerJob *job, b
       }
       writeResult = New;
     } catch (ArchNetworkDisconnectedException &) {
-      // stream hungup
+      // 流已挂断
       onDisconnected();
       sendEvent(SocketDisconnected);
       writeResult = New;
     } catch (ArchNetworkException &e) {
-      // other write error
+      // 其他写入错误
       LOG_WARN("error writing socket: %s", e.what());
       onDisconnected();
       sendEvent(StreamOutputError);
@@ -565,12 +553,12 @@ ISocketMultiplexerJob *TCPSocket::serviceConnected(ISocketMultiplexerJob *job, b
     try {
       readResult = doRead();
     } catch (ArchNetworkDisconnectedException &) {
-      // stream hungup
+      // 流已挂断
       sendEvent(SocketDisconnected);
       onDisconnected();
       readResult = New;
     } catch (ArchNetworkException &e) {
-      // ignore other read error
+      // 忽略其他读取错误
       LOG_WARN("error reading socket: %s", e.what());
     }
   }

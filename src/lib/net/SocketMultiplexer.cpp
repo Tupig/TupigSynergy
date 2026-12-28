@@ -27,7 +27,7 @@ SocketMultiplexer::SocketMultiplexer()
     : m_mutex(std::make_unique<Mutex>()),
       m_jobsReady(std::make_unique<CondVar<bool>>(m_mutex.get(), false))
 {
-  // start thread
+  // 启动线程
   auto tMethodJob = new TMethodJob<SocketMultiplexer>(this, &SocketMultiplexer::serviceThread);
   m_thread = std::make_unique<Thread>(tMethodJob);
 }
@@ -37,10 +37,10 @@ SocketMultiplexer::~SocketMultiplexer()
   m_thread->cancel();
   m_thread->unblockPollSocket();
   m_thread->wait();
-  // m_thread, m_jobsReady, m_mutex are all std::unique_ptr — automatically cleaned up.
+  // m_thread、m_jobsReady、m_mutex 都是 std::unique_ptr，会自动清理。
 
-  // clean up jobs (pending removals are still referenced by m_jobs, or their
-  // displaced jobs live in m_retiredJobs, so both loops below cover them)
+  // 清理任务：待移除的任务仍由 m_jobs 引用，被替换的任务则在 m_retiredJobs 中，
+  // 因此下面两个循环能清理掉它们。
   for (auto &entry : m_jobs) {
     delete entry.job;
   }
@@ -54,12 +54,12 @@ void SocketMultiplexer::addSocket(ISocket *socket, ISocketMultiplexerJob *job)
   assert(socket != nullptr);
   assert(job != nullptr);
 
-  // break thread out of poll
+  // 唤醒正在轮询的线程
   m_thread->unblockPollSocket();
 
   Lock lock(m_mutex.get());
 
-  // a socket being (re)added must not be subject to an earlier removal
+  // 重新添加套接字（socket）时，不能让之前的移除操作影响它。
   for (auto it = m_pendingRemovals.begin(); it != m_pendingRemovals.end();) {
     if (*it == socket) {
       it = m_pendingRemovals.erase(it);
@@ -68,12 +68,11 @@ void SocketMultiplexer::addSocket(ISocket *socket, ISocketMultiplexerJob *job)
     }
   }
 
-  // check if socket already exists
+  // 检查套接字是否已存在
   for (auto &entry : m_jobs) {
     if (entry.socket == socket) {
-      // replace existing job.  Do NOT delete the displaced job here:
-      // serviceThread may still be executing it from its snapshot.  Defer
-      // the deletion to updateJobState().
+      // 替换已有任务，不要在这里删除旧任务：
+      // serviceThread 可能还在根据快照执行它，留到 updateJobState() 再删除。
       if (entry.job != job) {
         m_retiredJobs.push_back(entry.job);
         entry.job = job;
@@ -82,10 +81,10 @@ void SocketMultiplexer::addSocket(ISocket *socket, ISocketMultiplexerJob *job)
     }
   }
 
-  // add new socket/job pair
+  // 添加新的套接字和任务
   m_jobs.push_back({socket, job});
 
-  // signal that jobs are ready
+  // 通知任务已就绪
   if (!*m_jobsReady) {
     *m_jobsReady = true;
     m_jobsReady->signal();
@@ -96,17 +95,16 @@ void SocketMultiplexer::removeSocket(ISocket *socket)
 {
   assert(socket != nullptr);
 
-  // break thread out of poll
+  // 唤醒正在轮询的线程
   m_thread->unblockPollSocket();
 
-  // Pair with the per-callback gate: no callback may touch the owner after
-  // removal returns, including a job retained in an earlier poll snapshot.
+  // 与每次回调的执行锁配合：移除操作返回后，任何回调都不能再访问所属对象，
+  // 包括之前轮询快照中保留的任务。
   std::scoped_lock executionLock(m_executionMutex);
   Lock lock(m_mutex.get());
 
-  // mark for deferred removal — do NOT delete the job here as serviceThread
-  // may still be executing it via its snapshot.  The job will be deleted in
-  // updateJobState() after the service thread is done with it.
+  // 标记为稍后移除，不要在这里删除任务，因为 serviceThread 可能还在根据快照执行它。
+  // 服务线程用完后，updateJobState() 会删除它。
   for (auto &entry : m_jobs) {
     if (entry.socket == socket) {
       m_pendingRemovals.push_back(socket);
@@ -123,7 +121,7 @@ SocketMultiplexer::JobSnapshot SocketMultiplexer::buildJobSnapshot()
   snapshot.reserve(m_jobs.size());
 
   for (const auto &entry : m_jobs) {
-    // skip jobs marked for removal
+    // 跳过标记为移除的任务
     if (entry.job == nullptr) {
       continue;
     }
@@ -146,9 +144,8 @@ void SocketMultiplexer::updateJobState(const std::vector<JobTransition> &transit
 {
   Lock lock(m_mutex.get());
 
-  // apply job transitions incrementally.  Do NOT rebuild m_jobs from the
-  // snapshot: sockets added or replaced concurrently by addSocket() must be
-  // preserved (a full rebuild would drop them and leak their jobs).
+  // 逐项更新任务状态，不要根据快照重建 m_jobs：必须保留 addSocket() 同时添加或替换的套接字，
+  // 否则全部重建会丢掉它们，导致任务泄漏。
   for (const auto &transition : transitions) {
     bool matched = false;
     for (auto it = m_jobs.begin(); it != m_jobs.end(); ++it) {
@@ -157,7 +154,7 @@ void SocketMultiplexer::updateJobState(const std::vector<JobTransition> &transit
       }
       matched = true;
       if (transition.nextJob != transition.previousJob) {
-        // serviceThread is done with previousJob, so it is safe to delete
+        // serviceThread 已用完 previousJob，现在可以安全删除。
         delete transition.previousJob;
         if (transition.nextJob != nullptr) {
           it->job = transition.nextJob;
@@ -168,15 +165,14 @@ void SocketMultiplexer::updateJobState(const std::vector<JobTransition> &transit
       break;
     }
     if (!matched && transition.nextJob != transition.previousJob && transition.nextJob != nullptr) {
-      // the entry was replaced concurrently by addSocket(); the replacement
-      // in m_jobs wins and the job created by run() is never installed, so
-      // delete it to avoid a leak.  previousJob is owned by m_retiredJobs or
-      // m_pendingRemovals and is handled below.
+      // 此项已被同时运行的 addSocket() 替换，以 m_jobs 中的新项为准。
+      // run() 创建的任务不会被使用，需要删除以免泄漏。previousJob 归
+      // m_retiredJobs 或 m_pendingRemovals 管理，在下方处理。
       delete transition.nextJob;
     }
   }
 
-  // process pending removals: delete jobs and remove entries
+  // 处理待移除的项目：删除任务并移除对应项
   for (ISocket *socket : m_pendingRemovals) {
     for (auto it = m_jobs.begin(); it != m_jobs.end();) {
       if (it->socket == socket) {
@@ -189,13 +185,13 @@ void SocketMultiplexer::updateJobState(const std::vector<JobTransition> &transit
   }
   m_pendingRemovals.clear();
 
-  // delete jobs displaced by concurrent addSocket() calls
+  // 删除被并发调用的 addSocket() 替换掉的任务
   for (auto *job : m_retiredJobs) {
     delete job;
   }
   m_retiredJobs.clear();
 
-  // update ready state
+  // 更新就绪状态
   bool isReady = !m_jobs.empty();
   if (*m_jobsReady != isReady) {
     *m_jobsReady = isReady;
@@ -207,11 +203,11 @@ void SocketMultiplexer::updateJobState(const std::vector<JobTransition> &transit
 {
   std::vector<IArchNetwork::PollEntry> pfds;
 
-  // service the connections
+  // 处理各个连接
   for (;;) {
     Thread::testCancel();
 
-    // wait until there are jobs to handle
+    // 等待有任务需要处理
     {
       Lock lock(m_mutex.get());
       while (!(bool)*m_jobsReady) {
@@ -219,10 +215,10 @@ void SocketMultiplexer::updateJobState(const std::vector<JobTransition> &transit
       }
     }
 
-    // build snapshot under lock, then release lock for execution
+    // 持锁创建快照，然后释放锁再执行
     JobSnapshot snapshot = buildJobSnapshot();
 
-    // collect poll entries from snapshot
+    // 从快照中收集要轮询的项目
     pfds.clear();
     pfds.reserve(snapshot.size());
 
@@ -241,14 +237,13 @@ void SocketMultiplexer::updateJobState(const std::vector<JobTransition> &transit
 
     int status;
     try {
-      // check for status — use bounded timeout (seconds) so the service thread
-      // can periodically wake up and process pending jobs even when
-      // no socket activity occurs (e.g. keepalive timers).
+      // 检查状态时设置有限的超时时间（秒），让服务线程在没有套接字活动时
+      // 也能定期醒来处理待办任务，例如保活计时器。
       static const double kPollTimeout = 1.0;
       if (!pfds.empty()) {
         status = ARCH->pollSocket(&pfds[0], static_cast<int>(pfds.size()), kPollTimeout);
       } else {
-        // no sockets to poll — sleep briefly to avoid busy-spinning
+        // 没有套接字可轮询时短暂休眠，避免空转。
         ARCH->sleep(0.1);
         status = 0;
       }
@@ -257,7 +252,7 @@ void SocketMultiplexer::updateJobState(const std::vector<JobTransition> &transit
       status = 0;
     }
 
-    // Execute callbacks without the registry lock, retaining the owner barrier.
+    // 执行回调时不持有注册表锁，但仍保留所属对象的保护锁。
     std::vector<JobTransition> transitions;
     transitions.reserve(snapshot.size());
 
@@ -291,18 +286,15 @@ void SocketMultiplexer::updateJobState(const std::vector<JobTransition> &transit
           }
         }
 
-        // The execution gate stays held until the callback has stopped using
-        // the owner; stale and concurrently replaced snapshots never run.
+        // 一直持有执行锁，直到回调不再使用所属对象；过期或被同时替换的快照不会执行。
         ISocketMultiplexerJob *job = entry.job;
         ISocketMultiplexerJob *newJob = job;
         try {
           newJob = job->run(read, write, error);
         } catch (const std::exception &e) {
-          // A job must never let an exception escape: this is the multiplexer's
-          // service loop, and an uncaught exception unwinds through
-          // Thread::threadFunc (which rethrows) into std::terminate, killing
-          // the process. Treat it like Break: log, drop this socket's job, and
-          // keep serving the other connections.
+          // 任务不能让异常传出去：这里是多路复用（一个线程同时盯着多个套接字）的服务循环，
+          // 未捕获的异常会经过重新抛出异常的 Thread::threadFunc 到达 std::terminate，
+          // 导致进程退出。像处理 Break 一样记录日志、丢弃该套接字的任务，继续处理其他连接。
           LOG_ERR("exception in socket job, dropping connection: %s", e.what());
           newJob = nullptr;
         } catch (...) {
@@ -316,7 +308,7 @@ void SocketMultiplexer::updateJobState(const std::vector<JobTransition> &transit
       }
     }
 
-    // update state under lock
+    // 持锁更新状态
     updateJobState(transitions);
   }
 }
@@ -327,10 +319,9 @@ void SocketMultiplexer::updateJobState(const std::vector<JobTransition> &transit
 
 SocketMultiplexer *SocketMultiplexer::getInstance()
 {
-  // The instance is intentionally never destroyed (it owns a service thread
-  // and is used until process exit).  C++11 magic-static initialization is
-  // thread-safe, unlike the previous check-then-set pattern which could
-  // create two instances — and two service threads — on concurrent first use.
+  // 刻意不销毁此实例：它拥有服务线程，会一直用到进程退出。
+  // C++11 局部静态变量初始化是线程安全的；以前先检查再设置的方式在首次并发使用时
+  // 可能创建两个实例和两条服务线程。
   static SocketMultiplexer *s_instance = new SocketMultiplexer;
   return s_instance;
 }

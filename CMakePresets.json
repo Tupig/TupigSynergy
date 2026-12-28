@@ -157,20 +157,6 @@
       }
     },
     {
-      "name": "linux-coverage",
-      "inherits": "linux",
-      "hidden": true,
-      "binaryDir": "${sourceDir}/build-linux-coverage",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "SYNERGY_ENABLE_LTO": "OFF",
-        "CMAKE_C_FLAGS": "--coverage -fprofile-arcs -ftest-coverage",
-        "CMAKE_CXX_FLAGS": "--coverage -fprofile-arcs -ftest-coverage",
-        "CMAKE_EXE_LINKER_FLAGS": "--coverage",
-        "CMAKE_SHARED_LINKER_FLAGS": "--coverage"
-      }
-    },
-    {
       "name": "linux-asan-build",
       "inherits": "linux-asan",
       "displayName": "Linux RelWithDebInfo + ASan",
@@ -181,12 +167,6 @@
       "inherits": "linux-tsan",
       "displayName": "Linux RelWithDebInfo + TSan",
       "description": "ThreadSanitizer build (-O1) for data race detection"
-    },
-    {
-      "name": "linux-coverage-build",
-      "inherits": "linux-coverage",
-      "displayName": "Linux RelWithDebInfo + Coverage",
-      "description": "Code coverage build for test coverage analysis"
     }
   ],
   "buildPresets": [
@@ -225,10 +205,6 @@
     {
       "name": "linux-tsan-build",
       "configurePreset": "linux-tsan-build"
-    },
-    {
-      "name": "linux-coverage-build",
-      "configurePreset": "linux-coverage-build"
     }
   ]
 }

@@ -36,9 +36,8 @@ public:
 
   static void shutdown(HANDLE handle, DWORD pid, int timeout = kDefaultShutdownTimeout);
 
-  /// Launch @p application under the active console user's token, so the child
-  /// does not inherit the caller's elevated privileges. @p arguments are not
-  /// resolved through PATH.
+  /// 用当前控制台用户的令牌启动 @p application，子进程因此不会继承调用方的
+  /// 提权状态。@p arguments 不经过 PATH 解析。
   static bool startDetachedAsSessionUser(const std::wstring &application, const std::vector<std::wstring> &arguments);
 
 private:

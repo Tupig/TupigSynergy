@@ -35,13 +35,12 @@
 #include <comutil.h>
 #include <string.h>
 
-// suppress warning about GetVersionEx, which is used indirectly in this
-// compilation unit.
+// 屏蔽 GetVersionEx 的警告，本编译单元间接用到了它。
 #pragma warning(disable : 4996)
 
 //
-// add backwards compatible multihead support (and suppress bogus warning).
-// this isn't supported on MinGW yet AFAICT.
+// 加上向后兼容的多显示器支持（并屏蔽误报的警告）。
+// 据我所知 MinGW 上还不支持。
 //
 #if defined(_MSC_VER)
 #pragma warning(push)
@@ -50,7 +49,7 @@
 #pragma warning(pop)
 #endif
 
-// X button stuff
+// X 按键相关。
 #if !defined(WM_XBUTTONDOWN)
 #define WM_XBUTTONDOWN 0x020B
 #define WM_XBUTTONUP 0x020C
@@ -68,7 +67,7 @@
 #define VK_XBUTTON2 0x06
 #endif
 
-// WM_POWERBROADCAST stuff
+// WM_POWERBROADCAST 相关。
 #if !defined(PBT_APMRESUMEAUTOMATIC)
 #define PBT_APMRESUMEAUTOMATIC 0x0012
 #endif
@@ -124,7 +123,7 @@ IKeyState *MSWindowsScreen::getKeyState() const
 
 bool MSWindowsScreen::onPreDispatch(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
-  // handle event
+  // 处理事件。
   switch (message) {
   case SYNERGY_MSG_SCREEN_SAVER:
     return onScreensaver(wParam != 0);
@@ -145,7 +144,7 @@ bool MSWindowsScreen::onPreDispatchPrimary(HWND, UINT message, WPARAM wParam, LP
 {
   LOG_VERBOSE("handling pre-dispatch primary");
 
-  // handle event
+  // 处理事件。
   switch (message) {
   case SYNERGY_MSG_MARK:
     return onMark(static_cast<uint32_t>(wParam));
@@ -163,14 +162,12 @@ bool MSWindowsScreen::onPreDispatchPrimary(HWND, UINT message, WPARAM wParam, LP
     return onMouseWheel(static_cast<int32_t>(lParam), static_cast<int32_t>(wParam));
 
   case SYNERGY_MSG_PRE_WARP: {
-    // save position to compute delta of next motion
+    // 保存位置，用来算下一次移动的增量。
     saveMousePosition(static_cast<int32_t>(wParam), static_cast<int32_t>(lParam));
 
-    // we warped the mouse.  discard events until we find the
-    // matching post warp event.  see warpCursorNoFlush() for
-    // where the events are sent.  we discard the matching
-    // post warp event and can be sure we've skipped the warp
-    // event.
+    // 我们挪动了鼠标。在找到与 warp 对应的后续事件之前，一律丢弃。事件的
+    // 发送位置见 warpCursorNoFlush()。丢掉匹配的 post-warp 事件后，就能确定
+    // warp 事件已经被跳过了。
     MSG msg;
     do {
       GetMessage(&msg, nullptr, SYNERGY_MSG_MOUSE_MOVE, SYNERGY_MSG_POST_WARP);
@@ -183,10 +180,8 @@ bool MSWindowsScreen::onPreDispatchPrimary(HWND, UINT message, WPARAM wParam, LP
     return true;
 
   case WM_HOTKEY:
-    // we discard these messages.  we'll catch the hot key in the
-    // regular key event handling, where we can detect both key
-    // press and release.  we only register the hot key so no other
-    // app will act on the key combination.
+    // 这些消息直接丢弃。热键会在常规按键处理里捕获，那里能同时拿到按下和
+    // 释放。我们只注册热键，别的应用就不会对这个组合键有反应。
     break;
   }
 
@@ -211,7 +206,7 @@ bool MSWindowsScreen::onEvent(HWND, UINT msg, WPARAM wParam, LPARAM, LRESULT *re
   case WM_DISPLAYCHANGE:
     return onDisplayChange();
 
-  /* On windows 10 we don't receive WM_POWERBROADCAST after sleep.
+  /* Windows 10 上睡眠之后收不到 WM_POWERBROADCAST。
    We receive only WM_TIMECHANGE hence this message is used to resume.*/
   case WM_TIMECHANGE:
     m_events->addEvent( //
@@ -239,19 +234,18 @@ bool MSWindowsScreen::onEvent(HWND, UINT msg, WPARAM wParam, LPARAM, LRESULT *re
     return true;
 
   case WM_DEVICECHANGE: {
-    // re-run mouse keys setup in case a mouse was plugged in or unplugged; i.e. if a mouse was
-    // unplugged from the client, make sure the mouse cursor is still visible.
-    // the device change event happens for every discreet hardware change, so if you're using a
-    // usb switcher, this generates many device change events. it would be nice to log here but
-    // the log would be too noisy.
+    // 重新初始化鼠标键，以防鼠标被插拔；也就是说，如果客户端上的鼠标被拔掉，
+    // 要保证光标还看得见。
+    // 每一次独立的硬件变化都会触发设备变更事件，用 USB 切换器的话会刷出很多。
+    // 在这里记日志会很有用，但太吵了。
     setupMouseKeys();
   } break;
 
   case WM_SETTINGCHANGE:
-    // sometimes fired when the mouse keys setting is changed, but doesn't seem very reliable.
-    // these events may arrive at any time (e.g. when the program is shutting down) if the message
-    // loop stops being processed for any reason. this may be a bug or something out of our control.
-    // forcing mouse keys on may help in scenarios where mouse keys are being turned off by another app.
+    // 有时在鼠标键设置变化时触发，但看着不太可靠。
+    // 消息循环不管什么原因停止处理时，这些事件随时可能到达（比如程序正在退出）。
+    // 这可能是 bug，也可能是我们控制不了的。
+    // 在某些应用会把鼠标键关掉的场景里，强制打开鼠标键也许有用。
     if (wParam == SPI_SETMOUSEKEYS) {
       LOG_DEBUG("mouse keys setting was changed");
       setupMouseKeys();
@@ -277,20 +271,19 @@ bool MSWindowsScreen::onKey(WPARAM wParam, LPARAM lParam)
       (wParam & 0x1000000u) ? 1 : 0, lParam
   );
 
-  // get event info
+  // 取事件信息。
   KeyButton button = (KeyButton)((lParam & 0x01ff0000) >> 16);
   bool down = ((lParam & 0x80000000u) == 0x00000000u);
   KeyModifierMask oldState = pollActiveModifiers();
 
-  // check for autorepeat
+  // 检查自动重复。
   if (m_keyState->testAutoRepeat(down, (lParam & 0x40000000u), button)) {
     lParam |= 0x40000000u;
   }
 
-  // if the button is zero then guess what the button should be.
-  // these are badly synthesized key events and logitech software
-  // that maps mouse buttons to keys is known to do this.
-  // alternatively, we could just throw these events out.
+  // 按键值为零时，得猜按键应该是什么。这些是合成得很差的键事件，罗技那类
+  // 把鼠标按键映射成键盘键的软件就爱这么干。
+  // 或者干脆把这些事件扔掉。
   if (button == 0) {
     button = m_keyState->virtualKeyToButton((wParam >> 16) & 0xffu);
     if (button == 0) {
@@ -298,7 +291,7 @@ bool MSWindowsScreen::onKey(WPARAM wParam, LPARAM lParam)
     }
   }
 
-  // record keyboard state
+  // 记下键盘状态
   m_keyState->onKey(button, down, oldState);
 
   if (!down && m_isPrimary && !m_isOnScreen) {
@@ -313,74 +306,65 @@ bool MSWindowsScreen::onKey(WPARAM wParam, LPARAM lParam)
     }
   }
 
-  // windows doesn't tell us the modifier key state on mouse or key
-  // events so we have to figure it out.  most apps would use
-  // GetKeyState() or even GetAsyncKeyState() for that but we can't
-  // because our hook doesn't pass on key events for several modifiers.
-  // it can't otherwise the system would interpret them normally on
-  // the primary screen even when on a secondary screen.  so tapping
-  // alt would activate menus and tapping the windows key would open
-  // the start menu.  if you don't pass those events on in the hook
-  // then GetKeyState() understandably doesn't reflect the effect of
-  // the event.  curiously, neither does GetAsyncKeyState(), which is
-  // surprising.
+  // Windows 在鼠标或按键事件里不告诉我们修饰键状态，只能自己推。多数应用会用
+  // GetKeyState() 甚至 GetAsyncKeyState()，我们用不了，因为钩子不放行好几个
+  // 修饰键的事件。不放行是有原因的：否则即便在副屏上，系统也会在主屏上正常处理
+  // 它们，按 Alt 会激活菜单，按 Windows 键会打开开始菜单。既然钩子不放行这些
+  // 事件，GetKeyState() 反映不出事件效果也就很正常了。奇怪的是
+  // GetAsyncKeyState() 也一样，这很反常。
   //
-  // so anyway, we have to track the modifier state ourselves for
-  // at least those modifiers we don't pass on.  pollActiveModifiers()
-  // does that but we have to update the keyboard state before calling
-  // pollActiveModifiers() to get the right answer.  but the only way
-  // to set the modifier state or to set the up/down state of a key
-  // is via onKey().  so we have to call onKey() twice.
+  // 总之，对于那些不放行的修饰键，只能自己跟踪状态。pollActiveModifiers() 干
+  // 的就是这事，但得先更新键盘状态再调它才准。而设置修饰键状态、设置按键按下/
+  // 抬起状态的唯一入口都是 onKey()，所以 onKey() 得调两次。
   KeyModifierMask state = pollActiveModifiers();
   m_keyState->onKey(button, down, state);
 
-  // check for hot keys
+  // 检查热键。
   if (oldState != state) {
-    // modifier key was pressed/released
+    // 修饰键被按下/释放。
     if (onHotKey(0, lParam)) {
       return true;
     }
   } else {
-    // non-modifier was pressed/released
+    // 非修饰键被按下/释放。
     if (onHotKey(wParam, lParam)) {
       return true;
     }
   }
 
-  // stop sending modifier keys over and over again
+  // 不要反复发送修饰键。
   if (isModifierRepeat(oldState, state, wParam)) {
     return true;
   }
 
-  // ignore message if posted prior to last mark change
+  // 消息早于最后一次标记变更投递的，忽略。
   if (!ignore()) {
-    // check for ctrl+alt+del.  we do not want to pass that to the
-    // client.  the user can use ctrl+alt+pause to emulate it.
+    // 检查 ctrl+alt+del。这个组合不能传给客户端。用户可以用 ctrl+alt+pause 来
+    // 模拟它。
     UINT virtKey = ((wParam >> 16) & 0xffu);
     if (virtKey == VK_DELETE && (state & s_ctrlAlt) == s_ctrlAlt) {
       LOG_DEBUG("discard ctrl+alt+del");
       return true;
     }
 
-    // check for ctrl+alt+del emulation
+    // 检查 ctrl+alt+del 模拟。
     if ((virtKey == VK_PAUSE || virtKey == VK_CANCEL) && (state & s_ctrlAlt) == s_ctrlAlt) {
       LOG_DEBUG("emulate ctrl+alt+del");
-      // switch wParam and lParam to be as if VK_DELETE was
-      // pressed or released.  when mapping the key we require that
-      // we not use AltGr (the 0x10000 flag in wParam) and we not
-      // use the keypad delete key (the 0x01000000 flag in lParam).
+      // 换掉 wParam 和 lParam，当作按下了 VK_DELETE 来处理。映射按键时要求
+      // 不使用 AltGr（wParam 里的 0x10000 标志），也不使用小键盘 Delete 键
+      // （lParam 里的 0x01000000 标志）。
       wParam = (VK_DELETE << 16) | 0x01000000u;
       lParam &= 0xfe000000;
       lParam |= m_keyState->virtualKeyToButton(VK_DELETE) << 16;
       lParam |= 0x01000001;
     }
 
-    // process key
+    // 处理按键
     KeyModifierMask mask;
     KeyID key = m_keyState->mapKeyFromEvent(wParam, lParam, &mask);
     button = static_cast<KeyButton>((lParam & 0x01ff0000u) >> 16);
     if (key != kKeyNone) {
-      // do it
+      // 发出去。
       m_keyState->sendKeyEvent(
           getEventTarget(), ((lParam & 0x80000000u) == 0), ((lParam & 0x40000000u) != 0), key, mask,
           (int32_t)(lParam & 0xffff), button
@@ -395,7 +379,7 @@ bool MSWindowsScreen::onKey(WPARAM wParam, LPARAM lParam)
 
 bool MSWindowsScreen::onHotKey(WPARAM wParam, LPARAM lParam)
 {
-  // get the key info
+  // 取按键信息。
   KeyModifierMask state = getActiveModifiers();
   UINT virtKey = ((wParam >> 16) & 0xffu);
   UINT modifiers = 0;
@@ -412,17 +396,17 @@ bool MSWindowsScreen::onHotKey(WPARAM wParam, LPARAM lParam)
     modifiers |= MOD_WIN;
   }
 
-  // find the hot key id
+  // 查找热键 id。
   HotKeyToIDMap::const_iterator i = m_hotKeyToIDMap.find(HotKeyItem(virtKey, modifiers));
   if (i == m_hotKeyToIDMap.end()) {
     return false;
   }
 
-  // find what kind of event
+  // 判断事件类型。
   EventTypes type;
   if ((lParam & 0x80000000u) == 0u) {
     if ((lParam & 0x40000000u) != 0u) {
-      // ignore key repeats but it counts as a hot key
+      // 忽略按键重复，但仍算作热键。
       return true;
     }
     type = EventTypes::PrimaryScreenHotkeyDown;
@@ -430,7 +414,7 @@ bool MSWindowsScreen::onHotKey(WPARAM wParam, LPARAM lParam)
     type = EventTypes::PrimaryScreenHotkeyUp;
   }
 
-  // generate event
+  // 生成事件
   m_events->addEvent(Event(type, getEventTarget(), HotKeyInfo::alloc(i->second)));
 
   return true;
@@ -438,16 +422,16 @@ bool MSWindowsScreen::onHotKey(WPARAM wParam, LPARAM lParam)
 
 bool MSWindowsScreen::onMouseButton(WPARAM wParam, LPARAM lParam)
 {
-  // get which button
+  // 查是哪个按钮
   bool pressed = mapPressFromEvent(wParam, lParam);
   ButtonID button = mapButtonFromEvent(wParam, lParam);
 
-  // keep our shadow key state up to date
+  // 保持影子按键状态最新。
   if (button >= kButtonLeft && button <= kButtonExtra0 + 1) {
     m_buttons[button] = pressed;
   }
 
-  // ignore message if posted prior to last mark change
+  // 消息早于最后一次标记变更投递的，忽略。
   if (!ignore()) {
     KeyModifierMask mask = m_keyState->getActiveModifiers();
     if (pressed) {
@@ -466,57 +450,48 @@ bool MSWindowsScreen::onMouseButton(WPARAM wParam, LPARAM lParam)
   return true;
 }
 
-// here's how mouse movements are sent across the network to a client:
-//   1. Synergy checks the mouse position on server screen
-//   2. records the delta (current x,y minus last x,y)
-//   3. records the current x,y as "last" (so we can calc delta next time)
-//   4. on the server, puts the cursor back to the center of the screen
-//      - remember the cursor is hidden on the server at this point
-//      - this actually records the current x,y as "last" a second time (it
-//      seems)
-//   5. sends the delta movement to the client (could be +1,+1 or -1,+4 for
-//   example)
+// 鼠标移动是这样通过网络发给客户端的：
+//   1. Synergy 检查服务端屏幕上的鼠标位置
+//   2. 记录增量（当前 x,y 减去上次 x,y）
+//   3. 把当前 x,y 记为「上次」（下次算增量用）
+//   4. 在服务端把光标放回屏幕中心
+//      - 记住此时光标在服务端是隐藏的
+//      - 这一步实际又把当前 x,y 记了一次「上次」（确实如此）
+//   5. 把增量移动发给客户端（可能是 +1,+1 或 -1,+4 这样）
 bool MSWindowsScreen::onMouseMove(int32_t mx, int32_t my)
 {
-  // compute motion delta (relative to the last known
-  // mouse position)
+  // 计算移动增量（相对上一次已知鼠标位置）
   int32_t x = mx - m_xCursor;
   int32_t y = my - m_yCursor;
 
   LOG_VERBOSE("mouse move - motion delta: %+d=(%+d - %+d),%+d=(%+d - %+d)", x, mx, m_xCursor, y, my, m_yCursor);
 
-  // ignore if the mouse didn't move or if message posted prior
-  // to last mark change.
+  // 鼠标没动，或消息早于最后一次标记变更投递的，忽略。
   if (ignore() || (x == 0 && y == 0)) {
     return true;
   }
 
-  // save position to compute delta of next motion
+  // 保存位置，用来算下一次移动的增量。
   saveMousePosition(mx, my);
 
   if (m_isOnScreen) {
-    // motion on primary screen
+    // 在主屏上的移动。
     sendEvent(EventTypes::PrimaryScreenMotionOnPrimary, MotionInfo::alloc(m_xCursor, m_yCursor));
   } else {
-    // the motion is on the secondary screen, so we warp mouse back to
-    // center on the server screen. if we don't do this, then the mouse
-    // will always try to return to the original entry point on the
-    // secondary screen.
+    // 移动发生在副屏上，所以把鼠标挪回服务端屏幕的中心。不这么做的话，鼠标
+    // 会总是试图回到副屏上最初的进入点。
     LOG_VERBOSE("centering cursor on motion: %+d,%+d", m_xCenter, m_yCenter);
     warpCursorNoFlush(m_xCenter, m_yCenter);
 
-    // examine the motion.  if it's about the distance
-    // from the center of the screen to an edge then
-    // it's probably a bogus motion that we want to
-    // ignore (see warpCursorNoFlush() for a further
-    // description).
+    // 检查这次移动。如果距离接近从屏幕中心到边缘的长度，
+    // 那多半是假移动，应当忽略（进一步说明见 warpCursorNoFlush()）。
     static int32_t bogusZoneSize = 10;
     if (-x + bogusZoneSize > m_xCenter - m_x || x + bogusZoneSize > m_x + m_w - m_xCenter ||
         -y + bogusZoneSize > m_yCenter - m_y || y + bogusZoneSize > m_y + m_h - m_yCenter) {
 
       LOG_DEBUG("dropped bogus delta motion: %+d,%+d", x, y);
     } else {
-      // send motion
+      // 发送移动
       sendEvent(EventTypes::PrimaryScreenMotionOnSecondary, MotionInfo::alloc(x, y));
     }
   }
@@ -526,7 +501,7 @@ bool MSWindowsScreen::onMouseMove(int32_t mx, int32_t my)
 
 bool MSWindowsScreen::onMouseWheel(int32_t xDelta, int32_t yDelta)
 {
-  // ignore message if posted prior to last mark change
+  // 消息早于最后一次标记变更投递的，忽略。
   if (!ignore()) {
     LOG_VERBOSE("event: button wheel delta=%+d,%+d", xDelta, yDelta);
     sendEvent(EventTypes::PrimaryScreenWheel, WheelInfo::alloc(xDelta, yDelta));
@@ -536,14 +511,10 @@ bool MSWindowsScreen::onMouseWheel(int32_t xDelta, int32_t yDelta)
 
 bool MSWindowsScreen::onScreensaver(bool activated)
 {
-  // ignore this message if there are any other screen saver
-  // messages already in the queue.  this is important because
-  // our checkStarted() function has a deliberate delay, so it
-  // can't respond to events at full CPU speed and will fall
-  // behind if a lot of screen saver events are generated.
-  // that can easily happen because windows will continually
-  // send SC_SCREENSAVE until the screen saver starts, even if
-  // the screen saver is disabled!
+  // 队列里已经有其他屏保消息时，忽略这条。这很重要，因为
+  // checkStarted() 有意带了延迟，跟不上满速的 CPU 事件，
+  // 屏保事件一多就会落后。而这种情况很容易发生：Windows 会
+  // 一直发 SC_SCREENSAVE 直到屏保启动，哪怕屏保是关掉的！
   MSG msg;
   if (PeekMessage(&msg, nullptr, SYNERGY_MSG_SCREEN_SAVER, SYNERGY_MSG_SCREEN_SAVER, PM_NOREMOVE)) {
     return true;
@@ -566,13 +537,13 @@ bool MSWindowsScreen::onScreensaver(bool activated)
 
 bool MSWindowsScreen::onDisplayChange()
 {
-  // screen resolution may have changed.  save old shape.
+  // 屏幕分辨率可能变了。先存下旧尺寸。
   int32_t xOld = m_x, yOld = m_y, wOld = m_w, hOld = m_h;
 
-  // update shape
+  // 更新尺寸
   updateScreenShape();
 
-  // do nothing if resolution hasn't changed
+  // 分辨率没变就什么都不做。
   if (xOld != m_x || yOld != m_y || wOld != m_w || hOld != m_h) {
     if (m_isPrimary) {
       if (!m_isOnScreen) {
@@ -580,13 +551,13 @@ bool MSWindowsScreen::onDisplayChange()
         warpCursor(m_xCenter, m_yCenter);
       }
 
-      // tell hook about resize if on screen
+      // 在屏幕上时把尺寸变化告诉钩子。
       else {
         m_hook.setZone(m_x, m_y, m_w, m_h, getJumpZoneSize());
       }
     }
 
-    // send new screen info
+    // 发送新的屏幕信息。
     sendEvent(EventTypes::ScreenShapeChanged);
 
     LOG_DEBUG("screen shape: %d,%d %dx%d %s", m_x, m_y, m_w, m_h, m_multimon ? "(multi-monitor)" : "");
@@ -597,8 +568,7 @@ bool MSWindowsScreen::onDisplayChange()
 
 void MSWindowsScreen::onClipboardChange()
 {
-  // now notify client that somebody changed the clipboard (unless
-  // we're the owner).
+  // 通知客户端有人改了剪贴板（除非所有者是我们自己）。
   if (!MSWindowsClipboard::isOwnedBySynergy()) {
     if (m_ownClipboard) {
       LOG_DEBUG("clipboard changed: lost ownership");

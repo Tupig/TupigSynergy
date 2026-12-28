@@ -1,179 +1,8 @@
 # AGENTS / 协作规则
 
-> **Language / 语言**: [English](#english) | [中文](#中文)
->
 > 本文件是本仓库对**所有 AI 协作代理与贡献者**的统一约束。与 GitHub Issues
 > （问题追踪，<https://github.com/Tupig/Tupig_synergy/issues>；原台账
 > `.github/ISSUE_TEMPLATE/security-quality-refactoring.md` 已于 2026-10-08 全量迁移并删除）配套使用。
->
-> This file defines the binding rules for **all AI agents and contributors** working in this
-> repository. It complements the issue tracker.
-
----
-
-## English
-
-### Scope
-
-Applies to every change in this repository. When a rule here conflicts with an ad-hoc request, raise the
-conflict instead of silently breaking the convention.
-
-### Hard constraints
-
-| # | Rule | Rationale |
-|---|---|---|
-| R1 | Windows automation is `.bat` only. **No `.ps1` files anywhere.** | One scripting runtime on Windows; avoids execution-policy failures. |
-| R2 | `.bat` must work when invoked from both `cmd /c` and PowerShell. | Callers differ; the script must not assume either. |
-| R3 | Script text is **ASCII-only**. | Console code pages (GBK/UTF-8) corrupt non-ASCII in batch files and can break parsing. |
-| R4 | No machine-specific absolute paths, no required environment variables. | Every machine differs; scripts must self-locate VS, vcpkg and tools. |
-| R5 | All third-party dependencies come from vcpkg in **manifest mode**, with one documented exception: **CI** installs Qt from a prebuilt Qt distribution and runs vcpkg in classic mode for OpenSSL. | Single declared dependency source for release builds; the CI exception trades exact parity for build time, and must stay version-compatible (see below). |
-| R6 | The vcpkg baseline is pinned in `vcpkg.json` (`builtin-baseline`) and is the **single source of truth**; scripts must read it, never duplicate it. | Keeps clones reproducible. |
-| R7 | `vendor/` (vcpkg checkout) and `build/` are never committed — they are bootstrapped locally. | Repository stays small and clonable. |
-| R8 | Code must compile on Windows, macOS and Linux. Platform code lives under `src/lib/platform/<os>/`. | One source tree, conditional compilation. |
-| R8a | General business, UI, protocol and test code uses C++ (or C only for an external C ABI). Objective-C/Objective-C++ is limited to narrow macOS-native bridges that require Apple runtime syntax, APIs or blocks; prefer `.cpp` whenever those constructs are absent. | Keeps portable code uniform while containing unavoidable Apple integration. |
-| R9 | Documentation is bilingual in a single file (sectioned `## English` + `## 中文`). | One document, two audiences. |
-| R10 | Commit messages are Chinese Conventional Commits: `feat`, `fix`, `docs`, `refactor`, `test`, `ci`, `build`, or `chore`, then a Chinese subject. | Project convention. English subjects would break the existing history and the bilingual docs. |
-| R11 | Every task is tracked on a live todo list before work starts. Update it on each status change and record every step. If the list is missing or stale, stop and repair it before continuing. Procedure: [Task progress](#task-progress-r11). | Progress stays visible. A finished claim with open items is invalid. |
-
-### Task progress (R11)
-
-This checked-in section defines the procedure. Local Claude sessions may also load a copy from `.claude/rules/todo-tracking.md`; that file is not required in a clean checkout.
-
-Before the first step, and again before the final answer:
-
-1. Create one todo per work step. A one-step task still has two items: do the work, then check the result.
-2. Mark exactly one item in progress before starting it.
-3. In the same turn a step finishes, mark it completed or cancelled, then mark the next item in progress.
-4. Add an item as soon as a new step appears. Work that exists only in the reply is a miss.
-
-**Violation.** There is no separate checker. The agent stops itself: do not start the next step, and do not say the task is finished, until the missing items are written with the status they actually have. A finished-task reply is invalid while any item is still pending or in progress. Cancel only a step that will not be done, and keep the reason in the item text.
-
-### Directory layout
-
-The current tree is normative for new files:
-
-- `src/apps/` — executables (`synergy-gui`/`synergy-core`/`synergy-daemon`) plus shared
-  resources (`res/branding`, `res/icons`).
-- `src/lib/` — libraries: `arch/`, `base/`, `client/`, `common/`, `gui/`, `io/`,
-  `net/`, `platform/`, `server/`, and `app/` (including the TuPig `gui/` and `hooks/`).
-  Threading code lives under `base/mt/`.
-- `src/unittests/` — tests by module, including `app/`, `gui/`, and `base/mt/`.
-- `src/translations/` — application translations.
-- `cmake/` — CMake modules (`Synergy.cmake`, `Version.cmake`, …); `deploy/` — packaging;
-  `scripts/` — user entry points, with `scripts/ci/` for CI-only helpers and tooling such
-  as SonarQube and the test-settings sample.
-- `extra/` no longer exists — do not reintroduce it; put assets at the location above
-  that owns them.
-
-### Build & dependency policy
-
-- The user-visible entry points are `setup.bat` (one-time host toolchain) and `scripts/build.bat` /
-  `scripts/build.sh` (per-platform build). Nothing else should be needed.
-- `scripts/bootstrap-vcpkg.{bat,sh}` clones and bootstraps the repository-local vcpkg into
-  `vendor/vcpkg`, reads the pinned baseline from `vcpkg.json`, and is idempotent.
-- A C++ toolchain (MSVC / clang / gcc), CMake and Ninja are host prerequisites and are **not**
-  vendored. Local macOS manifest builds additionally require a full, selected Xcode installation,
-  pkgconf, Autoconf with autoconf-archive, Automake and GNU Libtool for the pinned ports. These are
-  host build tools; Qt, OpenSSL and all application library dependencies are fetched by vcpkg.
-- Build artifacts are 64-bit only (`vcpkg.json` `supports`: `x64 | arm64`). Do not add an x86 / Win32 target.
-- On Windows, the MSVC environment must be activated (`vcvarsall.bat x64`) before CMake runs. vcpkg
-  resolves its Visual Studio instance from the VC environment variables; without them it fails with
-  *"Could not locate a complete Visual Studio instance"* on Build Tools installations whose instance
-  metadata lacks an `isComplete` flag. `scripts/build.bat` does this automatically — do not remove it.
-- Do not add `/MD` alongside the static vcpkg triplet, and do not reintroduce per-machine vcpkg
-  discovery (`VCPKG_ROOT`, `C:\Users\<user>\vcpkg`).
-- **The MSVC runtime must follow the vcpkg triplet, and `CMakeLists.txt` is what resolves it.**
-  vcpkg does **not** set `CMAKE_MSVC_RUNTIME_LIBRARY` on a plain Windows configure: its
-  `buildsystems/vcpkg.cmake` includes the platform toolchain only when
-  `VCPKG_CHAINLOAD_TOOLCHAIN_FILE` is set (`scripts/buildsystems/vcpkg.cmake:209`) and never
-  defaults that variable, so `toolchains/windows.cmake` — the file that would derive the runtime
-  from `VCPKG_CRT_LINKAGE` — does not run. `VCPKG_CRT_LINKAGE` is also empty in project scope
-  (measured). The project therefore reads the linkage from the triplet file itself (falling back to
-  vcpkg's `-static` naming convention) and sets `/MT` or `/MD` accordingly, logging which source
-  answered. Do not hardcode either value: forcing `/MT` made every dynamic-CRT configuration —
-  which is exactly what the CI Windows legs use — compile against `/MD` dependencies and fail with
-  `LNK2038 RuntimeLibrary mismatch`. ASan is the only genuine constraint; it needs a dynamic
-  triplet, which the `windows-msvc-asan` preset provides and the configure step now checks for.
-
-**The CI dependency exception (R5), and its obligations.** `.github/actions/install-dependencies`
-installs Qt via `jurplel/install-qt-action` and runs `johnwason/vcpkg-action` with `--classic` for
-OpenSSL only, so CI's Qt does **not** come from `vcpkg.json`. This is deliberate: vcpkg builds Qt
-from source, which is hours of CI time per leg, while the manifest remains the source of truth for
-release builds and for every local build. The exception carries three requirements:
-
-1. The CI Qt version must be **>= the project floor** (`REQUIRED_QT_VERSION` in `CMakeLists.txt`,
-   currently 6.7.0, with a 5.13 fallback for RHEL 8). CI currently pins 6.9.3 / 6.10.3 / 6.11.1.
-   When bumping it, re-check the floor rather than assuming.
-2. CI's Qt is **shared**, whereas the manifest builds Qt **static**. So CI does not exercise the
-   static-Qt path that releases ship. Treat a green CI as evidence about *logic*, not about the
-   static link model; that path is covered by a local `scripts/build.bat release`.
-3. Any divergence that has to be kept (for example a Qt-version-specific workaround) must be
-   recorded here or in `docs/build.md` — an undocumented difference between CI and release is how
-   the two drift apart silently.
-4. On Windows, CI runs with a **dynamic CRT (`/MD`)**, while the manifest's Windows triplets use a
-   **static CRT (`/MT`)**. CI's Windows legs never exercise `/MT`; verify that path locally with
-   `scripts/build.bat release` (the runtime block in `CMakeLists.txt` derives the CRT from the
-   triplet).
-
-### Interactive test safety
-
-Review host side effects before registering new tests. Default CTest execution must not inject real input or replace the live system clipboard. `SYNERGY_ENABLE_INTERACTIVE_TESTS` defaults to `OFF`: keep `OSXKeyStateTests`, `OSXClipboardTests`, `MSWindowsClipboardTests`, and X11's `XWindowsClipboardTests` registered and built when available, but set their CTest `DISABLED` property. The first injects keys into the focused application; the clipboard targets clear/replace clipboard contents or change X11 selection ownership. Keep pure Windows conversion, DropData, key-state and policy tests enabled. Report disabled targets as `Disabled` / `Not Run`, separately from passes.
-
-Explicit `-DSYNERGY_ENABLE_INTERACTIVE_TESTS=ON` is reserved for a disposable test environment; native CI sets it in the common Configure command. Do not infer consent from CI environment variables, grant OS permissions, or treat opt-in as hardware/secure-desktop acceptance. Direct test-executable invocation bypasses this CTest safeguard.
-
-### Package runtime completeness (RPACKAGE)
-
-Every distributed MSI, portable archive, macOS app/DMG and native Linux package must contain the third-party libraries and plugins its applications need, including transitive dependencies and license notices. A build runner's Qt, OpenSSL, package manager or search path must not supply missing application dependencies at runtime. Static builds copy only dependencies that remain dynamically linked; static dependency license notices still ship.
-
-The host supplies the supported OS kernel and ABI, Windows system APIs, macOS `/usr/lib` and `/System/Library`, or Linux glibc/loader and POSIX shell/coreutils. Display services, installed fonts and GPU drivers remain host components. These boundaries do not exempt Qt, OpenSSL, compiler redistributables or application plugins.
-
-Package verification extracts a disposable payload without installing dependencies or services, checks every PE/Mach-O/ELF dependency and target architecture, and launches with isolated settings and dependency search paths. Report GUI platform-plugin startup, core loader startup, actual core connections and hardware permission acceptance separately. Prebuilt CI dependency checks do not establish that the local static release build passed. Flatpak delivery must use an offline OSTree repository archive containing the app, runtime and extensions, with hashes and bilingual installation instructions. A single app bundle is insufficient; complete offline delivery requires separate evidence for all components.
-
-### Delivery constraints — do not "fix" these
-
-This section is the authoritative list. The following are deliberate, not defects:
-
-- **Windows installs one stable application image, `bin/synergy.exe`, plus `uninstall.exe`.** It starts
-  the GUI by default, the sharing core with `--core`, and the service with `--service`; each role still
-  runs in its own process. The service remains in session 0 and preserves secure-desktop support.
-  Standalone core and daemon targets remain development/test-only and are not MSI payload files.
-- **The portable package does not register a service.** It runs desktop sharing only; do not restore
-  a service image or self-registration path.
-- **The Windows installed application file is `synergy.exe`.** Do not install a versioned GUI copy or
-  legacy `synergy-core.exe`/`synergy-daemon.exe` images. WiX service, firewall, shortcut and post-install
-  launch entries use the stable application image; macOS and Linux retain their existing entrypoints.
-- **macOS ships a `.app` bundle inside a `.dmg`**, not a bare binary — signing and notarization require
-  the bundle layout.
-- **Nothing in this codebase registers the Windows service, and that is deliberate.**
-  `synergy.exe` cannot install itself: there is no `--install-service` option and no
-  `CreateService` call. The MSI provides registration via `ServiceInstall`. Do not implement a
-  self-install option to satisfy older documentation — `docs/troubleshooting.md` documents the real
-  (MSI or `sc create`) procedures.
-
-### Modification workflow
-
-1. Propose the approach before changing code; prefer the smallest correct change.
-2. Keep `main` as the sole retained, long-lived branch. Use temporary `feature/<topic>` or `fix/<topic>` branches only to satisfy pull request and branch protection requirements, with one logical change per commit and Chinese Conventional Commit messages (R10). Open a pull request into `main`, merge after validation, and delete the temporary branch after integration. Do not push directly to protected `main`.
-3. Verify with evidence (build log, command output, real run). Never report success on reasoning alone.
-4. Keep the issue tracker in step with code changes.
-
-### Known environment traps
-- `vendor/vcpkg` is a shallow clone; the pinned baseline commit must be present before CMake
-  configures.
-- Deleting `vendor/` only costs a re-clone (~30 MB); dependency rebuild time is recovered by the vcpkg
-  binary cache outside the repository.
-- **Flaky or slow links to GitHub**: the first configure downloads large assets (Strawberry Perl is
-  ~290 MB, required by OpenSSL; Qt 6 sources follow). On an unreliable connection these transfers can
-  stall part-way. vcpkg stores them under `vendor/vcpkg/downloads/` and reuses anything already
-  there, so simply re-running the build script resumes effectively — do not delete that directory to
-  "start clean". vcpkg verifies every asset against a recorded SHA-512, so a partially written file is
-  rejected rather than used.
-- `vendor/vcpkg/downloads/` and the vcpkg binary cache are the only reasons a rebuild is cheap; keep
-  them on disk between builds.
-
----
-
-## 中文
 
 ### 适用范围
 
@@ -217,10 +46,11 @@ This section is the authoritative list. The following are deliberate, not defect
   （`res/branding`、`res/icons`）。
 - `src/lib/` —— 库：`arch/`、`base/`、`client/`、`common/`、`gui/`、`io/`、`net/`、
   `platform/`、`server/`，以及 `app/`（包含 TuPig 的 `gui/` 和 `hooks/`）。线程相关代码放在 `base/mt/`。
-- `src/unittests/` —— 按模块组织测试，包括 `app/`、`gui/` 和 `base/mt/`。
+- `src/tools/ci-probes/` —— Windows 安装验收探针。只有 CI 步骤显式指定目标时才编译，
+  不进入默认构建，也不进 MSI 载荷。
 - `src/translations/` —— 应用翻译文件。
 - `cmake/` —— CMake 模块（`Synergy.cmake`、`Version.cmake` 等）；`deploy/` —— 打包；
-  `scripts/` —— 用户入口，CI 专用辅助脚本及 SonarQube、测试样例等工具配置放 `scripts/ci/`。
+  `scripts/` —— 用户入口，CI 专用辅助脚本及 SonarQube 等工具配置放 `scripts/ci/`。
 - `extra/` 已不存在 —— 不要恢复；资源放到上述真正拥有它的位置。
 
 ### 构建与依赖策略
@@ -264,11 +94,10 @@ manifest 仍是发布构建与所有本地构建的唯一真源。该例外附�
    CI 的 Windows 腿从不覆盖 `/MT`。该路径请用本地 `scripts\build.bat release` 验证
    （运行库由 `CMakeLists.txt` 的运行库块依据 triplet 推导）。
 
-### 交互测试安全
+### 测试套件
 
-注册新测试前须审查宿主副作用。默认 CTest 不得注入真实输入或替换用户实时系统剪贴板。`SYNERGY_ENABLE_INTERACTIVE_TESTS` 默认 `OFF`：当前平台存在的 `OSXKeyStateTests`、`OSXClipboardTests`、`MSWindowsClipboardTests` 及 X11 的 `XWindowsClipboardTests` 仍注册并编译，但设置 CTest `DISABLED` 属性。第一个会向焦点应用注入按键；剪贴板目标会清空/替换内容或改变 X11 selection 所有权。纯 Windows 转换、DropData、键状态和策略测试保持启用。禁用目标按 `Disabled` / `Not Run` 单独报告，不计为通过。
-
-仅在一次性测试环境中显式设置 `-DSYNERGY_ENABLE_INTERACTIVE_TESTS=ON`；原生 CI 在公共 Configure 命令中设置。不得根据 CI 环境变量猜测同意、授予系统权限，或将开启选项当作硬件/安全桌面验收。直接运行测试程序会绕过这层 CTest 保护。
+测试套件不入库：任何构建目标、CI 作业或文档都不得引用测试源码或测试目录。
+请在你自己的本地检出里跑测试。提交信息、代码注释和文档都不得描述本机测试过程。
 
 ### 打包运行依赖完整性（RPACKAGE）
 
