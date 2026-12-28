@@ -759,7 +759,22 @@ bool createProtectedDirectory(const path &directory, PSECURITY_ATTRIBUTES attrib
   if (CreateDirectoryW(directory.c_str(), attributes)) {
     return true;
   }
-  return GetLastError() == ERROR_ALREADY_EXISTS;
+  const auto error = GetLastError();
+  if (error == ERROR_ALREADY_EXISTS) {
+    return true;
+  }
+  // MigrateLegacyData 排在 3401，早于 CreateFolders(3700)，升级时整个
+  // <安装根>\user 树还没建好。CreateDirectoryW 只创建最后一级，父目录不存在
+  // 时返回 ERROR_PATH_NOT_FOUND，所以必须先把父级补上，否则升级会中止并报
+  // 1603。全新安装不会走到这里，因为 %ProgramData% 没有旧目录会提前返回。
+  if (error != ERROR_PATH_NOT_FOUND) {
+    return false;
+  }
+  const auto parent = directory.parent_path();
+  if (parent.empty() || parent == directory) {
+    return false;
+  }
+  return createProtectedDirectory(parent, attributes) && createProtectedDirectory(directory, attributes);
 }
 
 bool migrateLegacyDirectory(const path &source, const path &destination)
