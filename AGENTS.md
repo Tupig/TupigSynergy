@@ -55,8 +55,8 @@
 
 ### 构建与依赖策略
 
-- 用户可见入口只有两个：`setup.bat`（一次性安装宿主工具链）与 `scripts/build.bat` / `scripts/build.sh`
-  （分平台构建）。不应再有其他前置步骤。
+- 用户可见入口只有两个：`scripts/setup.bat`（一次性安装宿主工具链）与 `scripts/build.bat` / `scripts/build.sh`
+  （分平台构建）。不应再有其他前置步骤。仓库根目录不放入口脚本。
 - `scripts/bootstrap-vcpkg.{bat,sh}` 负责克隆引导仓库内的 vcpkg 到 `vendor/vcpkg`，从 `vcpkg.json`
   读取固定 baseline，且可重复执行。
 - C++ 工具链（MSVC / clang / gcc）、CMake、Ninja 是宿主前置条件，**不纳入仓库**。本地 macOS manifest

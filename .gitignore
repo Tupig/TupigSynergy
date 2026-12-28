@@ -20,6 +20,13 @@
 /.build-test/
 /logs/
 
+# third_party 存放上游依赖的展开树，必须完整入库。
+# 注意：其中若干上游项目自带 .gitignore（例如 zlib 的 /Makefile、/zconf.h），
+# 会把它自己的必要文件挡掉。根级 `!` 反转压不住子目录里的规则，所以入库时
+# 对这类文件用 `git add -f` 强制添加。校验口径见 third_party/MANIFEST.md。
+!/third_party/
+!/third_party/**
+
 # IDE / editor
 .vscode/
 .vs/

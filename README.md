@@ -96,12 +96,12 @@ graph TB
 
 ### 一键构建（Windows）
 
-**双击 `一键构建.bat` 即可**——它会自动装齐工具链（CMake / MSVC / Git）、引导仓库内 vcpkg 并完成编译。全程无需手动操作，首次约 20-40 分钟（主要是下载和编译依赖），之后因为依赖有本地二进制缓存，几秒到几分钟。
+**双击 `scripts\一键构建.bat` 即可**——它会自动装齐工具链（CMake / MSVC / Git）、引导仓库内 vcpkg 并完成编译。全程无需手动操作，首次约 20-40 分钟（主要是下载和编译依赖），之后因为依赖有本地二进制缓存，几秒到几分钟。
 
 ```bat
 git clone https://github.com/Tupig/Tupig_synergy.git
 cd Tupig_synergy
-一键构建.bat
+scripts\一键构建.bat
 ```
 
 ### 手动构建
@@ -113,7 +113,7 @@ git clone https://github.com/Tupig/Tupig_synergy.git
 cd Tupig_synergy
 
 REM Windows：以管理员身份运行一次（装 CMake、MSVC 生成工具、Git）
-setup.bat
+scripts\setup.bat
 scripts\build.bat release
 ```
 
@@ -165,7 +165,7 @@ level=INFO
 toFile=false
 ```
 
-> **MSVC**：`setup.bat` 弹出 Visual Studio 安装器时，安装前必须勾选 **“使用 C++ 的桌面开发”**。换机器时重新运行 `setup.bat` 即可，它只补缺。
+> **MSVC**：`scripts\setup.bat` 弹出 Visual Studio 安装器时，安装前必须勾选 **“使用 C++ 的桌面开发”**。换机器时重新运行 `scripts\setup.bat` 即可，它只补缺。
 >
 
 ### 预编译包

@@ -1,0 +1,46 @@
+{
+  "kind": "expanded-tool-tree",
+  "version": "vcpkg-bootstrap-2026-12-28",
+  "source": "见各分区 SOURCE.md",
+  "note": "vcpkg 构建期引导依赖的展开树锁定记录。仓库内只存展开树，不存压缩包。treeSha256 用 `python -I -B third_party/tools/tree_sha256.py <目录>` 复算，口径见 MANIFEST.md。",
+  "platforms": {
+    "windows-amd64": {
+      "cmake": {
+        "treeSha256": "2c534d449fdf14e691f4e404ece64839ce843a7eccc5578fba4b8bbdb928030c",
+        "fileCount": 8817,
+        "path": "third_party/cmake/cmake-4.4.4-windows-x86_64",
+        "version": "4.4.4",
+        "executableFiles": [
+          "bin/cmake.exe",
+          "bin/cpack.exe",
+          "bin/ctest.exe"
+        ]
+      },
+      "zlib": {
+        "treeSha256": "eb9a6e00044771a312580b5680f50abb54a4fd200e26e27affc77b8c9f7282bf",
+        "fileCount": 262,
+        "path": "third_party/zlib/zlib-1.3.2",
+        "version": "1.3.2",
+        "executableFiles": []
+      },
+      "7zip": {
+        "treeSha256": "1345fffb0a125e879cf1dcc98aa23c9a0dca71a0e517730f25c080c703c18710",
+        "fileCount": 107,
+        "path": "third_party/7zip",
+        "version": "26.05",
+        "executableFiles": [
+          "7z.exe"
+        ]
+      }
+    }
+  },
+  "pendingPlatforms": {
+    "policy": "in-repo-only",
+    "note": "本项目构建目标为 Windows x64 与 macOS arm64。macOS 侧依赖由 CI 在 macOS 上获取，本机无法代编，暂不建树。"
+  },
+  "licenseFiles": [
+    "third_party/cmake/cmake-4.4.4-windows-x86_64/doc/cmake/LICENSE.rst",
+    "third_party/zlib/zlib-1.3.2/LICENSE",
+    "third_party/7zip/License.txt"
+  ]
+}

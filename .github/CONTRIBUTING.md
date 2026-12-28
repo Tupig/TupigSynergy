@@ -7,7 +7,7 @@
 在提交 issue 或 pull request 之前：
 
 - **构建与开发工作流**：[`docs/build.md`](../docs/build.md)
-  （工具链前置、`setup.bat` / `scripts/build.*`、预设、打包）。
+  （工具链前置、`scripts/setup.bat` / `scripts/build.*`、预设、打包）。
 - **配置、设置键与命令行参数**：[`docs/configuration.md`](../docs/configuration.md)。
   参数以 `CoreArgs.h` 和 `synergy-gui.cpp` 为准。没有 `--debug`，也没有 `--no-daemon`。
 - **故障排查**：[`docs/troubleshooting.md`](../docs/troubleshooting.md)。
