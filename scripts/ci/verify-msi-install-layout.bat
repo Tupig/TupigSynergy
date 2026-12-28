@@ -535,6 +535,10 @@ rem ordinary upgrade and prove nothing.
 :verify_permissive_install_root
 "%system_bin%\icacls.exe" "%install_root%" > "%evidence%\inherited-acl-after.txt" 2>&1 || exit /b 1
 findstr.exe /i /c:"Authenticated Users" "%evidence%\inherited-acl-after.txt" >nul || exit /b 1
+rem Record where the legacy product registered itself. The candidate resolves
+rem the install root from that value, so a mismatch with the folder the
+rem legacy installer used shows up here.
+"%system_bin%\reg.exe" query "%arp%" /s /f "TuPig Synergy" /d /e /reg:64 > "%evidence%\inherited-acl-registered.txt" 2>&1
 echo PASS: the install root inherited the permissive access control list.
 exit /b 0
 

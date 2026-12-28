@@ -608,6 +608,15 @@ jobs:
         timeout-minutes: 8
         run: scripts\ci\verify-msi-install-layout.bat --upgrade-inherited-acl build "%ProgramFiles%\TuPig Synergy MSI Permissive Volume\TuPig Synergy" "%RUNNER_TEMP%\synergy-msi-inherited-acl-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi"
 
+      - name: Upload Windows MSI permissive install root evidence
+        if: ${{ always() && !cancelled() && steps.windows_legacy_msi.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-msi-permissive-install-root-evidence
+          path: ${{ runner.temp }}/synergy-msi-inherited-acl-evidence/**
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Verify the Chinese Windows MSI occupancy list
         if: ${{ github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' && inputs['verify-msi-occupancy'] && steps.windows_legacy_msi.outcome == 'success' }}
         id: windows_occupancy_trial
