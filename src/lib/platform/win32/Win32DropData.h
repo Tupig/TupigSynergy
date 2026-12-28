@@ -31,7 +31,7 @@ Windows 把拖进来的文件列表交给放置目标的，是一个装着 `DROP
 *
 \param data 已锁定的内存块，不能为空
 \param size 内存块的字节大小，即句柄的 `GlobalSize()`
-eturn 按顺序找到的路径。块太小装不下表头、`pFiles` 指向块外，或者没有一条完整
+\return 按顺序找到的路径。块太小装不下表头、`pFiles` 指向块外，或者没有一条完整
 路径时，返回空。
 */
 std::vector<std::string> readDropFilePaths(const void *data, std::size_t size);
