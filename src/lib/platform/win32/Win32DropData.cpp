@@ -8,7 +8,7 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
-// DROPFILES lives here; shellapi.h alone is not enough under WIN32_LEAN_AND_MEAN.
+// DROPFILES 定义在这里；在 WIN32_LEAN_AND_MEAN 下光有 shellapi.h 不够。
 #include <ShlObj.h>
 
 #include <cstring>
@@ -16,7 +16,7 @@
 
 namespace {
 
-//! Upper bound on the number of paths taken from one block.
+//! 单个内存块最多取多少条路径的上限。
 /*!
 A drop of thousands of files is not something to act on in this feature (the
 receiving side caps the count anyway), and the cap keeps a malformed block from
@@ -68,21 +68,20 @@ std::string ansiToUtf8(std::string_view text)
   return wideToUtf8(wide);
 }
 
-//! Walk a double-NUL terminated list of UTF-16 paths.
+//! 遍历以双 NUL 结尾的 UTF-16 路径列表。
 void collectWide(const unsigned char *list, size_t listSize, std::vector<std::string> &paths)
 {
   const size_t units = listSize / sizeof(wchar_t);
   std::wstring current;
 
   for (size_t i = 0; i < units && paths.size() < kMaxDropPaths; ++i) {
-    // Read element-wise through memcpy: the block is only guaranteed to be
-    // suitably aligned for a byte view, and this keeps the walk defined.
+    // 通过 memcpy 逐元素读取：这个块只保证按字节视角对齐，这样遍历才有定义。
     wchar_t unit = L'\0';
     std::memcpy(&unit, list + (i * sizeof(wchar_t)), sizeof(wchar_t));
 
     if (unit == L'\0') {
       if (current.empty()) {
-        // An empty entry is the terminator, not a path. The list ends here.
+        // 空项是终止符，不是路径。列表到此为止。
         break;
       }
       paths.push_back(wideToUtf8(current));
@@ -92,11 +91,11 @@ void collectWide(const unsigned char *list, size_t listSize, std::vector<std::st
     }
   }
 
-  // A trailing path with no terminator is not acted on: the block is short, so
-  // the path may be truncated and a truncated path is worse than none.
+  // 末尾没有终止符的路径不采用：块被截短了，路径也可能是残缺的，而残缺路径比没有
+  // 更糟。
 }
 
-//! Walk a double-NUL terminated list of ANSI paths.
+//! 遍历以双 NUL 结尾的 ANSI 路径列表。
 void collectAnsi(const unsigned char *list, size_t listSize, std::vector<std::string> &paths)
 {
   std::string current;
@@ -131,9 +130,8 @@ std::vector<std::string> synergy::win32::readDropFilePaths(const void *data, std
   DROPFILES header{};
   std::memcpy(&header, bytes, sizeof(DROPFILES));
 
-  // pFiles is an offset from the start of this block. Reject anything that is
-  // not inside it, including an unset (zero) value, rather than trusting the
-  // sender's arithmetic.
+  // pFiles 是从块首算起的偏移。凡是不在块内的都拒绝，包括未设置（为 0）的值，
+  // 不要相信发送方算的账。
   if (header.pFiles < sizeof(DROPFILES) || header.pFiles >= size) {
     return paths;
   }

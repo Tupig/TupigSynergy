@@ -30,7 +30,7 @@ UINT MSWindowsClipboardHTMLConverter::getWin32Format() const
 
 std::string MSWindowsClipboardHTMLConverter::doFromIClipboard(const std::string &data) const
 {
-  // prepare to CF_HTML format prefix and suffix
+  // 准备 CF_HTML 格式的前缀和后缀。
   std::string prefix(
       "Version:0.9\r\nStartHTML:0000000105\r\n"
       "EndHTML:ZZZZZZZZZZ\r\n"
@@ -39,17 +39,17 @@ std::string MSWindowsClipboardHTMLConverter::doFromIClipboard(const std::string 
   );
   std::string suffix("<!--EndFragment--></BODY></HTML>\r\n");
 
-  // Get byte offsets for header
+  // 取表头的字节偏移。
   uint32_t StartFragment = (uint32_t)prefix.size();
   uint32_t EndFragment = StartFragment + (uint32_t)data.size();
-  // StartHTML is constant by the design of the prefix
+  // 按前缀的设计，StartHTML 是固定值。
   uint32_t EndHTML = EndFragment + (uint32_t)suffix.size();
 
   prefix.replace(prefix.find("XXXXXXXXXX"), 10, synergy::string::sprintf("%010u", StartFragment));
   prefix.replace(prefix.find("YYYYYYYYYY"), 10, synergy::string::sprintf("%010u", EndFragment));
   prefix.replace(prefix.find("ZZZZZZZZZZ"), 10, synergy::string::sprintf("%010u", EndHTML));
 
-  // concatenate
+  // 拼接。
   prefix += data;
   prefix += suffix;
   return prefix;
@@ -57,21 +57,21 @@ std::string MSWindowsClipboardHTMLConverter::doFromIClipboard(const std::string 
 
 std::string MSWindowsClipboardHTMLConverter::doToIClipboard(const std::string &data) const
 {
-  // get fragment start/end args
+  // 取片段起止参数。
   std::string startArg = findArg(data, "StartFragment");
   std::string endArg = findArg(data, "EndFragment");
   if (startArg.empty() || endArg.empty()) {
     return std::string();
   }
 
-  // convert args to integers
+  // 把参数转成整数。
   int32_t start = (int32_t)atoi(startArg.c_str());
   int32_t end = (int32_t)atoi(endArg.c_str());
   if (start <= 0 || end <= 0 || start >= end) {
     return std::string();
   }
 
-  // extract the fragment
+  // 取出片段。
   return data.substr(start, end - start);
 }
 

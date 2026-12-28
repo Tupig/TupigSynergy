@@ -25,7 +25,7 @@ typedef VOID(WINAPI *SendSas)(BOOL asUser);
 class FileLogOutputter;
 
 /**
- * @brief Monitors and controls a core process on Windows, elevating if necessary.
+ * @brief 在 Windows 上监视并控制 core 进程，必要时提权。
  */
 class MSWindowsWatchdog
 {
@@ -43,90 +43,89 @@ public:
   ~MSWindowsWatchdog();
 
   /**
-   * @brief Start threads for main loop and and output loop.
+   * @brief 启动主循环和输出循环的线程。
    */
   void startAsync();
 
   /**
-   * @brief Set the command to run and whether to elevate the process.
+   * @brief 设置要运行的命令，以及是否提权。
    */
   void setProcessConfig(const std::string_view &command, bool elevate);
 
   /**
-   * @brief Stop the watchdog threads, blocking until they have all exited.
+   * @brief 停止看门狗线程，等待它们全部退出。
    */
   void stop();
 
   /**
-   * @return True if the process is running.
+   * @return 进程正在运行时返回 true。
    */
   bool isProcessRunning();
 
 private:
   /**
-   * @brief Monitor the process state and start/stop the process as necessary.
+   * @brief 监视进程状态，按需启动或停止进程。
    */
   void mainLoop(const void *);
 
   /**
-   * @brief Monitor the process standard out/error and write to the file log outputter.
+   * @brief 监视进程的标准输出和错误输出，写入文件日志输出器。
    */
   void outputLoop(const void *);
 
   /**
-   * @brief Duplicates the process token for the given process.
+   * @brief 复制指定进程的进程令牌。
    *
-   * Required for starting a process in the user session; when we start an elevated process
-   * to ensure that it has access to secure processes, such as the login screen, we duplicate
-   * the token of an existing process that has the necessary access such as `winlogon.exe`.
+   * 在用户会话中启动进程时需要它；启动提权进程时，为了确保它能访问
+   * 登录屏幕等安全进程，会复制已有权限的进程（如 `winlogon.exe`）的令牌。
    *
-   * @param process The process to duplicate the token from (typically `winlogon.exe`).
+   * @param process 要复制其令牌的进程（通常是 `winlogon.exe`）。
    */
   HANDLE duplicateProcessToken(HANDLE process, LPSECURITY_ATTRIBUTES security);
 
   /**
-   * @brief Get a security token for the user session.
+   * @brief 获取用户会话的安全令牌。
    *
-   * Checks to see if logonui.exe is running or if the `elevatedToken` arg is true,
-   * which indicates either we're in a secure user session or we need an elevated token.
-   * If either case is true, it duplicates the token from `winlogon.exe`.
+   * 检查 logonui.exe 是否正在运行，或 `elevatedToken` 参数是否为 true；
+   * 这分别表示当前处于安全用户会话，或需要提权令牌。
+   * 满足任一条件时，从 `winlogon.exe` 复制令牌。
    */
   HANDLE getUserToken(LPSECURITY_ATTRIBUTES security, bool elevatedToken);
 
   /**
-   * @brief Start the core process, elevating if necessary.
+   * @brief 启动核心进程，必要时提权。
    */
   void startProcess();
 
   /**
-   * @brief Controls whether the process should restart immediately or delay start.
+   * @brief 控制进程立即重启还是延迟启动。
    */
   ProcessState handleStartError(const std::string_view &message = "");
 
   /**
-   * @brief Init the output read pipe for standard out/error.
+   * @brief 初始化标准输出和错误输出的读取管道。
    */
   void initOutputReadPipe();
 
   /**
-   * @brief Init the SendSAS function, used for Ctrl+Alt+Del emulation.
+   * @brief 初始化 SendSAS 函数，用于模拟 Ctrl+Alt+Del。
    */
   void initSasFunc();
 
   /**
-   * @brief Allows the SendSAS function to be called from other processes.
+   * @brief 允许其他进程调用 SendSAS 函数。
    *
-   * SendSAS sends a SAS (Secure Attention Sequence) for Ctrl+Alt+Del emulation.
+   * SendSAS 发送 SAS（安全注意序列），用于模拟 Ctrl+Alt+Del。
    */
   void sasLoop(const void *);
 
   /**
-   * @brief Convert the process state enum to a string (useful for logging).
+   * @brief 将进程状态枚举转为字符串，方便记录日志。
    */
   static std::string processStateToString(ProcessState state);
 
   /**
-   * @brief Stops any core processes which were not started by the watchdog.
+   * @brief 停止所有不是由看门狗启动的核心进程。
    */
   static void shutdownExistingProcesses();
 
@@ -140,7 +139,7 @@ private:
   bool m_elevateProcess = false;
   MSWindowsSession m_session;
   int m_startFailures = 0;
-  //! when the current process last transitioned to the running state
+  //! 当前进程上次进入运行状态的时间。
   double m_lastStartTime = 0.0;
   FileLogOutputter &m_fileLogOutputter;
   bool m_foreground = false;
@@ -149,8 +148,8 @@ private:
   std::optional<double> m_nextStartTime = std::nullopt;
   ProcessState m_processState = ProcessState::Idle;
   std::wstring m_command = {};
-  // Bumped whenever the command or elevate flag changes, so a start that is
-  // waiting outside the mutex does not mark a newer request as running.
+  // 命令或提权标志改变时递增，避免在互斥锁外等待的启动操作
+  // 把更新的请求标记为正在运行。
   std::uint64_t m_configGeneration = 0;
   SendSas m_sendSasFunc = nullptr;
   std::mutex m_processStateMutex;

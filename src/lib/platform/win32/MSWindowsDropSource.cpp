@@ -214,7 +214,7 @@ HRESULT __stdcall MSWindowsDropDataObject::GetData(FORMATETC *format, STGMEDIUM 
     return DV_E_FORMATETC;
   }
 
-  // OLE takes ownership of a duplicate HGLOBAL; keep our original for further Gets.
+  // OLE 会接管复制出来的 HGLOBAL，原始句柄留着给后续的 Get 用。
   const SIZE_T size = ::GlobalSize(m_hdrop);
   HGLOBAL copy = ::GlobalAlloc(GHND, size);
   if (copy == nullptr) {
@@ -311,7 +311,7 @@ bool synergy::win32::startDraggingFiles(const std::vector<std::string> &utf8Path
     return false;
   }
 
-  // Construction may have failed to allocate CF_HDROP; QueryGetData then fails.
+  // 构造时可能没能分配 CF_HDROP，此时 QueryGetData 会失败。
   FORMATETC fmt = hdropFormat();
   if (dataObject->QueryGetData(&fmt) != S_OK) {
     dataObject->Release();

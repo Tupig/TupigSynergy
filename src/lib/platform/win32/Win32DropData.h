@@ -15,50 +15,45 @@
 
 namespace synergy::win32 {
 
-//! Read the file paths out of a `CF_HDROP` memory block.
+//! 从 `CF_HDROP` 内存块里读出文件路径。
 /*!
-Windows hands a dropped file list to a drop target as an `HGLOBAL` holding a
-`DROPFILES` header followed by the paths: `pFiles` bytes into the block, a list of
-NUL-terminated strings ended by an extra NUL. `fWide` says whether those strings
-are UTF-16 (the normal case) or ANSI.
+Windows 把拖进来的文件列表交给放置目标的，是一个装着 `DROPFILES` 表头、后面紧跟
+路径的 `HGLOBAL`：从块首偏移 `pFiles` 字节处开始，是一串以 NUL 结尾的字符串，末尾
+再加一个 NUL 收尾。`fWide` 指明这些字符串是 UTF-16（常见情况）还是 ANSI。
 *
-Keeping this separate from the OLE plumbing is what makes it testable: the input
-is just bytes, so a unit test can synthesise a block - including malformed ones -
-without a real drag or an `IDataObject`.
+把它和 OLE 那套管线分开，才方便测试：输入就是一串字节，单元测试可以自己合成内存
+块——包括格式错误的——不需要真实拖拽，也不需要 `IDataObject`。
 *
-Deliberately stricter than the code it replaces, which was removed upstream in
-5365e34f0. That version walked the list with `wcslen` (unbounded - a short or
-hostile block reads past the end), never checked `GlobalLock`, and converted with
-`wcstombs`, which is locale-dependent and so mangles any path outside the current
-code page - non-ASCII file names arrived as mojibake.
+有意比它替换掉的实现更严格，那份实现在上游 5365e34f0 里被删掉了。老版本用
+`wcslen` 遍历列表（无边界——块短一点或对方恶意构造就会读越界），从不检查
+`GlobalLock`，还用 `wcstombs` 转换，而后者依赖区域设置，当前代码页之外的路径一律
+被弄坏——非 ASCII 文件名到手就是乱码。
 *
-\param data the locked block; must not be null
-\param size the block's size in bytes, i.e. `GlobalSize()` of the handle
-\return the paths found, in order. Empty if the block is too small to hold a
-header, if `pFiles` points outside it, or if no complete path is present.
+\param data 已锁定的内存块，不能为空
+\param size 内存块的字节大小，即句柄的 `GlobalSize()`
+eturn 按顺序找到的路径。块太小装不下表头、`pFiles` 指向块外，或者没有一条完整
+路径时，返回空。
 */
 std::vector<std::string> readDropFilePaths(const void *data, std::size_t size);
 
-//! Build a wide (`fWide=TRUE`) `DROPFILES` block for the given UTF-8 paths.
+//! 为给定的 UTF-8 路径构造一个宽字符（`fWide=TRUE`）`DROPFILES` 块。
 /*!
-Returns an empty vector if \p paths is empty or if any path cannot be converted
-to UTF-16. The block is suitable for unit tests and for stuffing into an
-`HGLOBAL` for `CF_HDROP`.
+\p paths 为空，或任一路径无法转成 UTF-16 时，返回空 vector。这个块既可用于单元
+测试，也可以塞进 `HGLOBAL` 供 `CF_HDROP` 使用。
 */
 std::vector<unsigned char> buildDropFileBlock(const std::vector<std::string> &utf8Paths);
 
-//! Allocate a movable `HGLOBAL` holding `buildDropFileBlock(utf8Paths)`.
+//! 分配一个可移动的 `HGLOBAL`，存放 `buildDropFileBlock(utf8Paths)`。
 /*!
-Caller owns the handle and must `GlobalFree` it (or hand it to OLE via
-`STGMEDIUM`, which takes ownership on success). Returns `nullptr` on failure.
+调用方拥有该句柄，必须用 `GlobalFree` 释放（或通过 `STGMEDIUM` 交给 OLE，
+成功时由 OLE 接管）。失败时返回 `nullptr`。
 */
 HGLOBAL createDropFilesHGlobal(const std::vector<std::string> &utf8Paths);
 
-//! Start an OLE drag of the given files (copy effect) under the current cursor.
+//! 在当前光标位置开始拖放指定文件，使用 OLE 复制效果。
 /*!
-Blocks until the user drops or cancels. Returns true if `DoDragDrop` reported
-`DRAGDROP_S_DROP`. Requires COM/OLE already initialised on this thread
-(as `MSWindowsScreen` does for `RegisterDragDrop`).
+一直等到用户放下文件或取消。`DoDragDrop` 返回 `DRAGDROP_S_DROP` 时返回 true。
+要求当前线程已初始化 COM/OLE（就像 `MSWindowsScreen` 为 `RegisterDragDrop` 做的那样）。
 */
 bool startDraggingFiles(const std::vector<std::string> &utf8Paths);
 

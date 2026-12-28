@@ -9,10 +9,9 @@
 
 #include "base/ILogOutputter.h"
 
-//! Write log to debugger
+//! 把日志写到调试器。
 /*!
-This outputter writes output to the debugger. In Visual Studio, this
-can be seen in the Output window.
+这个输出器把输出交给调试器。在 Visual Studio 里可以在「输出」窗口看到。
 */
 class MSWindowsDebugOutputter : public ILogOutputter
 {

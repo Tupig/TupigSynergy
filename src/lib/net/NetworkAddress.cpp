@@ -19,7 +19,7 @@
 // NetworkAddress
 //
 
-// name re-resolution adapted from a patch by Brent Priddy.
+// 名称重新解析功能改编自 Brent Priddy 的补丁。
 
 namespace {
 int parsePort(const std::string &endpoint, size_t offset, int fallback)
@@ -48,22 +48,22 @@ NetworkAddress::NetworkAddress(const NetworkAddress &addr) : m_hostname(addr.m_h
 
 NetworkAddress::NetworkAddress(const std::string &hostname, int port) : m_hostname(hostname), m_port(port)
 {
-  // detect internet protocol version with colon count
+  // 根据冒号数量判断互联网协议版本
   auto isColon = [](char c) { return c == ':'; };
 
   if (auto colonCount = std::count_if(m_hostname.begin(), m_hostname.end(), isColon); colonCount == 1) {
-    // ipv4 with port part
+    // 带端口的 ipv4 地址
     auto hostIt = m_hostname.find(':');
     m_port = parsePort(m_hostname, hostIt + 1, m_port);
     m_hostname.resize(hostIt);
   } else if (colonCount > 1) {
-    // ipv6 part
+    // ipv6 地址
     if (m_hostname[0] == '[') {
-      // ipv6 with port part
+      // 带端口的 ipv6 地址
       constexpr std::string_view portDelimiter = "]:";
       auto hostIt = m_hostname.find(portDelimiter);
 
-      // bad syntax of ipv6 with port
+      // 带端口的 ipv6 地址格式错误
       if (hostIt == std::string::npos) {
         throw SocketAddressException(SocketAddressException::SocketError::Unknown, m_hostname, m_port);
       }
@@ -72,13 +72,13 @@ NetworkAddress::NetworkAddress(const std::string &hostname, int port) : m_hostna
       m_hostname = m_hostname.substr(1, hostIt - 1);
     }
 
-    // ensure that ipv6 link-local adress ended with scope id
+    // 确保 ipv6 链路本地地址以作用域 ID 结尾
     if (m_hostname.rfind("fe80:", 0) == 0 && m_hostname.find('%') == std::string::npos) {
       throw SocketAddressException(SocketAddressException::SocketError::Unknown, m_hostname, m_port);
     }
   }
 
-  // check port number
+  // 检查端口号
   checkPort();
 }
 
@@ -114,7 +114,7 @@ NetworkAddress &NetworkAddress::operator=(const NetworkAddress &addr)
 size_t NetworkAddress::resolve(size_t index)
 {
   size_t resolvedAddressesCount = 0;
-  // discard previous address
+  // 丢弃之前的地址
   if (m_address != nullptr) {
     ARCH->closeAddr(m_address);
     m_address = nullptr;
@@ -163,7 +163,7 @@ size_t NetworkAddress::resolve(size_t index)
     throw SocketAddressException(SocketAddressException::SocketError::Unknown, m_hostname, m_port);
   }
 
-  // set port in address
+  // 设置地址中的端口
   ARCH->setAddrPort(m_address, m_port);
 
   return resolvedAddressesCount;
@@ -197,7 +197,7 @@ std::string NetworkAddress::getHostname() const
 
 void NetworkAddress::checkPort() const
 {
-  // check port number
+  // 检查端口号
   if (m_port < 0 || m_port > 65535) {
     throw SocketAddressException(SocketAddressException::SocketError::BadPort, m_hostname, m_port);
   }

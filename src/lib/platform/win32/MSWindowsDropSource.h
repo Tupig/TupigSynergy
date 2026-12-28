@@ -13,7 +13,7 @@
 #include <Windows.h>
 #include <oleidl.h>
 
-//! Minimal IDropSource used with CF_HDROP when offering received files to Explorer.
+//! 用 CF_HDROP 把收到的文件交给资源管理器时用的最小 IDropSource 实现。
 class MSWindowsDropSource final : public IDropSource
 {
 public:
@@ -30,7 +30,7 @@ private:
   long m_refCount = 1;
 };
 
-//! IDataObject wrapping a CF_HDROP HGLOBAL built from UTF-8 paths.
+//! 用 IDataObject 包装由 UTF-8 路径构造的 CF_HDROP HGLOBAL。
 class MSWindowsDropDataObject final : public IDataObject
 {
 public:

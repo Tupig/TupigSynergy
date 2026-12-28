@@ -14,7 +14,7 @@
 #include "base/Log.h"
 #include "common/Constants.h"
 
-// extended mouse buttons
+// 扩展鼠标按钮。
 #if !defined(VK_XBUTTON1)
 #define VK_XBUTTON1 0x05
 #define VK_XBUTTON2 0x06
@@ -31,7 +31,7 @@ std::string MSWindowsKeyState::languageForLayout(HKL layout)
   }
 
   const LCID locale = MAKELCID(LOWORD(layout), SORT_DEFAULT);
-  constexpr int kBufferSize = 3; // Two protocol characters and the terminating null.
+  constexpr int kBufferSize = 3; // 两个协议字符和结尾的空字符。
   char language[kBufferSize]{};
   if (GetLocaleInfoA(locale, LOCALE_SISO639LANGNAME, language, kBufferSize) != kBufferSize) {
     return {};
@@ -41,7 +41,7 @@ std::string MSWindowsKeyState::languageForLayout(HKL layout)
 
 void MSWindowsKeyState::getKeyMap(synergy::KeyMap &keyMap)
 {
-  // update keyboard groups
+  // 更新键盘分组。
   if (getGroups(m_groups)) {
     m_groupMap.clear();
     int32_t numGroups = (int32_t)m_groups.size();
@@ -51,7 +51,7 @@ void MSWindowsKeyState::getKeyMap(synergy::KeyMap &keyMap)
   }
   HKL activeLayout = GetKeyboardLayout(0);
 
-  // clear table
+  // 清表
   memset(m_virtualKeyToButton, 0, sizeof(m_virtualKeyToButton));
   m_keyToVKMap.clear();
 
@@ -61,27 +61,24 @@ void MSWindowsKeyState::getKeyMap(synergy::KeyMap &keyMap)
     item.m_group = g;
     ActivateKeyboardLayout(m_groups[g], 0);
 
-    // clear tables
+    // 清表
     memset(m_buttonToVK, 0, sizeof(m_buttonToVK));
     memset(m_buttonToNumpadVK, 0, sizeof(m_buttonToNumpadVK));
 
-    // map buttons (scancodes) to virtual keys
+    // 把按钮（扫描码）映射成虚拟键码
     for (KeyButton i = 1; i < 256; ++i) {
       UINT vk = MapVirtualKey(i, 1);
       if (vk == 0) {
-        // unmapped
+        // 没映射
         continue;
       }
 
-      // deal with certain virtual keys specially
+      // 某些虚拟键码要特殊对待
       switch (vk) {
       case VK_SHIFT:
-        // this is important for sending the correct modifier to the
-        // client, a patch from bug #242 (right shift broken for ms
-        // remote desktop) removed this to just use left shift, which
-        // caused bug #2799 (right shift broken for osx).
-        // we must not repeat this same mistake and must fix platform
-        // specific bugs in code that only affects that platform.
+        // 这一步对给客户端发对修饰键很重要。bug #242（ms 远程桌面右 Shift 失灵）
+        // 的补丁把它删了、只认左 Shift，结果搞出了 bug #2799（osx 上右 Shift 失灵）。
+        // 同样的错不能再犯：平台特有的 bug 要在只影响那个平台的代码里修。
         if (MapVirtualKey(VK_RSHIFT, 0) == i) {
           vk = VK_RSHIFT;
         } else {
@@ -112,7 +109,7 @@ void MSWindowsKeyState::getKeyMap(synergy::KeyMap &keyMap)
       case VK_NUMPAD8:
       case VK_NUMPAD9:
       case VK_DECIMAL:
-        // numpad keys are saved in their own table
+        // 小键盘键存在自己的表里
         m_buttonToNumpadVK[i] = vk;
         continue;
 
@@ -131,7 +128,7 @@ void MSWindowsKeyState::getKeyMap(synergy::KeyMap &keyMap)
       case VK_DOWN:
       case VK_INSERT:
       case VK_DELETE:
-        // also add extended key for these
+        // 这些键还要补上扩展键位
         m_buttonToVK[i | 0x100u] = vk;
         break;
       }
@@ -141,13 +138,11 @@ void MSWindowsKeyState::getKeyMap(synergy::KeyMap &keyMap)
       }
     }
 
-    // now map virtual keys to buttons.  multiple virtual keys may map
-    // to a single button.  if the virtual key matches the one in
-    // m_buttonToVK then we use the button as is.  if not then it's
-    // either a numpad key and we use the button as is or it's an
-    // extended button.
+    // 接下来把虚拟键码映射回按钮。多个虚拟键码可能映射到同一个按钮。
+    // 虚拟键码跟 m_buttonToVK 里的对上了，按钮就用原样；对不上的话，
+    // 要么是小键盘键（按钮原样用），要么是个扩展按钮。
     for (UINT i = 1; i < 255; ++i) {
-      // skip virtual keys we don't want
+      // 跳过我们不要的虚拟键码
       switch (i) {
       case VK_LBUTTON:
       case VK_RBUTTON:
@@ -160,13 +155,13 @@ void MSWindowsKeyState::getKeyMap(synergy::KeyMap &keyMap)
         continue;
       }
 
-      // get the button
+      // 拿按钮
       KeyButton button = static_cast<KeyButton>(MapVirtualKey(i, 0));
       if (button == 0) {
         continue;
       }
 
-      // deal with certain virtual keys specially
+      // 某些虚拟键码要特殊对待
       switch (i) {
       case VK_NUMPAD0:
       case VK_NUMPAD1:
@@ -183,7 +178,7 @@ void MSWindowsKeyState::getKeyMap(synergy::KeyMap &keyMap)
         break;
 
       default:
-        // add extended key if virtual keys don't match
+        // 虚拟键码对不上就补扩展键位
         if (m_buttonToVK[button] != i) {
           m_buttonToVK[button | 0x100u] = i;
         }
@@ -191,14 +186,14 @@ void MSWindowsKeyState::getKeyMap(synergy::KeyMap &keyMap)
       }
     }
 
-    // add the extended printscreen (alt+printscreen)
-    // or maybe it's the non-extended printscreen?
-    // scancodes and keyboard inputs are complicated
+    // 补上扩展的 printscreen（alt+printscreen）
+    // 或者其实是非扩展的 printscreen？
+    // 扫描码和键盘输入这摊子事很复杂
     if (m_buttonToVK[0x54u] == 0) {
       m_buttonToVK[0x54u] = VK_SNAPSHOT;
     }
 
-    // set virtual key to button table
+    // 填虚拟键码到按钮的表
     if (activeLayout == m_groups[g]) {
       for (KeyButton i = 0; i < 512; ++i) {
         if (m_buttonToVK[i] != 0) {
@@ -214,7 +209,7 @@ void MSWindowsKeyState::getKeyMap(synergy::KeyMap &keyMap)
       }
     }
 
-    // add numpad keys
+    // 补上小键盘键
     for (KeyButton i = 0; i < 512; ++i) {
       if (m_buttonToNumpadVK[i] != 0) {
         item.m_id = getKeyID(m_buttonToNumpadVK[i], i);
@@ -227,24 +222,24 @@ void MSWindowsKeyState::getKeyMap(synergy::KeyMap &keyMap)
       }
     }
 
-    // add other keys
+    // 补上其它键
     BYTE keys[256];
     memset(keys, 0, sizeof(keys));
     for (KeyButton i = 0; i < 512; ++i) {
       if (m_buttonToVK[i] != 0) {
-        // initialize item
+        // 初始化条目
         item.m_id = getKeyID(m_buttonToVK[i], i);
         item.m_button = i;
         item.m_required = 0;
         item.m_sensitive = 0;
         item.m_client = m_buttonToVK[i];
 
-        // get flags for modifier keys
+        // 取修饰键的标志
         synergy::KeyMap::initModifierKey(item);
 
         if (item.m_id == 0) {
-          // translate virtual key to a character with and without
-          // shift, caps lock, and AltGr.
+          // 把虚拟键码翻成字符，分别在有无 Shift、大写锁定、
+          // AltGr 的情况下各翻一次。
           struct Modifier
           {
             UINT m_vk1;
@@ -282,9 +277,8 @@ void MSWindowsKeyState::getKeyMap(synergy::KeyMap &keyMap)
           }
 
           if (anyFound) {
-            // determine what modifiers we're sensitive to.
-            // we're sensitive if the KeyID changes when the
-            // modifier does.
+            // 判断我们对哪些修饰键敏感。
+            // 修饰键一变 KeyID 就跟着变的，就叫敏感。
             item.m_sensitive = 0;
             for (size_t k = 0; k < s_numModifiers; ++k) {
               for (size_t j = 0; j < s_numCombinations; ++j) {
@@ -297,9 +291,8 @@ void MSWindowsKeyState::getKeyMap(synergy::KeyMap &keyMap)
               }
             }
 
-            // save each key.  the map will automatically discard
-            // duplicates, like an unshift and shifted version of
-            // a key that's insensitive to shift.
+            // 每个组合都存一份。映射表会自动丢掉重复项，
+            // 比如对 Shift 不敏感的键，未按 Shift 和按了 Shift 的两份一样。
             for (size_t j = 0; j < s_numCombinations; ++j) {
               item.m_id = id[j];
               item.m_required = 0;
@@ -312,10 +305,10 @@ void MSWindowsKeyState::getKeyMap(synergy::KeyMap &keyMap)
             }
           }
         } else {
-          // found in table
+          // 表里查到了
           switch (m_buttonToVK[i]) {
           case VK_TAB:
-            // add kKeyLeftTab, too
+            // 顺便补上 kKeyLeftTab
             item.m_id = kKeyLeftTab;
             item.m_required |= KeyModifierShift;
             item.m_sensitive |= KeyModifierShift;
@@ -336,13 +329,13 @@ void MSWindowsKeyState::getKeyMap(synergy::KeyMap &keyMap)
     }
   }
 
-  // restore keyboard layout
+  // 恢复键盘布局
   ActivateKeyboardLayout(activeLayout, 0);
 }
 
 bool MSWindowsKeyState::getGroups(GroupList &groups) const
 {
-  // get keyboard layouts
+  // 取键盘布局
   uint32_t newNumLayouts = GetKeyboardLayoutList(0, nullptr);
   if (newNumLayouts == 0) {
     LOG_VERBOSE("can't get keyboard layouts");
@@ -367,30 +360,26 @@ void MSWindowsKeyState::setWindowGroup(int32_t group)
   HWND targetWindow = GetForegroundWindow();
 
   bool sysCharSet = true;
-  // XXX -- determine if m_groups[group] can be used with the system
-  // character set.
+  // XXX -- 得判断 m_groups[group] 能不能配系统字符集用。
 
   if (!PostMessage(targetWindow, WM_INPUTLANGCHANGEREQUEST, sysCharSet ? 1 : 0, (LPARAM)m_groups[group])) {
     LOG_WARN(QT_TRANSLATE_NOOP("EngineLogMessages", "failed to post change language message"));
   }
 
-  // XXX -- use a short delay to let the target window process the message
-  // before it sees the keyboard events.  i'm not sure why this is
-  // necessary since the messages should arrive in order.  if we don't
-  // delay, though, some of our keyboard events may disappear.
+  // XXX -- 故意留个短延迟，让目标窗口先处理完这条消息、再看到键盘事件。
+  // 说不上为什么非得这样——消息按理是按顺序到的。但不延迟的话，
+  // 我们的一部分键盘事件会凭空消失。
   Sleep(100);
 }
 
 KeyID MSWindowsKeyState::getKeyID(UINT virtualKey, KeyButton button) const
 {
-  // Some virtual keycodes have same values.
-  // VK_HANGUL == VK_KANA, VK_HANJA == NK_KANJI
-  // which are used to change the input mode of IME.
-  // But they have different X11 keysym. So we should distinguish them.
+  // 有些虚拟键码数值相同。
+  // VK_HANGUL == VK_KANA、VK_HANJA == VK_KANJI，都是切换输入法模式的。
+  // 但对应的 X11 keysym 不一样，所以要区分开。
   if ((LOWORD(m_keyLayout) & 0xffffu) == 0x0412u) { // 0x0412 : Korean Locale ID
     if (virtualKey == VK_HANGUL || virtualKey == VK_HANJA) {
-      // If shift-space is used to change the input mode,
-      // the extented bit is not set. So add it to get right key id.
+      // 用 Shift+空格切输入模式时扩展位不会置上，手动补上才能拿到对的按键 ID。
       button |= 0x100u;
     }
   }
@@ -416,30 +405,27 @@ KeyID MSWindowsKeyState::getIDForKey(
 
   switch (n) {
   case -1: {
-    // dead key. add an space to the keyboard so we exit
-    // the dead key mode and future calls to this function
-    // with different modifiers are not affected.
+    // 死键（dead key：按下后不直接出字符，要等下一个键组合）。往键盘上补一个空格，
+    // 退出死键模式，之后用不同修饰键再调这个函数就不会受影响。
 
     BYTE emptyState[256] = {};
     n = m_ToUnicodeEx(VK_SPACE, 0, emptyState, unicode, sizeof(unicode) / sizeof(unicode[0]), 0, hkl);
 
-    // as an alternative, we could use the returned
-    // buffer in unicode to look at the dead key character
-    // and not rely on getDeadKey to provide the mapping
+    // 换个思路：也可以直接看返回的 unicode 缓冲里的死键字符，
+    // 不靠 getDeadKey 提供映射。
     return synergy::KeyMap::getDeadKey(id);
   }
   default:
   case 0:
-    // unmapped
+    // 没映射
     return kKeyNone;
 
   case 1:
     return id;
 
   case 2:
-    // left over dead key in buffer. this used to recurse,
-    // but apparently this causes a stack overflow, so just
-    // return no key instead.
+    // 缓冲里剩了个死键。以前这里会递归，但据说会栈溢出，
+    // 所以现在直接返回没有键。
     return kKeyNone;
   }
 }

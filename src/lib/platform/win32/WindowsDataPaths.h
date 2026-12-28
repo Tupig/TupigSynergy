@@ -12,17 +12,17 @@
 
 namespace synergy::platform {
 
-//! Installation root whose bin directory contains the MSI layout marker.
+//! 带 MSI 布局标记的安装根目录（其 bin 子目录里有该标记）。
 QString windowsInstallRoot();
 
-//! Create or open the current account's private child of an installed data directory.
+//! 创建或打开当前账号在已安装数据目录下的私有子目录。
 QString windowsAccountDirectory(const QString &parentDirectory);
 
-//! A plain single-link service input under a non-reparse parent.
+//! 位于非重解析点父目录下的普通单链接服务输入文件。
 bool windowsServiceInputIsRegularFile(const QString &path);
 bool windowsIsPlainDirectory(const QString &path);
 
-//! Keep a service input and its two parent directories stable while it is read.
+//! 读取期间保持服务输入文件及其两级父目录不被替换。
 class WindowsServiceInputPin
 {
 public:

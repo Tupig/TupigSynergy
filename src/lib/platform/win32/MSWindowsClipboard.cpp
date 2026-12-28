@@ -27,7 +27,7 @@ MSWindowsClipboard::MSWindowsClipboard(HWND window)
       m_facade(new MSWindowsClipboardFacade()),
       m_deleteFacade(true)
 {
-  // add converters, most desired first
+  // 添加转换器，把最优先的放前面。
   m_converters.push_back(new MSWindowsClipboardUTF16Converter);
   m_converters.push_back(new MSWindowsClipboardBitmapConverter);
   m_converters.push_back(new MSWindowsClipboardHTMLConverter);
@@ -44,15 +44,14 @@ MSWindowsClipboard::~MSWindowsClipboard()
 {
   clearConverters();
 
-  // an injected facade is owned by the caller; only free the internal default
+  // 注入的 facade 由调用方持有，只释放内部默认实例。
   if (m_deleteFacade)
     delete m_facade;
 }
 
 void MSWindowsClipboard::setFacade(IMSWindowsClipboardFacade &facade)
 {
-  // deleting an injected facade would free a caller-owned object when this
-  // seam is used more than once
+  // 多次使用这个入口时，删除注入的 facade 会释放调用方持有的对象。
   if (m_deleteFacade) {
     delete m_facade;
   }
@@ -64,10 +63,9 @@ bool MSWindowsClipboard::emptyUnowned()
 {
   LOG_DEBUG("empty clipboard");
 
-  // empty the clipboard (and take ownership)
+  // 清空剪贴板并取得所有权。
   if (!EmptyClipboard()) {
-    // unable to cause this in integ tests, but this error has never
-    // actually been reported by users.
+    // 集成测试无法触发这种情况，不过用户也从未报告过这个错误。
     LOG_WARN(QT_TRANSLATE_NOOP("EngineLogMessages", "failed to grab clipboard"));
     return false;
   }
@@ -81,7 +79,7 @@ bool MSWindowsClipboard::empty()
     return false;
   }
 
-  // mark clipboard as being owned by Synergy
+  // 将剪贴板标记为由 Synergy 持有。
   HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, 1);
   if (nullptr == SetClipboardData(getOwnershipFormat(), data)) {
     LOG_WARN(QT_TRANSLATE_NOOP("EngineLogMessages", "failed to set clipboard data"));
@@ -94,17 +92,17 @@ bool MSWindowsClipboard::empty()
 
 void MSWindowsClipboard::add(Format format, const std::string &data)
 {
-  // exit early if there is no data to prevent spurious "failed to convert clipboard data" errors
+  // 没有数据时提前退出，避免错误地报告剪贴板数据转换失败。
   if (data.empty()) {
     LOG_DEBUG("not adding 0 bytes to clipboard format: %d", format);
     return;
   }
   bool isSucceeded = false;
-  // convert data to win32 form
+  // 将数据转换成 win32 格式。
   for (ConverterList::const_iterator index = m_converters.begin(); index != m_converters.end(); ++index) {
     IMSWindowsClipboardConverter *converter = *index;
 
-    // skip converters for other formats
+    // 跳过其他格式的转换器。
     if (converter->getFormat() == format) {
       HANDLE win32Data = converter->fromIClipboard(data);
       if (win32Data != nullptr) {
@@ -127,9 +125,8 @@ bool MSWindowsClipboard::open(Time time) const
 {
   LOG_DEBUG("open clipboard");
 
-  // The clipboard is a global mutex on Windows. We aren't always going to
-  // get the lock on the first try, so try a few times before giving up.
-  // Based on Chromium's ScopedClipboard::Acquire() retry loop.
+  // Windows 上的剪贴板是全局互斥锁，第一次不一定能锁住，
+  // 所以放弃之前多试几次。重试方式参考 Chromium 的 ScopedClipboard::Acquire()。
   static const int kMaxRetries = 5;
   static const int kRetryDelayMs = 5;
 
@@ -175,7 +172,7 @@ bool MSWindowsClipboard::has(Format format) const
 
 std::string MSWindowsClipboard::get(Format format) const
 {
-  // find the converter for the first clipboard format we can handle
+  // 为第一个能处理的剪贴板格式找到转换器。
   IMSWindowsClipboardConverter *converter = nullptr;
   for (ConverterList::const_iterator index = m_converters.begin(); index != m_converters.end(); ++index) {
 
@@ -186,22 +183,21 @@ std::string MSWindowsClipboard::get(Format format) const
     converter = nullptr;
   }
 
-  // if no converter then we don't recognize any formats
+  // 没有转换器就说明没有认识的格式。
   if (converter == nullptr) {
     LOG_WARN("no converter for format %d", format);
     return std::string();
   }
 
-  // get a handle to the clipboard data
+  // 获取剪贴板数据的句柄。
   HANDLE win32Data = GetClipboardData(converter->getWin32Format());
   if (win32Data == nullptr) {
-    // nb: can't cause this using integ tests; this is only caused when
-    // the selected converter returns an invalid format -- which you
-    // cannot cause using public functions.
+    // 注意：集成测试无法触发这种情况；只有选中的转换器返回无效格式时才会发生，
+    // 而公开函数无法造成这种情况。
     return std::string();
   }
 
-  // convert
+  // 转换。
   return converter->toIClipboard(win32Data);
 }
 
@@ -215,7 +211,7 @@ void MSWindowsClipboard::clearConverters()
 
 bool MSWindowsClipboard::isOwnedBySynergy()
 {
-  // create ownership format if we haven't yet
+  // 尚未创建所有权格式时先创建。
   if (s_ownershipFormat == 0) {
     s_ownershipFormat = RegisterClipboardFormatW(kClipboardOwnershipFormatW);
   }
@@ -224,11 +220,11 @@ bool MSWindowsClipboard::isOwnedBySynergy()
 
 UINT MSWindowsClipboard::getOwnershipFormat()
 {
-  // create ownership format if we haven't yet
+  // 尚未创建所有权格式时先创建。
   if (s_ownershipFormat == 0) {
     s_ownershipFormat = RegisterClipboardFormatW(kClipboardOwnershipFormatW);
   }
 
-  // return the format
+  // 返回格式。
   return s_ownershipFormat;
 }

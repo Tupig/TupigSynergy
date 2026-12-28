@@ -25,7 +25,7 @@ launchUpdateInstaller(const QString &packagePath, const QString &, const QTempor
       SW_SHOWNORMAL
   ));
 
-  // ShellExecute returns a value greater than 32 on success.
+  // ShellExecute 成功时返回大于 32 的值。
   if (result > 32) {
     return UpdateInstallResult::Launched;
   }

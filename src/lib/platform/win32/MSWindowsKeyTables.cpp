@@ -14,7 +14,7 @@
 #include "base/Log.h"
 #include "common/Constants.h"
 
-// extended mouse buttons
+// 扩展鼠标按键
 #if !defined(VK_XBUTTON1)
 #define VK_XBUTTON1 0x05
 #define VK_XBUTTON2 0x06
@@ -24,35 +24,35 @@
 // MSWindowsKeyState
 //
 
-// map virtual keys to Synergy key enumeration
+// 将虚拟键映射到 Synergy 按键枚举。
 const KeyID MSWindowsKeyState::s_virtualKey[] = {
-    /* 0x000 */ {kKeyNone},             // reserved
+    /* 0x000 */ {kKeyNone},             // 保留
     /* 0x001 */ {kKeyNone},             // VK_LBUTTON
     /* 0x002 */ {kKeyNone},             // VK_RBUTTON
     /* 0x003 */ {kKeyNone},             // VK_CANCEL
     /* 0x004 */ {kKeyNone},             // VK_MBUTTON
     /* 0x005 */ {kKeyNone},             // VK_XBUTTON1
     /* 0x006 */ {kKeyNone},             // VK_XBUTTON2
-    /* 0x007 */ {kKeyNone},             // undefined
+    /* 0x007 */ {kKeyNone},             // 未定义
     /* 0x008 */ {kKeyBackSpace},        // VK_BACK
     /* 0x009 */ {kKeyTab},              // VK_TAB
-    /* 0x00a */ {kKeyNone},             // undefined
-    /* 0x00b */ {kKeyNone},             // undefined
+    /* 0x00a */ {kKeyNone},             // 未定义
+    /* 0x00b */ {kKeyNone},             // 未定义
     /* 0x00c */ {kKeyClear},            // VK_CLEAR
     /* 0x00d */ {kKeyReturn},           // VK_RETURN
-    /* 0x00e */ {kKeyNone},             // undefined
-    /* 0x00f */ {kKeyNone},             // undefined
+    /* 0x00e */ {kKeyNone},             // 未定义
+    /* 0x00f */ {kKeyNone},             // 未定义
     /* 0x010 */ {kKeyShift_L},          // VK_SHIFT
     /* 0x011 */ {kKeyControl_L},        // VK_CONTROL
     /* 0x012 */ {kKeyAlt_L},            // VK_MENU
     /* 0x013 */ {kKeyPause},            // VK_PAUSE
     /* 0x014 */ {kKeyCapsLock},         // VK_CAPITAL
     /* 0x015 */ {kKeyKana},             // VK_HANGUL, VK_KANA
-    /* 0x016 */ {kKeyNone},             // undefined
+    /* 0x016 */ {kKeyNone},             // 未定义
     /* 0x017 */ {kKeyNone},             // VK_JUNJA
     /* 0x018 */ {kKeyNone},             // VK_FINAL
     /* 0x019 */ {kKeyKanzi},            // VK_HANJA, VK_KANJI
-    /* 0x01a */ {kKeyNone},             // undefined
+    /* 0x01a */ {kKeyNone},             // 未定义
     /* 0x01b */ {kKeyEscape},           // VK_ESCAPE
     /* 0x01c */ {kKeyHenkan},           // VK_CONVERT
     /* 0x01d */ {kKeyNone},             // VK_NONCONVERT
@@ -84,13 +84,13 @@ const KeyID MSWindowsKeyState::s_virtualKey[] = {
     /* 0x037 */ {kKeyNone},             // VK_7
     /* 0x038 */ {kKeyNone},             // VK_8
     /* 0x039 */ {kKeyNone},             // VK_9
-    /* 0x03a */ {kKeyNone},             // undefined
-    /* 0x03b */ {kKeyNone},             // undefined
-    /* 0x03c */ {kKeyNone},             // undefined
-    /* 0x03d */ {kKeyNone},             // undefined
-    /* 0x03e */ {kKeyNone},             // undefined
-    /* 0x03f */ {kKeyNone},             // undefined
-    /* 0x040 */ {kKeyNone},             // undefined
+    /* 0x03a */ {kKeyNone},             // 未定义
+    /* 0x03b */ {kKeyNone},             // 未定义
+    /* 0x03c */ {kKeyNone},             // 未定义
+    /* 0x03d */ {kKeyNone},             // 未定义
+    /* 0x03e */ {kKeyNone},             // 未定义
+    /* 0x03f */ {kKeyNone},             // 未定义
+    /* 0x040 */ {kKeyNone},             // 未定义
     /* 0x041 */ {kKeyNone},             // VK_A
     /* 0x042 */ {kKeyNone},             // VK_B
     /* 0x043 */ {kKeyNone},             // VK_C
@@ -120,7 +120,7 @@ const KeyID MSWindowsKeyState::s_virtualKey[] = {
     /* 0x05b */ {kKeySuper_L},          // VK_LWIN
     /* 0x05c */ {kKeySuper_R},          // VK_RWIN
     /* 0x05d */ {kKeyMenu},             // VK_APPS
-    /* 0x05e */ {kKeyNone},             // undefined
+    /* 0x05e */ {kKeyNone},             // 未定义
     /* 0x05f */ {kKeySleep},            // VK_SLEEP
     /* 0x060 */ {kKeyKP_0},             // VK_NUMPAD0
     /* 0x061 */ {kKeyKP_1},             // VK_NUMPAD1
@@ -162,30 +162,30 @@ const KeyID MSWindowsKeyState::s_virtualKey[] = {
     /* 0x085 */ {kKeyF22},              // VK_F22
     /* 0x086 */ {kKeyF23},              // VK_F23
     /* 0x087 */ {kKeyF24},              // VK_F24
-    /* 0x088 */ {kKeyNone},             // unassigned
-    /* 0x089 */ {kKeyNone},             // unassigned
-    /* 0x08a */ {kKeyNone},             // unassigned
-    /* 0x08b */ {kKeyNone},             // unassigned
-    /* 0x08c */ {kKeyNone},             // unassigned
-    /* 0x08d */ {kKeyNone},             // unassigned
-    /* 0x08e */ {kKeyNone},             // unassigned
-    /* 0x08f */ {kKeyNone},             // unassigned
+    /* 0x088 */ {kKeyNone},             // 未分配
+    /* 0x089 */ {kKeyNone},             // 未分配
+    /* 0x08a */ {kKeyNone},             // 未分配
+    /* 0x08b */ {kKeyNone},             // 未分配
+    /* 0x08c */ {kKeyNone},             // 未分配
+    /* 0x08d */ {kKeyNone},             // 未分配
+    /* 0x08e */ {kKeyNone},             // 未分配
+    /* 0x08f */ {kKeyNone},             // 未分配
     /* 0x090 */ {kKeyNumLock},          // VK_NUMLOCK
     /* 0x091 */ {kKeyScrollLock},       // VK_SCROLL
-    /* 0x092 */ {kKeyNone},             // unassigned
-    /* 0x093 */ {kKeyNone},             // unassigned
-    /* 0x094 */ {kKeyNone},             // unassigned
-    /* 0x095 */ {kKeyNone},             // unassigned
-    /* 0x096 */ {kKeyNone},             // unassigned
-    /* 0x097 */ {kKeyNone},             // unassigned
-    /* 0x098 */ {kKeyNone},             // unassigned
-    /* 0x099 */ {kKeyNone},             // unassigned
-    /* 0x09a */ {kKeyNone},             // unassigned
-    /* 0x09b */ {kKeyNone},             // unassigned
-    /* 0x09c */ {kKeyNone},             // unassigned
-    /* 0x09d */ {kKeyNone},             // unassigned
-    /* 0x09e */ {kKeyNone},             // unassigned
-    /* 0x09f */ {kKeyNone},             // unassigned
+    /* 0x092 */ {kKeyNone},             // 未分配
+    /* 0x093 */ {kKeyNone},             // 未分配
+    /* 0x094 */ {kKeyNone},             // 未分配
+    /* 0x095 */ {kKeyNone},             // 未分配
+    /* 0x096 */ {kKeyNone},             // 未分配
+    /* 0x097 */ {kKeyNone},             // 未分配
+    /* 0x098 */ {kKeyNone},             // 未分配
+    /* 0x099 */ {kKeyNone},             // 未分配
+    /* 0x09a */ {kKeyNone},             // 未分配
+    /* 0x09b */ {kKeyNone},             // 未分配
+    /* 0x09c */ {kKeyNone},             // 未分配
+    /* 0x09d */ {kKeyNone},             // 未分配
+    /* 0x09e */ {kKeyNone},             // 未分配
+    /* 0x09f */ {kKeyNone},             // 未分配
     /* 0x0a0 */ {kKeyShift_L},          // VK_LSHIFT
     /* 0x0a1 */ {kKeyShift_R},          // VK_RSHIFT
     /* 0x0a2 */ {kKeyControl_L},        // VK_LCONTROL
@@ -210,106 +210,106 @@ const KeyID MSWindowsKeyState::s_virtualKey[] = {
     /* 0x0b5 */ {kKeyNone},             // VK_LAUNCH_MEDIA_SELECT
     /* 0x0b6 */ {kKeyNone},             // VK_LAUNCH_APP1
     /* 0x0b7 */ {kKeyNone},             // VK_LAUNCH_APP2
-    /* 0x0b8 */ {kKeyNone},             // unassigned
-    /* 0x0b9 */ {kKeyNone},             // unassigned
-    /* 0x0ba */ {kKeyNone},             // OEM specific
-    /* 0x0bb */ {kKeyNone},             // OEM specific
-    /* 0x0bc */ {kKeyNone},             // OEM specific
-    /* 0x0bd */ {kKeyNone},             // OEM specific
-    /* 0x0be */ {kKeyNone},             // OEM specific
-    /* 0x0bf */ {kKeyNone},             // OEM specific
-    /* 0x0c0 */ {kKeyNone},             // OEM specific
-    /* 0x0c1 */ {kKeyNone},             // unassigned
-    /* 0x0c2 */ {kKeyNone},             // unassigned
-    /* 0x0c3 */ {kKeyNone},             // unassigned
-    /* 0x0c4 */ {kKeyNone},             // unassigned
-    /* 0x0c5 */ {kKeyNone},             // unassigned
-    /* 0x0c6 */ {kKeyNone},             // unassigned
-    /* 0x0c7 */ {kKeyNone},             // unassigned
-    /* 0x0c8 */ {kKeyNone},             // unassigned
-    /* 0x0c9 */ {kKeyNone},             // unassigned
-    /* 0x0ca */ {kKeyNone},             // unassigned
-    /* 0x0cb */ {kKeyNone},             // unassigned
-    /* 0x0cc */ {kKeyNone},             // unassigned
-    /* 0x0cd */ {kKeyNone},             // unassigned
-    /* 0x0ce */ {kKeyNone},             // unassigned
-    /* 0x0cf */ {kKeyNone},             // unassigned
-    /* 0x0d0 */ {kKeyNone},             // unassigned
-    /* 0x0d1 */ {kKeyNone},             // unassigned
-    /* 0x0d2 */ {kKeyNone},             // unassigned
-    /* 0x0d3 */ {kKeyNone},             // unassigned
-    /* 0x0d4 */ {kKeyNone},             // unassigned
-    /* 0x0d5 */ {kKeyNone},             // unassigned
-    /* 0x0d6 */ {kKeyNone},             // unassigned
-    /* 0x0d7 */ {kKeyNone},             // unassigned
-    /* 0x0d8 */ {kKeyNone},             // unassigned
-    /* 0x0d9 */ {kKeyNone},             // unassigned
-    /* 0x0da */ {kKeyNone},             // unassigned
-    /* 0x0db */ {kKeyNone},             // OEM specific
-    /* 0x0dc */ {kKeyNone},             // OEM specific
-    /* 0x0dd */ {kKeyNone},             // OEM specific
-    /* 0x0de */ {kKeyNone},             // OEM specific
-    /* 0x0df */ {kKeyNone},             // OEM specific
-    /* 0x0e0 */ {kKeyNone},             // OEM specific
-    /* 0x0e1 */ {kKeyNone},             // OEM specific
-    /* 0x0e2 */ {kKeyNone},             // OEM specific
-    /* 0x0e3 */ {kKeyNone},             // OEM specific
-    /* 0x0e4 */ {kKeyNone},             // OEM specific
-    /* 0x0e5 */ {kKeyNone},             // unassigned
-    /* 0x0e6 */ {kKeyNone},             // OEM specific
-    /* 0x0e7 */ {kKeyNone},             // unassigned
-    /* 0x0e8 */ {kKeyNone},             // unassigned
-    /* 0x0e9 */ {kKeyNone},             // OEM specific
-    /* 0x0ea */ {kKeyNone},             // OEM specific
-    /* 0x0eb */ {kKeyNone},             // OEM specific
-    /* 0x0ec */ {kKeyNone},             // OEM specific
-    /* 0x0ed */ {kKeyNone},             // OEM specific
-    /* 0x0ee */ {kKeyNone},             // OEM specific
-    /* 0x0ef */ {kKeyNone},             // OEM specific
-    /* 0x0f0 */ {kKeyNone},             // OEM specific
-    /* 0x0f1 */ {kKeyNone},             // OEM specific
+    /* 0x0b8 */ {kKeyNone},             // 未分配
+    /* 0x0b9 */ {kKeyNone},             // 未分配
+    /* 0x0ba */ {kKeyNone},             // OEM 专用
+    /* 0x0bb */ {kKeyNone},             // OEM 专用
+    /* 0x0bc */ {kKeyNone},             // OEM 专用
+    /* 0x0bd */ {kKeyNone},             // OEM 专用
+    /* 0x0be */ {kKeyNone},             // OEM 专用
+    /* 0x0bf */ {kKeyNone},             // OEM 专用
+    /* 0x0c0 */ {kKeyNone},             // OEM 专用
+    /* 0x0c1 */ {kKeyNone},             // 未分配
+    /* 0x0c2 */ {kKeyNone},             // 未分配
+    /* 0x0c3 */ {kKeyNone},             // 未分配
+    /* 0x0c4 */ {kKeyNone},             // 未分配
+    /* 0x0c5 */ {kKeyNone},             // 未分配
+    /* 0x0c6 */ {kKeyNone},             // 未分配
+    /* 0x0c7 */ {kKeyNone},             // 未分配
+    /* 0x0c8 */ {kKeyNone},             // 未分配
+    /* 0x0c9 */ {kKeyNone},             // 未分配
+    /* 0x0ca */ {kKeyNone},             // 未分配
+    /* 0x0cb */ {kKeyNone},             // 未分配
+    /* 0x0cc */ {kKeyNone},             // 未分配
+    /* 0x0cd */ {kKeyNone},             // 未分配
+    /* 0x0ce */ {kKeyNone},             // 未分配
+    /* 0x0cf */ {kKeyNone},             // 未分配
+    /* 0x0d0 */ {kKeyNone},             // 未分配
+    /* 0x0d1 */ {kKeyNone},             // 未分配
+    /* 0x0d2 */ {kKeyNone},             // 未分配
+    /* 0x0d3 */ {kKeyNone},             // 未分配
+    /* 0x0d4 */ {kKeyNone},             // 未分配
+    /* 0x0d5 */ {kKeyNone},             // 未分配
+    /* 0x0d6 */ {kKeyNone},             // 未分配
+    /* 0x0d7 */ {kKeyNone},             // 未分配
+    /* 0x0d8 */ {kKeyNone},             // 未分配
+    /* 0x0d9 */ {kKeyNone},             // 未分配
+    /* 0x0da */ {kKeyNone},             // 未分配
+    /* 0x0db */ {kKeyNone},             // OEM 专用
+    /* 0x0dc */ {kKeyNone},             // OEM 专用
+    /* 0x0dd */ {kKeyNone},             // OEM 专用
+    /* 0x0de */ {kKeyNone},             // OEM 专用
+    /* 0x0df */ {kKeyNone},             // OEM 专用
+    /* 0x0e0 */ {kKeyNone},             // OEM 专用
+    /* 0x0e1 */ {kKeyNone},             // OEM 专用
+    /* 0x0e2 */ {kKeyNone},             // OEM 专用
+    /* 0x0e3 */ {kKeyNone},             // OEM 专用
+    /* 0x0e4 */ {kKeyNone},             // OEM 专用
+    /* 0x0e5 */ {kKeyNone},             // 未分配
+    /* 0x0e6 */ {kKeyNone},             // OEM 专用
+    /* 0x0e7 */ {kKeyNone},             // 未分配
+    /* 0x0e8 */ {kKeyNone},             // 未分配
+    /* 0x0e9 */ {kKeyNone},             // OEM 专用
+    /* 0x0ea */ {kKeyNone},             // OEM 专用
+    /* 0x0eb */ {kKeyNone},             // OEM 专用
+    /* 0x0ec */ {kKeyNone},             // OEM 专用
+    /* 0x0ed */ {kKeyNone},             // OEM 专用
+    /* 0x0ee */ {kKeyNone},             // OEM 专用
+    /* 0x0ef */ {kKeyNone},             // OEM 专用
+    /* 0x0f0 */ {kKeyNone},             // OEM 专用
+    /* 0x0f1 */ {kKeyNone},             // OEM 专用
     /* 0x0f2 */ {kKeyHiraganaKatakana}, // VK_OEM_COPY
     /* 0x0f3 */ {kKeyZenkaku},          // VK_OEM_AUTO
     /* 0x0f4 */ {kKeyZenkaku},          // VK_OEM_ENLW
-    /* 0x0f5 */ {kKeyNone},             // OEM specific
+    /* 0x0f5 */ {kKeyNone},             // OEM 专用
     /* 0x0f6 */ {kKeyNone},             // VK_ATTN
     /* 0x0f7 */ {kKeyNone},             // VK_CRSEL
     /* 0x0f8 */ {kKeyNone},             // VK_EXSEL
     /* 0x0f9 */ {kKeyNone},             // VK_EREOF
     /* 0x0fa */ {kKeyNone},             // VK_PLAY
     /* 0x0fb */ {kKeyNone},             // VK_ZOOM
-    /* 0x0fc */ {kKeyNone},             // reserved
+    /* 0x0fc */ {kKeyNone},             // 保留
     /* 0x0fd */ {kKeyNone},             // VK_PA1
     /* 0x0fe */ {kKeyNone},             // VK_OEM_CLEAR
-    /* 0x0ff */ {kKeyNone},             // reserved
+    /* 0x0ff */ {kKeyNone},             // 保留
 
-    /* 0x100 */ {kKeyNone},         // reserved
+    /* 0x100 */ {kKeyNone},         // 保留
     /* 0x101 */ {kKeyNone},         // VK_LBUTTON
     /* 0x102 */ {kKeyNone},         // VK_RBUTTON
     /* 0x103 */ {kKeyBreak},        // VK_CANCEL
     /* 0x104 */ {kKeyNone},         // VK_MBUTTON
     /* 0x105 */ {kKeyNone},         // VK_XBUTTON1
     /* 0x106 */ {kKeyNone},         // VK_XBUTTON2
-    /* 0x107 */ {kKeyNone},         // undefined
+    /* 0x107 */ {kKeyNone},         // 未定义
     /* 0x108 */ {kKeyNone},         // VK_BACK
     /* 0x109 */ {kKeyNone},         // VK_TAB
-    /* 0x10a */ {kKeyNone},         // undefined
-    /* 0x10b */ {kKeyNone},         // undefined
+    /* 0x10a */ {kKeyNone},         // 未定义
+    /* 0x10b */ {kKeyNone},         // 未定义
     /* 0x10c */ {kKeyClear},        // VK_CLEAR
     /* 0x10d */ {kKeyKP_Enter},     // VK_RETURN
-    /* 0x10e */ {kKeyNone},         // undefined
-    /* 0x10f */ {kKeyNone},         // undefined
+    /* 0x10e */ {kKeyNone},         // 未定义
+    /* 0x10f */ {kKeyNone},         // 未定义
     /* 0x110 */ {kKeyShift_R},      // VK_SHIFT
     /* 0x111 */ {kKeyControl_R},    // VK_CONTROL
     /* 0x112 */ {kKeyAlt_R},        // VK_MENU
     /* 0x113 */ {kKeyNone},         // VK_PAUSE
     /* 0x114 */ {kKeyNone},         // VK_CAPITAL
     /* 0x115 */ {kKeyHangul},       // VK_HANGUL
-    /* 0x116 */ {kKeyNone},         // undefined
+    /* 0x116 */ {kKeyNone},         // 未定义
     /* 0x117 */ {kKeyNone},         // VK_JUNJA
     /* 0x118 */ {kKeyNone},         // VK_FINAL
     /* 0x119 */ {kKeyHanja},        // VK_HANJA
-    /* 0x11a */ {kKeyNone},         // undefined
+    /* 0x11a */ {kKeyNone},         // 未定义
     /* 0x11b */ {kKeyNone},         // VK_ESCAPE
     /* 0x11c */ {kKeyNone},         // VK_CONVERT
     /* 0x11d */ {kKeyNone},         // VK_NONCONVERT
@@ -341,13 +341,13 @@ const KeyID MSWindowsKeyState::s_virtualKey[] = {
     /* 0x137 */ {kKeyNone},         // VK_7
     /* 0x138 */ {kKeyNone},         // VK_8
     /* 0x139 */ {kKeyNone},         // VK_9
-    /* 0x13a */ {kKeyNone},         // undefined
-    /* 0x13b */ {kKeyNone},         // undefined
-    /* 0x13c */ {kKeyNone},         // undefined
-    /* 0x13d */ {kKeyNone},         // undefined
-    /* 0x13e */ {kKeyNone},         // undefined
-    /* 0x13f */ {kKeyNone},         // undefined
-    /* 0x140 */ {kKeyNone},         // undefined
+    /* 0x13a */ {kKeyNone},         // 未定义
+    /* 0x13b */ {kKeyNone},         // 未定义
+    /* 0x13c */ {kKeyNone},         // 未定义
+    /* 0x13d */ {kKeyNone},         // 未定义
+    /* 0x13e */ {kKeyNone},         // 未定义
+    /* 0x13f */ {kKeyNone},         // 未定义
+    /* 0x140 */ {kKeyNone},         // 未定义
     /* 0x141 */ {kKeyNone},         // VK_A
     /* 0x142 */ {kKeyNone},         // VK_B
     /* 0x143 */ {kKeyNone},         // VK_C
@@ -377,7 +377,7 @@ const KeyID MSWindowsKeyState::s_virtualKey[] = {
     /* 0x15b */ {kKeySuper_L},      // VK_LWIN
     /* 0x15c */ {kKeySuper_R},      // VK_RWIN
     /* 0x15d */ {kKeyMenu},         // VK_APPS
-    /* 0x15e */ {kKeyNone},         // undefined
+    /* 0x15e */ {kKeyNone},         // 未定义
     /* 0x15f */ {kKeyNone},         // VK_SLEEP
     /* 0x160 */ {kKeyNone},         // VK_NUMPAD0
     /* 0x161 */ {kKeyNone},         // VK_NUMPAD1
@@ -419,30 +419,30 @@ const KeyID MSWindowsKeyState::s_virtualKey[] = {
     /* 0x185 */ {kKeyF22},          // VK_F22
     /* 0x186 */ {kKeyF23},          // VK_F23
     /* 0x187 */ {kKeyF24},          // VK_F24
-    /* 0x188 */ {kKeyNone},         // unassigned
-    /* 0x189 */ {kKeyNone},         // unassigned
-    /* 0x18a */ {kKeyNone},         // unassigned
-    /* 0x18b */ {kKeyNone},         // unassigned
-    /* 0x18c */ {kKeyNone},         // unassigned
-    /* 0x18d */ {kKeyNone},         // unassigned
-    /* 0x18e */ {kKeyNone},         // unassigned
-    /* 0x18f */ {kKeyNone},         // unassigned
+    /* 0x188 */ {kKeyNone},         // 未分配
+    /* 0x189 */ {kKeyNone},         // 未分配
+    /* 0x18a */ {kKeyNone},         // 未分配
+    /* 0x18b */ {kKeyNone},         // 未分配
+    /* 0x18c */ {kKeyNone},         // 未分配
+    /* 0x18d */ {kKeyNone},         // 未分配
+    /* 0x18e */ {kKeyNone},         // 未分配
+    /* 0x18f */ {kKeyNone},         // 未分配
     /* 0x190 */ {kKeyNumLock},      // VK_NUMLOCK
     /* 0x191 */ {kKeyNone},         // VK_SCROLL
-    /* 0x192 */ {kKeyNone},         // unassigned
-    /* 0x193 */ {kKeyNone},         // unassigned
-    /* 0x194 */ {kKeyNone},         // unassigned
-    /* 0x195 */ {kKeyNone},         // unassigned
-    /* 0x196 */ {kKeyNone},         // unassigned
-    /* 0x197 */ {kKeyNone},         // unassigned
-    /* 0x198 */ {kKeyNone},         // unassigned
-    /* 0x199 */ {kKeyNone},         // unassigned
-    /* 0x19a */ {kKeyNone},         // unassigned
-    /* 0x19b */ {kKeyNone},         // unassigned
-    /* 0x19c */ {kKeyNone},         // unassigned
-    /* 0x19d */ {kKeyNone},         // unassigned
-    /* 0x19e */ {kKeyNone},         // unassigned
-    /* 0x19f */ {kKeyNone},         // unassigned
+    /* 0x192 */ {kKeyNone},         // 未分配
+    /* 0x193 */ {kKeyNone},         // 未分配
+    /* 0x194 */ {kKeyNone},         // 未分配
+    /* 0x195 */ {kKeyNone},         // 未分配
+    /* 0x196 */ {kKeyNone},         // 未分配
+    /* 0x197 */ {kKeyNone},         // 未分配
+    /* 0x198 */ {kKeyNone},         // 未分配
+    /* 0x199 */ {kKeyNone},         // 未分配
+    /* 0x19a */ {kKeyNone},         // 未分配
+    /* 0x19b */ {kKeyNone},         // 未分配
+    /* 0x19c */ {kKeyNone},         // 未分配
+    /* 0x19d */ {kKeyNone},         // 未分配
+    /* 0x19e */ {kKeyNone},         // 未分配
+    /* 0x19f */ {kKeyNone},         // 未分配
     /* 0x1a0 */ {kKeyShift_L},      // VK_LSHIFT
     /* 0x1a1 */ {kKeyShift_R},      // VK_RSHIFT
     /* 0x1a2 */ {kKeyControl_L},    // VK_LCONTROL
@@ -467,76 +467,76 @@ const KeyID MSWindowsKeyState::s_virtualKey[] = {
     /* 0x1b5 */ {kKeyAppMedia},     // VK_LAUNCH_MEDIA_SELECT
     /* 0x1b6 */ {kKeyAppUser1},     // VK_LAUNCH_APP1
     /* 0x1b7 */ {kKeyAppUser2},     // VK_LAUNCH_APP2
-    /* 0x1b8 */ {kKeyNone},         // unassigned
-    /* 0x1b9 */ {kKeyNone},         // unassigned
-    /* 0x1ba */ {kKeyNone},         // OEM specific
-    /* 0x1bb */ {kKeyNone},         // OEM specific
-    /* 0x1bc */ {kKeyNone},         // OEM specific
-    /* 0x1bd */ {kKeyNone},         // OEM specific
-    /* 0x1be */ {kKeyNone},         // OEM specific
-    /* 0x1bf */ {kKeyNone},         // OEM specific
-    /* 0x1c0 */ {kKeyNone},         // OEM specific
-    /* 0x1c1 */ {kKeyNone},         // unassigned
-    /* 0x1c2 */ {kKeyNone},         // unassigned
-    /* 0x1c3 */ {kKeyNone},         // unassigned
-    /* 0x1c4 */ {kKeyNone},         // unassigned
-    /* 0x1c5 */ {kKeyNone},         // unassigned
-    /* 0x1c6 */ {kKeyNone},         // unassigned
-    /* 0x1c7 */ {kKeyNone},         // unassigned
-    /* 0x1c8 */ {kKeyNone},         // unassigned
-    /* 0x1c9 */ {kKeyNone},         // unassigned
-    /* 0x1ca */ {kKeyNone},         // unassigned
-    /* 0x1cb */ {kKeyNone},         // unassigned
-    /* 0x1cc */ {kKeyNone},         // unassigned
-    /* 0x1cd */ {kKeyNone},         // unassigned
-    /* 0x1ce */ {kKeyNone},         // unassigned
-    /* 0x1cf */ {kKeyNone},         // unassigned
-    /* 0x1d0 */ {kKeyNone},         // unassigned
-    /* 0x1d1 */ {kKeyNone},         // unassigned
-    /* 0x1d2 */ {kKeyNone},         // unassigned
-    /* 0x1d3 */ {kKeyNone},         // unassigned
-    /* 0x1d4 */ {kKeyNone},         // unassigned
-    /* 0x1d5 */ {kKeyNone},         // unassigned
-    /* 0x1d6 */ {kKeyNone},         // unassigned
-    /* 0x1d7 */ {kKeyNone},         // unassigned
-    /* 0x1d8 */ {kKeyNone},         // unassigned
-    /* 0x1d9 */ {kKeyNone},         // unassigned
-    /* 0x1da */ {kKeyNone},         // unassigned
-    /* 0x1db */ {kKeyNone},         // OEM specific
-    /* 0x1dc */ {kKeyNone},         // OEM specific
-    /* 0x1dd */ {kKeyNone},         // OEM specific
-    /* 0x1de */ {kKeyNone},         // OEM specific
-    /* 0x1df */ {kKeyNone},         // OEM specific
-    /* 0x1e0 */ {kKeyNone},         // OEM specific
-    /* 0x1e1 */ {kKeyNone},         // OEM specific
-    /* 0x1e2 */ {kKeyNone},         // OEM specific
-    /* 0x1e3 */ {kKeyNone},         // OEM specific
-    /* 0x1e4 */ {kKeyNone},         // OEM specific
-    /* 0x1e5 */ {kKeyNone},         // unassigned
-    /* 0x1e6 */ {kKeyNone},         // OEM specific
-    /* 0x1e7 */ {kKeyNone},         // unassigned
-    /* 0x1e8 */ {kKeyNone},         // unassigned
-    /* 0x1e9 */ {kKeyNone},         // OEM specific
-    /* 0x1ea */ {kKeyNone},         // OEM specific
-    /* 0x1eb */ {kKeyNone},         // OEM specific
-    /* 0x1ec */ {kKeyNone},         // OEM specific
-    /* 0x1ed */ {kKeyNone},         // OEM specific
-    /* 0x1ee */ {kKeyNone},         // OEM specific
-    /* 0x1ef */ {kKeyNone},         // OEM specific
-    /* 0x1f0 */ {kKeyNone},         // OEM specific
-    /* 0x1f1 */ {kKeyNone},         // OEM specific
+    /* 0x1b8 */ {kKeyNone},         // 未分配
+    /* 0x1b9 */ {kKeyNone},         // 未分配
+    /* 0x1ba */ {kKeyNone},         // OEM 专用
+    /* 0x1bb */ {kKeyNone},         // OEM 专用
+    /* 0x1bc */ {kKeyNone},         // OEM 专用
+    /* 0x1bd */ {kKeyNone},         // OEM 专用
+    /* 0x1be */ {kKeyNone},         // OEM 专用
+    /* 0x1bf */ {kKeyNone},         // OEM 专用
+    /* 0x1c0 */ {kKeyNone},         // OEM 专用
+    /* 0x1c1 */ {kKeyNone},         // 未分配
+    /* 0x1c2 */ {kKeyNone},         // 未分配
+    /* 0x1c3 */ {kKeyNone},         // 未分配
+    /* 0x1c4 */ {kKeyNone},         // 未分配
+    /* 0x1c5 */ {kKeyNone},         // 未分配
+    /* 0x1c6 */ {kKeyNone},         // 未分配
+    /* 0x1c7 */ {kKeyNone},         // 未分配
+    /* 0x1c8 */ {kKeyNone},         // 未分配
+    /* 0x1c9 */ {kKeyNone},         // 未分配
+    /* 0x1ca */ {kKeyNone},         // 未分配
+    /* 0x1cb */ {kKeyNone},         // 未分配
+    /* 0x1cc */ {kKeyNone},         // 未分配
+    /* 0x1cd */ {kKeyNone},         // 未分配
+    /* 0x1ce */ {kKeyNone},         // 未分配
+    /* 0x1cf */ {kKeyNone},         // 未分配
+    /* 0x1d0 */ {kKeyNone},         // 未分配
+    /* 0x1d1 */ {kKeyNone},         // 未分配
+    /* 0x1d2 */ {kKeyNone},         // 未分配
+    /* 0x1d3 */ {kKeyNone},         // 未分配
+    /* 0x1d4 */ {kKeyNone},         // 未分配
+    /* 0x1d5 */ {kKeyNone},         // 未分配
+    /* 0x1d6 */ {kKeyNone},         // 未分配
+    /* 0x1d7 */ {kKeyNone},         // 未分配
+    /* 0x1d8 */ {kKeyNone},         // 未分配
+    /* 0x1d9 */ {kKeyNone},         // 未分配
+    /* 0x1da */ {kKeyNone},         // 未分配
+    /* 0x1db */ {kKeyNone},         // OEM 专用
+    /* 0x1dc */ {kKeyNone},         // OEM 专用
+    /* 0x1dd */ {kKeyNone},         // OEM 专用
+    /* 0x1de */ {kKeyNone},         // OEM 专用
+    /* 0x1df */ {kKeyNone},         // OEM 专用
+    /* 0x1e0 */ {kKeyNone},         // OEM 专用
+    /* 0x1e1 */ {kKeyNone},         // OEM 专用
+    /* 0x1e2 */ {kKeyNone},         // OEM 专用
+    /* 0x1e3 */ {kKeyNone},         // OEM 专用
+    /* 0x1e4 */ {kKeyNone},         // OEM 专用
+    /* 0x1e5 */ {kKeyNone},         // 未分配
+    /* 0x1e6 */ {kKeyNone},         // OEM 专用
+    /* 0x1e7 */ {kKeyNone},         // 未分配
+    /* 0x1e8 */ {kKeyNone},         // 未分配
+    /* 0x1e9 */ {kKeyNone},         // OEM 专用
+    /* 0x1ea */ {kKeyNone},         // OEM 专用
+    /* 0x1eb */ {kKeyNone},         // OEM 专用
+    /* 0x1ec */ {kKeyNone},         // OEM 专用
+    /* 0x1ed */ {kKeyNone},         // OEM 专用
+    /* 0x1ee */ {kKeyNone},         // OEM 专用
+    /* 0x1ef */ {kKeyNone},         // OEM 专用
+    /* 0x1f0 */ {kKeyNone},         // OEM 专用
+    /* 0x1f1 */ {kKeyNone},         // OEM 专用
     /* 0x1f2 */ {kKeyNone},         // VK_OEM_COPY
     /* 0x1f3 */ {kKeyNone},         // VK_OEM_AUTO
     /* 0x1f4 */ {kKeyNone},         // VK_OEM_ENLW
-    /* 0x1f5 */ {kKeyNone},         // OEM specific
+    /* 0x1f5 */ {kKeyNone},         // OEM 专用
     /* 0x1f6 */ {kKeyNone},         // VK_ATTN
     /* 0x1f7 */ {kKeyNone},         // VK_CRSEL
     /* 0x1f8 */ {kKeyNone},         // VK_EXSEL
     /* 0x1f9 */ {kKeyNone},         // VK_EREOF
     /* 0x1fa */ {kKeyNone},         // VK_PLAY
     /* 0x1fb */ {kKeyNone},         // VK_ZOOM
-    /* 0x1fc */ {kKeyNone},         // reserved
+    /* 0x1fc */ {kKeyNone},         // 保留
     /* 0x1fd */ {kKeyNone},         // VK_PA1
     /* 0x1fe */ {kKeyNone},         // VK_OEM_CLEAR
-    /* 0x1ff */ {kKeyNone}          // reserved
+    /* 0x1ff */ {kKeyNone}          // 保留
 };

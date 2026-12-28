@@ -48,7 +48,7 @@ namespace {
 
 int32_t scaleMouseDelta(int32_t delta, double scale)
 {
-  // DMRM carries each axis in a signed 16-bit field.
+  // DMRM 用有符号的 16 位字段保存每个轴的数值。
   constexpr int32_t minimum = std::numeric_limits<int16_t>::min();
   constexpr int32_t maximum = std::numeric_limits<int16_t>::max();
   if (scale == 1.0)
@@ -86,8 +86,8 @@ void Server::handleKeyRepeatEvent(const Event &event)
 
 const std::string &Server::getCurrentLanguageCached()
 {
-  // querying the layout is expensive on some platforms (X11 opens a display
-  // connection per call), so reuse the last result for a short interval
+  // 有些平台查询布局很耗时（X11 每次都会打开显示连接），
+  // 所以短时间内复用上次的结果
   constexpr double kCacheSeconds = 2.0;
   const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
   if (m_languageCodeCache.empty() || now - m_languageCodeCachedAt > kCacheSeconds) {
@@ -143,7 +143,7 @@ void Server::handleSwitchInDirectionEvent(const Event &event)
 {
   const auto *info = static_cast<SwitchInDirectionInfo *>(event.getData());
 
-  // jump to screen in chosen direction from center of this screen
+  // 从当前屏幕中心跳到所选方向的屏幕
   int32_t x = m_x;
   int32_t y = m_y;
   BaseClientProxy *newScreen = getNeighbor(m_active, info->m_direction, x, y);
@@ -156,7 +156,7 @@ void Server::handleSwitchInDirectionEvent(const Event &event)
 
 void Server::handleToggleScreenEvent(const Event &)
 {
-  // Get the list of connected screens in config order
+  // 按配置顺序获取已连接的屏幕列表
   std::vector<std::string> screens;
   getClients(screens);
 
@@ -165,7 +165,7 @@ void Server::handleToggleScreenEvent(const Event &)
     return;
   }
 
-  // Find the current active screen
+  // 找到当前活动屏幕
   std::string currentScreen = getName(m_active);
   auto it = std::ranges::find(screens, currentScreen);
   if (it == screens.end()) {
@@ -173,13 +173,13 @@ void Server::handleToggleScreenEvent(const Event &)
     return;
   }
 
-  // Find the next screen
+  // 找到下一个屏幕
   auto nextIt = it + 1;
   if (nextIt == screens.end()) {
     nextIt = screens.begin();
   }
 
-  // Find the client for the next screen
+  // 找到下一个屏幕对应的客户端
   ClientList::const_iterator clientIt = m_clients.find(*nextIt);
   if (clientIt == m_clients.end()) {
     LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "next screen not active"));
@@ -193,7 +193,7 @@ void Server::handleKeyboardBroadcastEvent(const Event &event)
 {
   const auto *info = static_cast<KeyboardBroadcastInfo *>(event.getData());
 
-  // choose new state
+  // 选择新状态
   bool newState;
   switch (info->m_state) {
   default:
@@ -210,7 +210,7 @@ void Server::handleKeyboardBroadcastEvent(const Event &event)
     break;
   }
 
-  // enter new state
+  // 进入新状态
   if (newState != m_keyboardBroadcasting || info->m_screens != m_keyboardBroadcastingScreens) {
     m_keyboardBroadcasting = newState;
     m_keyboardBroadcastingScreens = info->m_screens;
@@ -225,7 +225,7 @@ void Server::handleLockCursorToScreenEvent(const Event &event)
 {
   const auto *info = static_cast<LockCursorToScreenInfo *>(event.getData());
 
-  // choose new state
+  // 选择新状态
   bool newState;
   switch (info->m_state) {
   default:
@@ -242,7 +242,7 @@ void Server::handleLockCursorToScreenEvent(const Event &event)
     break;
   }
 
-  // enter new state
+  // 进入新状态
   if (newState != m_lockedToScreen) {
     m_lockedToScreen = newState;
     LOG_INFO("cursor %s current screen", m_lockedToScreen ? "locked to" : "unlocked from");
@@ -259,7 +259,7 @@ void Server::onKeyDown(KeyID id, KeyModifierMask mask, KeyButton button, const s
   LOG_VERBOSE("onKeyDown id=%d mask=0x%04x button=0x%04x lang=%s", id, mask, button, lang.c_str());
   assert(m_active != nullptr);
 
-  // relay
+  // 转发
   const bool defaultTargets = IKeyState::KeyInfo::isDefault(screens);
   if (!m_keyboardBroadcasting && defaultTargets) {
     m_active->keyDown(id, mask, button, lang);
@@ -283,7 +283,7 @@ void Server::onKeyUp(KeyID id, KeyModifierMask mask, KeyButton button, const cha
   LOG_VERBOSE("onKeyUp id=%d mask=0x%04x button=0x%04x", id, mask, button);
   assert(m_active != nullptr);
 
-  // relay
+  // 转发
   const bool defaultTargets = IKeyState::KeyInfo::isDefault(screens);
   if (!m_keyboardBroadcasting && defaultTargets) {
     m_active->keyUp(id, mask, button);
@@ -310,7 +310,7 @@ void Server::onKeyRepeat(KeyID id, KeyModifierMask mask, int32_t count, KeyButto
   );
   assert(m_active != nullptr);
 
-  // relay
+  // 转发
   m_active->keyRepeat(id, mask, count, button, lang);
 }
 
@@ -319,7 +319,7 @@ void Server::onMouseDown(ButtonID id)
   LOG_VERBOSE("onMouseDown id=%d", id);
   assert(m_active != nullptr);
 
-  // relay
+  // 转发
   m_active->mouseDown(id);
 }
 
@@ -328,7 +328,7 @@ void Server::onMouseUp(ButtonID id)
   LOG_VERBOSE("onMouseUp id=%d", id);
   assert(m_active != nullptr);
 
-  // relay
+  // 转发
   m_active->mouseUp(id);
 }
 
@@ -336,25 +336,25 @@ bool Server::onMouseMovePrimary(int32_t x, int32_t y)
 {
   LOG_VERBOSE("onMouseMovePrimary %d,%d", x, y);
 
-  // mouse move on primary (server's) screen
+  // 鼠标在主屏（服务端屏幕）上移动
   if (m_active != m_primaryClient) {
-    // stale event -- we're actually on a secondary screen
+    // 过期事件：实际上已经在副屏上
     return false;
   }
 
-  // save last delta
+  // 保存上次的移动量
   m_xDelta2 = m_xDelta;
   m_yDelta2 = m_yDelta;
 
-  // save current delta
+  // 保存当前移动量
   m_xDelta = x - m_x;
   m_yDelta = y - m_y;
 
-  // save position
+  // 保存位置
   m_x = x;
   m_y = y;
 
-  // get screen shape
+  // 获取屏幕尺寸和位置
   int32_t ax;
   int32_t ay;
   int32_t aw;
@@ -362,7 +362,7 @@ bool Server::onMouseMovePrimary(int32_t x, int32_t y)
   m_active->getShape(ax, ay, aw, ah);
   int32_t zoneSize = getJumpZoneSize(m_active);
 
-  // clamp position to screen
+  // 把位置限制在屏幕范围内
   int32_t xc = x;
   int32_t yc = y;
   if (xc < ax + zoneSize) {
@@ -376,9 +376,9 @@ bool Server::onMouseMovePrimary(int32_t x, int32_t y)
     yc = ay + ah - 1;
   }
 
-  // see if we should change screens
-  // when the cursor is in a corner, there may be a screen either
-  // horizontally or vertically.  check both directions.
+  // 检查是否应该切换屏幕。
+  // 光标在角落时，水平和垂直方向都可能有屏幕，
+  // 所以两个方向都要检查。
   using enum Direction;
   auto dirh = NoDirection;
   auto dirv = NoDirection;
@@ -399,12 +399,12 @@ bool Server::onMouseMovePrimary(int32_t x, int32_t y)
     dirv = Bottom;
   }
   if (dirh == NoDirection && dirv == NoDirection) {
-    // still on local screen
+    // 仍在本地屏幕上
     noSwitch(x, y);
     return false;
   }
 
-  // check both horizontally and vertically
+  // 同时检查水平和垂直方向
   std::array<Direction, 2> dirs = {dirh, dirv};
   std::array<int32_t, 2> xs = {xh, x};
   std::array<int32_t, 2> ys = {y, yv};
@@ -415,12 +415,12 @@ bool Server::onMouseMovePrimary(int32_t x, int32_t y)
     }
     x = xs.at(i);
     y = ys.at(i);
-    // get jump destination
+    // 获取跳转目标
     BaseClientProxy *newScreen = mapToNeighbor(m_active, dir, x, y);
 
-    // should we switch or not?
+    // 是否应该切换？
     if (isSwitchOkay(newScreen, dir, x, y, xc, yc)) {
-      // switch screen
+      // 切换屏幕
       switchScreen(newScreen, x, y, false);
       return true;
     }
@@ -442,7 +442,7 @@ double Server::readMouseMotionScale()
     if (setting[end] == '\0' && std::isfinite(scale))
       return scale;
   } catch (const std::exception &) {
-    // Invalid text and numbers that do not fit a double use the default.
+    // 文本无效或数字超出 double 范围时使用默认值。
   }
   LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "Invalid mouse movement multiplier. Using the original speed."));
   return 1.0;
@@ -451,10 +451,10 @@ double Server::readMouseMotionScale()
 void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
 {
   LOG_VERBOSE("mouse move on secondary: %+d,%+d", dx, dy);
-  // mouse move on secondary (client's) screen
+  // 鼠标在副屏（客户端屏幕）上移动
   assert(m_active != nullptr);
   if (m_active == m_primaryClient) {
-    // stale event -- we're actually on the primary screen
+    // 过期事件：实际上已经在主屏上
     return;
   }
   dx = scaleMouseDelta(dx, m_mouseMotionScale);
@@ -462,46 +462,44 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
   if (m_mouseMotionScale != 1.0)
     LOG_VERBOSE("adjusted mouse x %.2f: %+d,%+d", m_mouseMotionScale, dx, dy);
 
-  // if doing relative motion on secondary screens and we're locked
-  // to the screen (which activates relative moves) then send a
-  // relative mouse motion.  when we're doing this we pretend as if
-  // the mouse isn't actually moving because we're expecting some
-  // program on the secondary screen to warp the mouse on us, so we
-  // have no idea where it really is.
+  // 如果在副屏使用相对移动，且光标已锁定到屏幕
+  // （锁定会启用相对移动），就发送鼠标的相对移动量。
+  // 此时假装鼠标没有实际移动，因为副屏上的程序可能会
+  // 改变鼠标位置，我们无法知道它的真实位置。
   if (m_relativeMoves && isLockedToScreenServer()) {
     LOG_VERBOSE("relative move on %s by %d,%d", getName(m_active).c_str(), dx, dy);
     m_active->mouseRelativeMove(dx, dy);
     return;
   }
 
-  // save old position
+  // 保存原位置
   const int32_t xOld = m_x;
   const int32_t yOld = m_y;
 
-  // save last delta
+  // 保存上次的移动量
   m_xDelta2 = m_xDelta;
   m_yDelta2 = m_yDelta;
 
-  // save current delta
+  // 保存当前移动量
   m_xDelta = dx;
   m_yDelta = dy;
 
-  // accumulate motion
+  // 累加移动量
   m_x += dx;
   m_y += dy;
 
-  // get screen shape
+  // 获取屏幕尺寸和位置
   int32_t ax;
   int32_t ay;
   int32_t aw;
   int32_t ah;
   m_active->getShape(ax, ay, aw, ah);
 
-  // find direction of neighbor and get the neighbor
+  // 找到相邻屏幕的方向并获取相邻屏幕
   bool jump = true;
   BaseClientProxy *newScreen;
   do {
-    // clamp position to screen
+    // 把位置限制在屏幕范围内
     int32_t xc = m_x;
     int32_t yc = m_y;
     if (xc < ax) {
@@ -526,13 +524,12 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
     } else if (m_y > ay + ah - 1) {
       dir = Bottom;
     } else {
-      // we haven't left the screen
+      // 还没有离开屏幕
       newScreen = m_active;
       jump = false;
 
-      // if waiting and mouse is not on the border we're waiting
-      // on then stop waiting.  also if it's not on the border
-      // then arm the double tap.
+      // 如果正在等待，且鼠标已离开等待的边缘，就停止等待。
+      // 鼠标不在边缘时，也要准备好检测双击边缘。
       if (m_switchScreen != nullptr) {
         bool clearWait;
         int32_t zoneSize = m_primaryClient->getJumpZoneSize();
@@ -558,19 +555,19 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
           break;
         }
         if (clearWait) {
-          // still on local screen
+          // 仍在本地屏幕上
           noSwitch(m_x, m_y);
         }
       }
 
-      // skip rest of block
+      // 跳过此代码块的剩余部分
       break;
     }
 
-    // try to switch screen.  get the neighbor.
+    // 尝试切换屏幕，先获取相邻屏幕。
     newScreen = mapToNeighbor(m_active, dir, m_x, m_y);
 
-    // see if we should switch
+    // 检查是否应该切换
     if (!isSwitchOkay(newScreen, dir, m_x, m_y, xc, yc)) {
       newScreen = m_active;
       jump = false;
@@ -581,14 +578,14 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
     int32_t newX = m_x;
     int32_t newY = m_y;
 
-    // switch screens
+    // 切换屏幕
     switchScreen(newScreen, newX, newY, false);
   } else {
-    // same screen.  clamp mouse to edge.
+    // 仍在同一屏幕，把鼠标限制在屏幕边缘。
     m_x = xOld + dx;
     m_y = yOld + dy;
-    // these diagnostics run for every motion event; only build the client
-    // name when verbose logging is actually enabled
+    // 每次移动事件都会执行这些诊断；只有实际启用详细日志时
+    // 才生成客户端名称
     const bool verboseLogs = CLOG->getFilter() >= LogLevel::Level::Verbose;
     if (m_x < ax) {
       m_x = ax;
@@ -613,7 +610,7 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
       }
     }
 
-    // warp cursor if it moved.
+    // 如果光标位置有变化，就移动光标。
     if (m_x != xOld || m_y != yOld) {
       if (verboseLogs) {
         LOG_VERBOSE("move on %s to %d,%d", getName(m_active).c_str(), m_x, m_y);
@@ -628,6 +625,6 @@ void Server::onMouseWheel(int32_t xDelta, int32_t yDelta)
   LOG_VERBOSE("onMouseWheel %+d,%+d", xDelta, yDelta);
   assert(m_active != nullptr);
 
-  // relay
+  // 转发
   m_active->mouseWheel(xDelta, yDelta);
 }

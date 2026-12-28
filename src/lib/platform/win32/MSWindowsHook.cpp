@@ -56,7 +56,7 @@ void MSWindowsHook::loadLibrary()
     g_processID = GetCurrentProcessId();
   }
 
-  // initialize library
+  // 初始化库。
   if (init(GetCurrentThreadId()) == 0) {
     LOG_ERR("failed to init %s.dll, another program may be using it", g_name);
     LOG_INFO(QT_TRANSLATE_NOOP("EngineLogMessages", "restarting your computer may solve this error"));
@@ -66,22 +66,19 @@ void MSWindowsHook::loadLibrary()
 
 int MSWindowsHook::init(DWORD threadID)
 {
-  // try to open process that last called init() to see if it's
-  // still running or if it died without cleaning up.
+  // 试着打开上次调用 init() 的进程，看它还活着，还是崩溃后没清理。
   if (g_processID != 0 && g_processID != GetCurrentProcessId()) {
     HANDLE process = OpenProcess(STANDARD_RIGHTS_REQUIRED, FALSE, g_processID);
     if (process != nullptr) {
-      // old process (probably) still exists so refuse to
-      // reinitialize this DLL (and thus steal it from the
-      // old process).
+      // 旧进程（多半）还在，所以拒绝重新初始化本 DLL，免得把它从旧进程手里
+      // 抢过来。
       int result = CloseHandle(process);
       if (result == false) {
         return 0;
       }
     }
 
-    // clean up after old process.  the system should've already
-    // removed the hooks so we just need to reset our state.
+    // 替旧进程收尾。系统应该已经把钩子摘掉了，我们只需重置自己的状态。
     g_processID = GetCurrentProcessId();
     g_threadID = 0;
     g_getMessage = nullptr;
@@ -90,11 +87,10 @@ int MSWindowsHook::init(DWORD threadID)
     g_screenSaver = false;
   }
 
-  // save thread id.  we'll post messages to this thread's
-  // message queue.
+  // 存下线程 id，之后往这个线程的消息队列投消息。
   g_threadID = threadID;
 
-  // set defaults
+  // 设置默认值。
   g_mode = kHOOK_DISABLE;
   g_zoneSides = 0;
   g_zoneSize = 0;
@@ -137,7 +133,7 @@ void MSWindowsHook::setZone(int32_t x, int32_t y, int32_t w, int32_t h, int32_t 
 void MSWindowsHook::setMode(EHookMode mode)
 {
   if (mode == g_mode) {
-    // no change
+    // 没有变化。
     return;
   }
   g_mode = mode;
@@ -145,27 +141,24 @@ void MSWindowsHook::setMode(EHookMode mode)
 
 static void keyboardGetState(BYTE keys[256], DWORD vkCode, bool kf_up)
 {
-  // we have to use GetAsyncKeyState() rather than GetKeyState() because
-  // we don't pass through most keys so the event synchronous state
-  // doesn't get updated.  we do that because certain modifier keys have
-  // side effects, like alt and the windows key.
+  // 必须用 GetAsyncKeyState() 而不是 GetKeyState()：大部分按键我们不放行，
+  // 同步的事件状态就不会更新。之所以不放行，是因为某些修饰键有副作用，比如
+  // Alt 和 Windows 键。
   if (vkCode < 0 || vkCode >= 256) {
     return;
   }
 
-  // Keep track of key state on our own in case GetAsyncKeyState() fails
+  // 自己维护一份按键状态，以防 GetAsyncKeyState() 出错。
   g_keyState[vkCode] = kf_up ? 0 : 0x80;
   g_keyState[VK_SHIFT] = g_keyState[VK_LSHIFT] | g_keyState[VK_RSHIFT];
 
   SHORT key;
-  // Test whether GetAsyncKeyState() is being honest with us
+  // 试探 GetAsyncKeyState() 说的是不是实话。
   key = GetAsyncKeyState(vkCode);
 
   if (key & 0x80) {
-    // The only time we know for sure that GetAsyncKeyState() is working
-    // is when it tells us that the current key is down.
-    // In this case, update g_keyState to reflect what GetAsyncKeyState()
-    // is telling us, just in case we have gotten out of sync
+    // 唯一能确定 GetAsyncKeyState() 正常工作的时刻，是它告诉我们当前键处于按下
+    // 状态。这时按它给的结果更新 g_keyState，以防我们已经和实际不同步。
 
     for (int i = 0; i < 256; ++i) {
       key = GetAsyncKeyState(i);
@@ -173,7 +166,7 @@ static void keyboardGetState(BYTE keys[256], DWORD vkCode, bool kf_up)
     }
   }
 
-  // copy g_keyState to keys
+  // 把 g_keyState 复制到 keys。
   for (int i = 0; i < 256; ++i) {
     keys[i] = g_keyState[i];
   }
@@ -193,15 +186,12 @@ static void setDeadKey(WCHAR wc[], int size, UINT flags)
     auto virtualKey = static_cast<UINT>(g_deadVirtKey);
     auto scanCode = static_cast<UINT>((g_deadLParam & 0x10ff0000u) >> 16);
     if (ToUnicode(virtualKey, scanCode, g_deadKeyState, wc, size, flags) >= 2) {
-      // If ToUnicode returned >=2, it means that we accidentally removed
-      // a double dead key instead of restoring it. Thus, we call
-      // ToUnicode again with the same parameters to restore the
-      // internal dead key state.
+      // ToUnicode 返回 >=2 说明我们误删了一个双死键，而不是恢复它。所以用同样
+      // 的参数再调一次 ToUnicode，把内部死键状态恢复回来。
       ToUnicode(virtualKey, scanCode, g_deadKeyState, wc, size, flags);
 
-      // We need to keep track of this because g_deadVirtKey will be
-      // cleared later on; this would cause the dead key release to
-      // incorrectly restore the dead key state.
+      // 必须记下这件事，因为 g_deadVirtKey 稍后会被清空；不记的话，死键释放时
+      // 会错误地恢复死键状态。
       g_deadRelease = g_deadVirtKey;
     }
   }
@@ -212,50 +202,46 @@ static bool keyboardHookHandler(WPARAM wParam, LPARAM lParam)
   DWORD vkCode = static_cast<DWORD>(wParam);
   bool kf_up = (lParam & (KF_UP << 16)) != 0;
 
-  // check for special events indicating if we should start or stop
-  // passing events through and not report them to the server.  this
-  // is used to allow the server to synthesize events locally but
-  // not pick them up as user events.
+  // 检查特殊事件，判断该开始还是停止放行事件、不向服务端上报。这样服务端可以
+  // 在本地合成事件，又不会把它们当成用户事件收回来。
   if (wParam == SYNERGY_HOOK_FAKE_INPUT_VIRTUAL_KEY && ((lParam >> 16) & 0xffu) == SYNERGY_HOOK_FAKE_INPUT_SCANCODE) {
-    // update flag
+    // 更新标志位。
     g_fakeServerInput = ((lParam & 0x80000000u) == 0);
     PostThreadMessage(g_threadID, SYNERGY_MSG_DEBUG, 0xff000000u | wParam, lParam);
 
-    // discard event
+    // 丢弃事件。
     return true;
   }
 
-  // if we're expecting fake input then just pass the event through
-  // and do not forward to the server
+  // 如果等的就是伪造输入，直接放行事件，不转发给服务端。
   if (g_fakeServerInput) {
     PostThreadMessage(g_threadID, SYNERGY_MSG_DEBUG, 0xfe000000u | wParam, lParam);
     return false;
   }
 
-  // VK_RSHIFT may be sent with an extended scan code but right shift
-  // is not an extended key so we reset that bit.
+  // VK_RSHIFT 可能带扩展扫描码发来，但右 Shift
+  // 不是扩展键，所以把这个位清掉。
   if (wParam == VK_RSHIFT) {
     lParam &= ~0x01000000u;
   }
 
-  // tell server about event
+  // 把事件通知服务端。
   PostThreadMessage(g_threadID, SYNERGY_MSG_DEBUG, wParam, lParam);
 
-  // ignore dead key release
+  // 忽略死键释放。
   if ((g_deadVirtKey == wParam || g_deadRelease == wParam) && (lParam & 0x80000000u) != 0) {
     g_deadRelease = 0;
     PostThreadMessage(g_threadID, SYNERGY_MSG_DEBUG, wParam | 0x04000000, lParam);
     return false;
   }
 
-  // we need the keyboard state for ToAscii()
+  // ToAscii() 需要键盘状态。
   BYTE keys[256];
   keyboardGetState(keys, vkCode, kf_up);
 
-  // ToAscii() maps ctrl+letter to the corresponding control code
-  // and ctrl+backspace to delete.  we don't want those translations
-  // so clear the control modifier state.  however, if we want to
-  // simulate AltGr (which is ctrl+alt) then we must not clear it.
+  // ToAscii() 会把 ctrl+字母映射成对应的控制码，把 ctrl+退格映射成删除。这些
+  // 转换我们不要，所以清掉 Ctrl 修饰状态。但如果要模拟 AltGr（即 ctrl+alt），
+  // 就绝不能清。
   UINT control = keys[VK_CONTROL] | keys[VK_LCONTROL] | keys[VK_RCONTROL];
   UINT menu = keys[VK_MENU] | keys[VK_LMENU] | keys[VK_RMENU];
   if ((control & 0x80) == 0 || (menu & 0x80) == 0) {
@@ -271,44 +257,36 @@ static bool keyboardHookHandler(WPARAM wParam, LPARAM lParam)
     keys[VK_MENU] = 0x80;
   }
 
-  // ToAscii() needs to know if a menu is active for some reason.
-  // we don't know and there doesn't appear to be any way to find
-  // out.  so we'll just assume a menu is active if the menu key
-  // is down.
-  // FIXME -- figure out some way to check if a menu is active
+  // 不知为何 ToAscii() 需要知道是否有菜单处于活动状态。我们不知道，也看不出
+  // 有什么办法能查到。那就假定菜单键按下时菜单是打开的。
+  // FIXME -- 想个办法判断菜单是否活动。
   UINT flags = 0;
   if ((menu & 0x80) != 0)
     flags |= 1;
 
-  // if we're on the server screen then just pass numpad keys with alt
-  // key down as-is.  we won't pick up the resulting character but the
-  // local app will.  if on a client screen then grab keys as usual;
-  // if the client is a windows system it'll synthesize the expected
-  // character.  if not then it'll probably just do nothing.
+  // 在服务端屏幕上，按住 Alt 的小键盘按键原样放行。我们拿不到转换出的字符，
+  // 但本机应用能拿到。在客户端屏幕上则照常接管按键；客户端若是 Windows 系统，
+  // 会自己合成预期的字符，不是的话多半什么也不做。
   if (g_mode != kHOOK_RELAY_EVENTS) {
-    // we don't use virtual keys because we don't know what the
-    // state of the numlock key is.  we'll hard code the scan codes
-    // instead.  hopefully this works across all keyboards.
+    // 不用虚拟键码，因为不知道 NumLock 处于什么状态。改成硬编码扫描码，
+    // 希望在各种键盘上都管用。
     UINT sc = (lParam & 0x01ff0000u) >> 16;
     if (menu && (sc >= 0x47u && sc <= 0x52u && sc != 0x4au && sc != 0x4eu)) {
       return false;
     }
   }
 
-  // map the key event to a character.  we have to put the dead
-  // key back first and this has the side effect of removing it.
+  // 把按键事件映射成字符。得先把死键放回去，而这一步的副作用是把它摘掉。
   WCHAR wc[] = {0, 0};
   setDeadKey(wc, 2, flags);
 
   UINT scanCode = ((lParam & 0x10ff0000u) >> 16);
   int n = ToUnicode((UINT)wParam, scanCode, keys, wc, 2, flags);
 
-  // if mapping failed and ctrl and alt are pressed then try again
-  // with both not pressed.  this handles the case where ctrl and
-  // alt are being used as individual modifiers rather than AltGr.
-  // we note that's the case in the message sent back to Synergy
-  // because there's no simple way to deduce it after the fact.
-  // we have to put the dead key back first, if there was one.
+  // 映射失败且 Ctrl 和 Alt 都按下时，按两者都未按下再试一次。这处理的是
+  // Ctrl 和 Alt 被当作独立修饰键、而非 AltGr 的情况。回给 Synergy 的消息里
+  // 会标明这种情形，因为事后没有简单办法推断出来。
+  // 如果有死键，得先把它放回去。
   bool noAltGr = false;
   if (n == 0 && (control & 0x80) != 0 && (menu & 0x80) != 0) {
     noAltGr = true;
@@ -335,14 +313,11 @@ static bool keyboardHookHandler(WPARAM wParam, LPARAM lParam)
   bool clearDeadKey = false;
   switch (n) {
   default:
-    // key is a dead key
+    // 该键是死键。
 
     if (lParam & 0x80000000u)
-      // This handles the obscure situation where a key has been
-      // pressed which is both a dead key and a normal character
-      // depending on which modifiers have been pressed. We
-      // break here to prevent it from being considered a dead
-      // key.
+      // 处理一种罕见情形：某个键既可能当死键，也可能当普通字符，取决于
+      // 按了哪些修饰键。这里直接跳出，免得它被当成死键。
       break;
 
     g_deadVirtKey = wParam;
@@ -353,67 +328,59 @@ static bool keyboardHookHandler(WPARAM wParam, LPARAM lParam)
     break;
 
   case 0:
-    // key doesn't map to a character.  this can happen if
-    // non-character keys are pressed after a dead key.
+    // 该键映射不到字符。死键之后按了非字符键时会出现这种情况。
     charAndVirtKey = makeKeyMsg((UINT)wParam, 0, noAltGr);
     break;
 
   case 1:
-    // key maps to a character composed with dead key
+    // 该键映射到与死键组合出的字符。
     charAndVirtKey = makeKeyMsg((UINT)wParam, wc[0], noAltGr);
     clearDeadKey = true;
     break;
 
   case 2: {
-    // previous dead key not composed.  send a fake key press
-    // and release for the dead key to our window.
+    // 上一个死键没有组合成功。给我们的窗口发一对伪造的死键按下/释放。
     WPARAM deadCharAndVirtKey = makeKeyMsg((UINT)g_deadVirtKey, wc[0], noAltGr);
     PostThreadMessage(g_threadID, SYNERGY_MSG_KEY, deadCharAndVirtKey, g_deadLParam & 0x7fffffffu);
     PostThreadMessage(g_threadID, SYNERGY_MSG_KEY, deadCharAndVirtKey, g_deadLParam | 0x80000000u);
 
-    // use uncomposed character
+    // 使用未组合的字符。
     charAndVirtKey = makeKeyMsg((UINT)wParam, wc[1], noAltGr);
     clearDeadKey = true;
     break;
   }
   }
 
-  // put back the dead key, if any, for the application to use
+  // 如果有死键，把它放回去供应用使用。
   if (g_deadVirtKey != 0) {
     ToUnicode((UINT)g_deadVirtKey, (g_deadLParam & 0x10ff0000u) >> 16, g_deadKeyState, wc, 2, flags);
   }
 
-  // clear out old dead key state
+  // 清掉旧的死键状态。
   if (clearDeadKey) {
     g_deadVirtKey = 0;
     g_deadLParam = 0;
   }
 
-  // forward message to our window.  do this whether or not we're
-  // forwarding events to clients because this'll keep our thread's
-  // key state table up to date.  that's important for querying
-  // the scroll lock toggle state.
-  // XXX -- with hot keys for actions we may only need to do this when
-  // forwarding.
+  // 把消息转发给我们的窗口。不管是否向客户端转发事件都要这么做，因为这样
+  // 才能让本线程的按键状态表保持最新，而查 ScrollLock 的开关状态要靠它。
+  // XXX -- 有了动作热键之后，可能只在转发时才需要这么做。
   if (charAndVirtKey != 0) {
     PostThreadMessage(g_threadID, SYNERGY_MSG_DEBUG, charAndVirtKey | 0x07000000, lParam);
     PostThreadMessage(g_threadID, SYNERGY_MSG_KEY, charAndVirtKey, lParam);
   }
 
   if (g_mode == kHOOK_RELAY_EVENTS) {
-    // let certain keys pass through
+    // 放行某些按键。
     switch (wParam) {
     case VK_CAPITAL:
     case VK_NUMLOCK:
     case VK_SCROLL:
-      // pass event on.  we want to let these through to
-      // the window proc because otherwise the keyboard
-      // lights may not stay synchronized.
+      // 放行事件。这些要交给窗口过程，否则键盘指示灯可能不同步。
       break;
 
     case VK_HANGUL:
-      // pass these modifiers if using a low level hook, discard
-      // them if not.
+      // 用低级钩子时放行这些修饰键，否则丢弃。
       if (g_hookThread == 0) {
         return true;
       }
@@ -452,9 +419,8 @@ static LRESULT CALLBACK keyboardLLHook(int code, WPARAM wParam, LPARAM lParam)
     if (info->flags & LLKHF_UP) {
       keyData |= (1lu << 31); // transition
     }
-    // FIXME -- bit 30 should be set if key was already down but
-    // we don't know that info.  as a result we'll never generate
-    // key repeat events.
+    // FIXME -- 如果按键原本就是按下状态，应该置上第 30 位，但拿不到这个信息。
+    // 因此我们永远不会生成按键重复事件。
 
     // handle the message
     if (keyboardHookHandler(vkCode, keyData)) {
@@ -467,8 +433,7 @@ static LRESULT CALLBACK keyboardLLHook(int code, WPARAM wParam, LPARAM lParam)
 #endif
 
 //
-// low-level mouse hook -- this allows us to capture and handle mouse
-// events very early.  the earlier the better.
+// 低级鼠标钩子——可以很早地捕获并处理鼠标事件。越早越好。
 //
 
 static bool mouseHookHandler(WPARAM wParam, int32_t x, int32_t y, int32_t data)
@@ -498,20 +463,20 @@ static bool mouseHookHandler(WPARAM wParam, int32_t x, int32_t y, int32_t data)
   case WM_NCMBUTTONUP:
   case WM_NCRBUTTONUP:
   case WM_NCXBUTTONUP:
-    // always relay the event.  eat it if relaying.
+    // 事件一律转发。如果是在转发，就吃掉它。
     PostThreadMessage(g_threadID, SYNERGY_MSG_MOUSE_BUTTON, wParam, data);
     return (g_mode == kHOOK_RELAY_EVENTS);
 
   case WM_MOUSEWHEEL:
     if (g_mode == kHOOK_RELAY_EVENTS) {
-      // relay event
+      // 转发事件。
       PostThreadMessage(g_threadID, SYNERGY_MSG_MOUSE_WHEEL, data, 0);
     }
     return (g_mode == kHOOK_RELAY_EVENTS);
 
   case WM_MOUSEHWHEEL:
     if (g_mode == kHOOK_RELAY_EVENTS) {
-      // relay event
+      // 转发事件。
       PostThreadMessage(g_threadID, SYNERGY_MSG_MOUSE_WHEEL, 0, data);
     }
     return (g_mode == kHOOK_RELAY_EVENTS);
@@ -519,19 +484,15 @@ static bool mouseHookHandler(WPARAM wParam, int32_t x, int32_t y, int32_t data)
   case WM_NCMOUSEMOVE:
   case WM_MOUSEMOVE:
     if (g_mode == kHOOK_RELAY_EVENTS) {
-      // relay and eat event
+      // 转发并吃掉事件。
       PostThreadMessage(g_threadID, SYNERGY_MSG_MOUSE_MOVE, x, y);
       return true;
     } else if (g_mode == kHOOK_WATCH_JUMP_ZONE) {
-      // low level hooks can report bogus mouse positions that are
-      // outside of the screen.  jeez.  naturally we end up getting
-      // fake motion in the other direction to get the position back
-      // on the screen, which plays havoc with switch on double tap.
-      // Server deals with that.  we'll clamp positions onto the
-      // screen.  also, if we discard events for positions outside
-      // of the screen then the mouse appears to get a bit jerky
-      // near the edge.  we can either accept that or pass the bogus
-      // events.  we'll try passing the events.
+      // 低级钩子可能报出屏幕外的假鼠标位置。真够呛。于是我们又会收到反方向的
+      // 伪造移动，好把位置拉回屏幕内，这会把双击切换搞得一团糟。服务端会处理
+      // 这个。我们把位置钳到屏幕范围内。另外，如果直接丢弃屏幕外位置的事件，
+      // 鼠标在边缘附近会显得有点卡。要么接受，要么把这些假事件传下去。我们
+      // 先试试传下去。
       bool bogus = false;
       if (x < g_xScreen) {
         x = g_xScreen;
@@ -548,7 +509,7 @@ static bool mouseHookHandler(WPARAM wParam, int32_t x, int32_t y, int32_t data)
         bogus = true;
       }
 
-      // check for mouse inside jump zone
+      // 检查鼠标是否在跳转区内。
       bool inside = false;
       using enum DirectionMask;
       if (!inside && (g_zoneSides & static_cast<int>(LeftMask)) != 0) {
@@ -567,7 +528,7 @@ static bool mouseHookHandler(WPARAM wParam, int32_t x, int32_t y, int32_t data)
       // relay the event
       PostThreadMessage(g_threadID, SYNERGY_MSG_MOUSE_MOVE, x, y);
 
-      // if inside and not bogus then eat the event
+      // 在区内且不是假位置，就吃掉事件。
       return inside && !bogus;
     }
   }
@@ -609,14 +570,14 @@ EHookResult MSWindowsHook::install()
     return kHOOK_FAILED;
   }
 
-  // discard old dead keys
+  // 丢弃旧的死键。
   g_deadVirtKey = 0;
   g_deadLParam = 0;
 
-  // reset fake input flag
+  // 重置伪造输入标志。
   g_fakeServerInput = false;
 
-  // install low-level hooks.  we require that they both get installed.
+  // 安装低级钩子。要求两个都装成功。
   g_mouseLL = SetWindowsHookEx(WH_MOUSE_LL, &mouseLLHook, nullptr, 0);
 #if !NO_GRAB_KEYBOARD
   g_keyboardLL = SetWindowsHookEx(WH_KEYBOARD_LL, &keyboardLLHook, nullptr, 0);
@@ -632,7 +593,7 @@ EHookResult MSWindowsHook::install()
   }
 #endif
   // clang-format off
-  // check that we got all the hooks we wanted
+  // 确认想要的钩子都装上了。
   if (
       (g_mouseLL == nullptr) ||
 #if !NO_GRAB_KEYBOARD
@@ -653,7 +614,7 @@ EHookResult MSWindowsHook::install()
 
 int MSWindowsHook::uninstall()
 {
-  // discard old dead keys
+  // 丢弃旧的死键。
   g_deadVirtKey = 0;
   g_deadLParam = 0;
 
@@ -680,7 +641,7 @@ static LRESULT CALLBACK getMessageHook(int code, WPARAM wParam, LPARAM lParam)
     if (g_screenSaver) {
       MSG *msg = reinterpret_cast<MSG *>(lParam);
       if (msg->message == WM_SYSCOMMAND && msg->wParam == SC_SCREENSAVE) {
-        // broadcast screen saver started message
+        // 广播屏保启动消息。
         PostThreadMessage(g_threadID, SYNERGY_MSG_SCREEN_SAVER, TRUE, 0);
       }
     }
@@ -696,10 +657,10 @@ int MSWindowsHook::installScreenSaver()
     return 0;
   }
 
-  // generate screen saver messages
+  // 生成屏保消息。
   g_screenSaver = true;
 
-  // install hook unless it's already installed
+  // 未安装时才安装钩子。
   if (g_getMessage == nullptr) {
     g_getMessage = SetWindowsHookEx(WH_GETMESSAGE, &getMessageHook, nullptr, 0);
   }
@@ -709,13 +670,13 @@ int MSWindowsHook::installScreenSaver()
 
 int MSWindowsHook::uninstallScreenSaver()
 {
-  // uninstall hook unless the mouse wheel hook is installed
+  // 除非还装着滚轮钩子，否则卸载钩子。
   if (g_getMessage != nullptr) {
     UnhookWindowsHookEx(g_getMessage);
     g_getMessage = nullptr;
   }
 
-  // screen saver hook is no longer installed
+  // 屏保钩子已卸载。
   g_screenSaver = false;
 
   return 1;

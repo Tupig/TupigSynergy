@@ -35,13 +35,12 @@
 #include <comutil.h>
 #include <string.h>
 
-// suppress warning about GetVersionEx, which is used indirectly in this
-// compilation unit.
+// 屏蔽 GetVersionEx 的警告，本编译单元间接用到了它。
 #pragma warning(disable : 4996)
 
 //
-// add backwards compatible multihead support (and suppress bogus warning).
-// this isn't supported on MinGW yet AFAICT.
+// 加上向后兼容的多显示器支持（并屏蔽误报的警告）。
+// 据我所知 MinGW 上还不支持。
 //
 #if defined(_MSC_VER)
 #pragma warning(push)
@@ -50,7 +49,7 @@
 #pragma warning(pop)
 #endif
 
-// X button stuff
+// X 按键相关。
 #if !defined(WM_XBUTTONDOWN)
 #define WM_XBUTTONDOWN 0x020B
 #define WM_XBUTTONUP 0x020C
@@ -68,7 +67,7 @@
 #define VK_XBUTTON2 0x06
 #endif
 
-// WM_POWERBROADCAST stuff
+// WM_POWERBROADCAST 相关。
 #if !defined(PBT_APMRESUMEAUTOMATIC)
 #define PBT_APMRESUMEAUTOMATIC 0x0012
 #endif
@@ -92,8 +91,8 @@ std::vector<std::string> MSWindowsScreen::takeDraggingPaths()
     return {};
   }
 
-  // When the user is holding the left button (typical Explorer drag), offer the
-  // drop window under the cursor so DragEnter can fire before leave() warps away.
+  // 用户按住左键时（资源管理器通常这样拖放），把拖放窗口放到光标下，
+  // 让 DragEnter 能在 leave() 移走光标前触发。
   if (m_buttons[kButtonLeft]) {
     offerDropWindowAtCursor();
   }
@@ -125,8 +124,8 @@ void MSWindowsScreen::offerDropWindowAtCursor()
 
   ::SetWindowPos(m_dropWindow, HWND_TOPMOST, x, y, m_dropWindowSize, m_dropWindowSize, SWP_SHOWWINDOW | SWP_NOACTIVATE);
 
-  // Let OLE deliver DragEnter while the cursor is over our window. No Escape or
-  // fake mouse-up: those were the unreliable bits upstream removed.
+  // 光标在窗口上时让 OLE 送达 DragEnter。不使用 Escape 或模拟鼠标松开：
+  // 上游已移除这些不可靠的做法。
   const DWORD deadline = ::GetTickCount() + 200;
   while (::GetTickCount() < deadline) {
     MSG msg;
@@ -146,7 +145,7 @@ void MSWindowsScreen::offerDropWindowAtCursor()
 HCURSOR
 MSWindowsScreen::createBlankCursor() const
 {
-  // create a transparent cursor
+  // 创建透明光标。
   int cw = GetSystemMetrics(SM_CXCURSOR);
   int ch = GetSystemMetrics(SM_CYCURSOR);
 
@@ -227,7 +226,7 @@ void MSWindowsScreen::destroyWindow(HWND hwnd) const
 
 void MSWindowsScreen::updateScreenShape()
 {
-  // get shape and center
+  // 获取屏幕范围和中心点。
   m_w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
   m_h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
   m_x = GetSystemMetrics(SM_XVIRTUALSCREEN);
@@ -235,9 +234,9 @@ void MSWindowsScreen::updateScreenShape()
   m_xCenter = GetSystemMetrics(SM_CXSCREEN) >> 1;
   m_yCenter = GetSystemMetrics(SM_CYSCREEN) >> 1;
 
-  // check for multiple monitors
+  // 检查是否有多个显示器。
   m_multimon = (m_w != GetSystemMetrics(SM_CXSCREEN) || m_h != GetSystemMetrics(SM_CYSCREEN));
 
-  // tell the desks
+  // 通知桌面。
   m_desks->setShape(m_x, m_y, m_w, m_h, m_xCenter, m_yCenter, m_multimon);
 }

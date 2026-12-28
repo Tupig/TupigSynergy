@@ -523,10 +523,9 @@ ArchThreadImpl *ArchMultithreadWindows::findNoRefOrInsert(DWORD id)
 {
   ArchThreadImpl *impl = findNoRef(id);
   if (impl == nullptr) {
-    // create thread for calling thread which isn't in our list and
-    // add it to the list.  this won't normally happen but it can if
-    // the system calls us under a new thread, like it does when we
-    // run as a service.
+    // 调用方线程不在列表里时给它建一个对象，加进列表。
+    // 正常不会发生，但系统在新线程里调我们时会出现——
+    // 以服务身份运行时就是这样。
     impl = new ArchThreadImpl;
     impl->m_thread = nullptr;
     impl->m_id = GetCurrentThreadId();

@@ -14,7 +14,7 @@
 #include "base/Log.h"
 #include "common/Constants.h"
 
-// extended mouse buttons
+// 扩展鼠标键
 #if !defined(VK_XBUTTON1)
 #define VK_XBUTTON1 0x05
 #define VK_XBUTTON2 0x06
@@ -81,7 +81,7 @@ MSWindowsKeyState::~MSWindowsKeyState()
 
 void MSWindowsKeyState::init()
 {
-  // look up symbol that's available on winNT family but not win95
+  // 找出 winNT 家族才有、win95 没有的符号
   HMODULE userModule = GetModuleHandle(L"user32.dll");
   m_ToUnicodeEx = (ToUnicodeEx_t)GetProcAddress(userModule, "ToUnicodeEx");
 }
@@ -130,7 +130,7 @@ void MSWindowsKeyState::useSavedModifiers(bool enable)
   if (enable != m_useSavedModifiers) {
     m_useSavedModifiers = enable;
     if (!m_useSavedModifiers) {
-      // transfer any modifier state changes to KeyState's state
+      // 把修饰键状态的变化转交给 KeyState 的状态
       KeyModifierMask mask = m_originalSavedModifiers ^ m_savedModifiers;
       getActiveModifiersRValue() = (getActiveModifiers() & ~mask) | (m_savedModifiers & mask);
     }
@@ -141,32 +141,31 @@ KeyID MSWindowsKeyState::mapKeyFromEvent(WPARAM charAndVirtKey, LPARAM info, Key
 {
   static const KeyModifierMask s_controlAlt = KeyModifierControl | KeyModifierAlt;
 
-  // extract character, virtual key, and if we didn't use AltGr
+  // 取出字符、虚拟键码，以及是否没走 AltGr
   auto wc = static_cast<WCHAR>((charAndVirtKey & 0xffffu));
   UINT vkCode = ((charAndVirtKey >> 16) & 0xffu);
   bool noAltGr = ((charAndVirtKey & 0xff000000u) != 0);
 
-  // handle some keys via table lookup
+  // 有些键靠查表处理
   KeyID id = getKeyID(vkCode, (KeyButton)((info >> 16) & 0x1ffu));
 
-  // check if not in table;  map character to key id
+  // 表里查不到就把字符映射成按键 ID
   if (id == kKeyNone && wc != 0) {
     // UTF16
     id = static_cast<KeyID>(wc) & 0xffffu;
   }
 
-  // set modifier mask
+  // 设置修饰键掩码
   if (maskOut != nullptr) {
     KeyModifierMask active = getActiveModifiers();
     if (!noAltGr && (active & s_controlAlt) == s_controlAlt) {
-      // if !noAltGr then we're only interested in matching the
-      // key, not the AltGr.  AltGr is down (i.e. control and alt
-      // are down) but we don't want the client to have to match
-      // that so we clear it.
+      // !noAltGr 时我们只关心按键本身能不能对上，不管 AltGr。
+      // AltGr 按着（也就是 Ctrl 和 Alt 都按着），但不想逼客户端
+      // 也去匹配它，所以清掉。
       active &= ~s_controlAlt;
     }
     if (id == kKeyHangul) {
-      // If shift-space is used to change input mode, clear shift modifier.
+      // 如果是用 Shift+空格切换输入法模式，就把 Shift 修饰清掉。
       active &= ~KeyModifierShift;
     }
     *maskOut = active;
@@ -204,7 +203,7 @@ void MSWindowsKeyState::sendKeyEvent(
 )
 {
   if (press || isAutoRepeat) {
-    // send key
+    // 发键
     if (press && !isAutoRepeat) {
       KeyState::sendKeyEvent(target, true, false, key, mask, 1, button);
       if (count > 0) {
@@ -215,7 +214,7 @@ void MSWindowsKeyState::sendKeyEvent(
       KeyState::sendKeyEvent(target, true, true, key, mask, count, button);
     }
   } else {
-    // do key up
+    // 发松键
     KeyState::sendKeyEvent(target, false, false, key, mask, 1, button);
   }
 }
@@ -232,23 +231,22 @@ bool MSWindowsKeyState::fakeKeyRepeat(
   return KeyState::fakeKeyRepeat(id, mask, count, button, lang);
 }
 
-// We must use SendSAS (Secure Attention Sequence) to simulate Ctrl+Alt+Del (since Windows Vista).
+// 从 Windows Vista 起，模拟 Ctrl+Alt+Del 必须走 SendSAS（安全注意序列）。
 //
-// According to the MS docs:
-// > To successfully call the SendSAS function, an application must either be running as a
-// > service or have the uiAccess attribute of the requestedExecutionLevel element set to "true"
-// > in its application manifest.
+// 微软文档说：
+// > 要成功调用 SendSAS，应用必须以服务身份运行，或者在应用清单的
+// > requestedExecutionLevel 元素里把 uiAccess 属性设为 "true"。
 //
-// Since the daemon is running as a service, we can use it to send the event.
-// We do this by calling `SetEvent` on the `SendSAS` event (created by the daemon).
+// 后台守护服务正好以服务身份跑，所以我们可以借它发这个事件。
+// 办法是对守护服务创建的 `SendSAS` 事件调 `SetEvent`。
 //
-// History: It used to be possible to use `PostMessage` to send `MOD_CONTROL | MOD_ALT, VK_DELETE`
-// as a backup but this ability was removed by Microsoft for security in favor of requiring the
-// `SendSAS` event to be used, which makes DoS and social engineering attacks more difficult.
+// 历史原因：以前还能用 `PostMessage` 发 `MOD_CONTROL | MOD_ALT, VK_DELETE`
+// 当备胎，但微软出于安全考虑把这个口子堵了，改成强制走 `SendSAS` 事件——
+// 这样 DoS 攻击和社会工程学攻击都更难搞。
 bool MSWindowsKeyState::fakeCtrlAltDel()
 {
-  // The daemon creates this event with default permissions, which means this process must be
-  // elevated to be able to open it. If not elevated, an access denied error will be returned.
+  // 守护服务用默认权限创建这个事件，所以本进程必须提权才能打开它。
+  // 没提权的话会拿到 access denied。
   MSWindowsHandle sendSasEvent(OpenEvent(EVENT_MODIFY_STATE, FALSE, LPCWSTR(kSendSasEventName)));
   if (!sendSasEvent.get()) {
     LOG_ERR(
@@ -258,7 +256,7 @@ bool MSWindowsKeyState::fakeCtrlAltDel()
     return false;
   }
 
-  // Note: We don't directly call SendSAS, but rather we tell the daemon to do it by setting the event.
+  // 注意：我们不直接调 SendSAS，而是设好事件，让守护服务去调。
   LOG_DEBUG("setting SAS event to simulate ctrl+alt+del");
   if (!SetEvent(sendSasEvent.get())) {
     LOG_ERR(
@@ -275,7 +273,7 @@ KeyModifierMask MSWindowsKeyState::pollActiveModifiers() const
 {
   KeyModifierMask state = 0;
 
-  // get non-toggle modifiers from our own shadow key state
+  // 非切换型修饰键从我们自己的影子按键状态里取
   for (size_t i = 0; i < sizeof(s_modifiers) / sizeof(s_modifiers[0]); ++i) {
     KeyButton button = virtualKeyToButton(s_modifiers[i].m_vk);
     if (button != 0 && isKeyDown(button)) {
@@ -283,7 +281,7 @@ KeyModifierMask MSWindowsKeyState::pollActiveModifiers() const
     }
   }
 
-  // we can get toggle modifiers from the system
+  // 切换型修饰键可以从系统拿
   if ((GetKeyState(VK_CAPITAL) & 0x01) != 0) {
     state |= KeyModifierCapsLock;
   }
@@ -299,22 +297,22 @@ KeyModifierMask MSWindowsKeyState::pollActiveModifiers() const
 
 int32_t MSWindowsKeyState::pollActiveGroup() const
 {
-  // determine the thread that'll receive this event
+  // 找出将接收这个事件的线程
   HWND targetWindow = GetForegroundWindow();
   DWORD targetThread = GetWindowThreadProcessId(targetWindow, nullptr);
 
-  // get keyboard layout for the thread
+  // 取该线程的键盘布局
   HKL hkl = GetKeyboardLayout(targetThread);
 
   if (!hkl) {
-    // GetKeyboardLayout failed. Maybe targetWindow is a console window.
-    // We're getting the keyboard layout of the desktop instead.
+    // GetKeyboardLayout 失败了。可能 targetWindow 是控制台窗口。
+    // 那就改取桌面的键盘布局。
     targetWindow = GetDesktopWindow();
     targetThread = GetWindowThreadProcessId(targetWindow, nullptr);
     hkl = GetKeyboardLayout(targetThread);
   }
 
-  // get group
+  // 取分组
   GroupMap::const_iterator i = m_groupMap.find(hkl);
   if (i == m_groupMap.end()) {
     LOG_VERBOSE("can't find keyboard layout %08x", hkl);
@@ -352,20 +350,20 @@ void MSWindowsKeyState::fakeKey(const Keystroke &keystroke)
     );
     KeyButton scanCode = keystroke.m_data.m_button.m_button;
 
-    // windows doesn't send key ups for key repeats
+    // Windows 对按键连击不发松开事件
     if (keystroke.m_data.m_button.m_repeat && !keystroke.m_data.m_button.m_press) {
       LOG_VERBOSE("  discard key repeat release");
       break;
     }
 
-    // get the virtual key for the button
+    // 找出这个键对应的虚拟键码
     WORD vk = (WORD)keystroke.m_data.m_button.m_client;
     DWORD flags = 0;
 
     if (keystroke.m_data.m_button.m_press == false)
       flags |= KEYEVENTF_KEYUP;
 
-    // special handling of VK_SNAPSHOT
+    // VK_SNAPSHOT 要特殊处理
     if (vk == VK_SNAPSHOT)
       scanCode = (getActiveModifiers() & KeyModifierAlt) ? 0x54 : 0x137;
 
@@ -376,7 +374,7 @@ void MSWindowsKeyState::fakeKey(const Keystroke &keystroke)
 
     m_desks->fakeKeyEvent(vk, scanCode, flags, keystroke.m_data.m_button.m_repeat);
 
-    // synthesize event
+    // 合成事件
     // m_desks->fakeKeyEvent(button, vk,
     //						keystroke.m_data.m_button.m_press,
     //						keystroke.m_data.m_button.m_repeat);
@@ -384,9 +382,8 @@ void MSWindowsKeyState::fakeKey(const Keystroke &keystroke)
   }
 
   case Keystroke::KeyType::Group:
-    // we don't restore the group.  we'd like to but we can't be
-    // sure the restoring group change will be processed after the
-    // key events.
+    // 分组不恢复。想恢复，但没法保证恢复分组的动作一定排在
+    // 那些按键事件后面被处理。
     if (!keystroke.m_data.m_group.m_restore) {
       if (keystroke.m_data.m_group.m_absolute) {
         LOG_VERBOSE("  group %d", keystroke.m_data.m_group.m_group);

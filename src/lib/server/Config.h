@@ -39,15 +39,13 @@ template <> struct iterator_traits<synergy::server::Config>
 
 namespace synergy::server {
 
-//! Server configuration
+//! 服务端配置
 /*!
-This class holds server configuration information.  That includes
-the names of screens and their aliases, the links between them,
-and network addresses.
+这个类保存服务端的配置信息，包括屏幕及其别名的名字、
+屏幕之间的连接，还有网络地址。
 
-Note that case is preserved in screen names but is ignored when
-comparing names.  Screen names and their aliases share a
-namespace and must be unique.
+注意：屏幕名保留大小写，但比较时忽略大小写。
+屏幕名和别名共享一个命名空间，不能重名。
 */
 class Config
 {
@@ -70,16 +68,16 @@ public:
     bool overlaps(const CellEdge &) const;
     bool isInside(float x) const;
 
-    // transform position to [0,1]
+    // 把位置变换到 [0,1]
     float transform(float x) const;
 
-    // transform [0,1] to position
+    // 把 [0,1] 变换回位置
     float inverseTransform(float x) const;
 
-    // compares side and start of interval
+    // 比较边和区间起点
     bool operator<(const CellEdge &) const;
 
-    // compares side and interval
+    // 比较边和区间
     bool operator==(const CellEdge &) const;
 
   private:
@@ -147,7 +145,7 @@ public:
     explicit const_iterator() = default;
     explicit const_iterator(const internal_const_iterator &i) : m_i(i)
     {
-      // do nothing
+      // 什么都不做
     }
     const_iterator(const const_iterator &src) = default;
     ~const_iterator() = default;
@@ -195,256 +193,233 @@ public:
   explicit Config(IEventQueue *events);
   virtual ~Config() = default;
 
-  //! @name manipulators
+  //! @name 修改器
   //@{
 
-  //! Add screen
+  //! 添加屏幕
   /*!
-  Adds a screen, returning true if successful.  If a screen or
-  alias with the given name exists then it fails.
+  加一块屏幕，成功返回 true。同名屏幕或别名已存在则失败。
   */
   bool addScreen(const std::string &name);
 
-  //! Rename screen
+  //! 重命名屏幕
   /*!
-  Renames a screen.  All references to the name are updated.
-  Returns true iff successful.
+  重命名一块屏幕，所有引用都会更新。成功才返回 true。
   */
   bool renameScreen(const std::string &oldName, const std::string &newName);
 
-  //! Remove screen
+  //! 删除屏幕
   /*!
-  Removes a screen.  This also removes aliases for the screen and
-  disconnects any connections to the screen.  \c name may be an
-  alias.
+  删掉一块屏幕，同时删掉它的别名，并断开所有指向它的连接。
+  \c name 可以是别名。
   */
   void removeScreen(const std::string &name);
 
-  //! Remove all screens
+  //! 删除所有屏幕
   /*!
-  Removes all screens, aliases, and connections.
+  把屏幕、别名和连接全部清掉。
   */
   void removeAllScreens();
 
-  //! Add alias
+  //! 添加别名
   /*!
-  Adds an alias for a screen name.  An alias can be used
-  any place the canonical screen name can (except addScreen()).
-  Returns false if the alias name already exists or the canonical
-  name is unknown, otherwise returns true.
+  给屏幕名加一个别名。凡是用规范屏幕名的地方都能用别名
+  （addScreen() 除外）。别名已存在或规范名未知返回 false，否则 true。
   */
   bool addAlias(const std::string &canonical, const std::string &alias);
 
-  //! Remove alias
+  //! 删除别名
   /*!
-  Removes an alias for a screen name.  It returns false if the
-  alias is unknown or a canonical name, otherwise returns true.
+  删掉一个屏幕别名。别名不存在或者它其实是规范名，返回 false，
+  否则 true。
   */
   bool removeAlias(const std::string &alias);
 
-  //! Remove aliases
+  //! 删除某屏幕的全部别名
   /*!
-  Removes all aliases for a canonical screen name.  It returns false
-  if the canonical name is unknown, otherwise returns true.
+  删掉一个规范屏幕名下的所有别名。规范名未知返回 false，否则 true。
   */
   bool removeAliases(const std::string &canonical);
 
-  //! Remove all aliases
+  //! 删除所有别名
   /*!
-  This removes all aliases but not the screens.
+  把别名全删掉，屏幕保留。
   */
   void removeAllAliases();
 
-  //! Connect screens
+  //! 连接屏幕
   /*!
-  Establishes a one-way connection between portions of opposite edges
-  of two screens.  Each portion is described by an interval defined
-  by two numbers, the start and end of the interval half-open on the
-  end.  The numbers range from 0 to 1, inclusive, for the left/top
-  to the right/bottom.  The user will be able to jump from the
-  \c srcStart to \c srcSend interval of \c srcSide of screen
-  \c srcName to the opposite side of screen \c dstName in the interval
-  \c dstStart and \c dstEnd when both screens are connected to the
-  server and the user isn't locked to a screen.  Returns false if
-  \c srcName is unknown.  \c srcStart must be less than or equal to
-  \c srcEnd and \c dstStart must be less then or equal to \c dstEnd
-  and all of \c srcStart, \c srcEnd, \c dstStart, or \c dstEnd must
-  be inside the range [0,1].
+  在两块屏幕相对边的某两段之间建立单向连接。每段用一个区间描述，
+  区间由两个数定义：起点和终点（终点是半开的）。数值从左/上到右/下
+  取 0 到 1（含端点）。两块屏幕都连上服务端、且用户没锁屏时，
+  用户就能从屏幕 \c srcName 的 \c srcSide 边上 [\c srcStart, \c srcEnd]
+  这一段，跳到屏幕 \c dstName 对应边上 [\c dstStart, \c dstEnd] 那一段。
+  \c srcName 未知返回 false。\c srcStart 必须小于等于 \c srcEnd，
+  \c dstStart 必须小于等于 \c dstEnd，且四个数都得落在 [0,1] 内。
   */
   bool connect(
       const std::string &srcName, Direction srcSide, float srcStart, float srcEnd, const std::string &dstName,
       float dstStart, float dstEnd
   );
 
-  //! Disconnect screens
+  //! 断开屏幕连接
   /*!
-  Removes all connections created by connect() on side \c srcSide.
-  Returns false if \c srcName is unknown.
+  删掉 connect() 在 \c srcSide 边上建的所有连接。
+  \c srcName 未知返回 false。
   */
   bool disconnect(const std::string &srcName, Direction srcSide);
 
-  //! Disconnect screens
+  //! 断开屏幕连接
   /*!
-  Removes the connections created by connect() on side \c srcSide
-  covering position \c position.  Returns false if \c srcName is
-  unknown.
+  删掉 connect() 在 \c srcSide 边上建的所有覆盖位置 \c position 的连接。
+  \c srcName 未知返回 false。
   */
   bool disconnect(const std::string &srcName, Direction srcSide, float position);
 
-  //! Set server address
+  //! 设置服务端地址
   /*!
-  Set the Synergy listen addresses.  There is no default address so
-  this must be called to run a server using this configuration.
+  设 Synergy 的监听地址。没有默认地址，要用这份配置跑服务端
+  就必须调它。
   */
   void setSynergyAddress(const NetworkAddress &);
 
-  //! Add a screen option
+  //! 添加屏幕选项
   /*!
-  Adds an option and its value to the named screen.  Replaces the
-  existing option's value if there is one.  Returns true iff \c name
-  is a known screen.
+  给指定屏幕加一个选项及其值；已有同名选项就覆盖它的值。
+  \c name 是已知屏幕才返回 true。
   */
   bool addOption(const std::string &name, OptionID option, OptionValue value);
 
-  //! Remove a screen option
+  //! 删除屏幕选项
   /*!
-  Removes an option and its value from the named screen.  Does
-  nothing if the option doesn't exist on the screen.  Returns true
-  iff \c name is a known screen.
+  从指定屏幕删掉一个选项及其值；屏幕上没这个选项就什么都不做。
+  \c name 是已知屏幕才返回 true。
   */
   bool removeOption(const std::string &name, OptionID option);
 
-  //! Remove a screen options
+  //! 删除屏幕的全部选项
   /*!
-  Removes all options and values from the named screen.  Returns true
-  iff \c name is a known screen.
+  把指定屏幕的选项和值全删掉。\c name 是已知屏幕才返回 true。
   */
   bool removeOptions(const std::string &name);
 
-  //! Get the hot key input filter
+  //! 取热键输入过滤器
   /*!
-  Returns the hot key input filter.  Clients can modify hotkeys using
-  that object.
+  返回热键输入过滤器，客户端可以用它改热键。
   */
   virtual InputFilter *getInputFilter();
 
   //@}
-  //! @name accessors
+  //! @name 访问器
   //@{
 
-  //! Test screen name validity
+  //! 检查屏幕名是否合法
   /*!
-  Returns true iff \c name is a valid screen name.
+  \c name 是合法屏幕名才返回 true。
   */
   bool isValidScreenName(const std::string &name) const;
 
-  //! Get beginning (canonical) screen name iterator
+  //! 取开始（规范名）迭代器
   const_iterator begin() const;
-  //! Get ending (canonical) screen name iterator
+  //! 取结束（规范名）迭代器
   const_iterator end() const;
 
-  //! Get beginning screen name iterator
+  //! 取开始的屏幕名迭代器（含别名）
   all_const_iterator beginAll() const;
-  //! Get ending screen name iterator
+  //! 取结束的屏幕名迭代器（含别名）
   all_const_iterator endAll() const;
 
-  //! Test for screen name
+  //! 检查是否是屏幕名
   /*!
-  Returns true iff \c name names a screen.
+  \c name 是某块屏幕的名字才返回 true。
   */
   virtual bool isScreen(const std::string &name) const;
 
-  //! Test for canonical screen name
+  //! 检查是否是规范屏幕名
   /*!
-  Returns true iff \c name is the canonical name of a screen.
+  \c name 是某块屏幕的规范名才返回 true。
   */
   bool isCanonicalName(const std::string &name) const;
 
-  //! Get canonical name
+  //! 取规范名
   /*!
-  Returns the canonical name of a screen or the empty string if
-  the name is unknown.  Returns the canonical name if one is given.
+  返回屏幕的规范名；名字未知返回空串。传进来的本来就是规范名
+  就原样返回。
   */
   std::string getCanonicalName(const std::string &name) const;
 
-  //! Get neighbor
+  //! 取邻居
   /*!
-  Returns the canonical screen name of the neighbor in the given
-  direction (set through connect()) at position \c position.  Returns
-  the empty string if there is no neighbor in that direction, otherwise
-  saves the position on the neighbor in \c positionOut if it's not
-  \c nullptr.
+  返回给定方向上、位置 \c position 处邻居（由 connect() 设置）的
+  规范屏幕名。那个方向没有邻居返回空串；\c positionOut 不是
+  \c nullptr 的话，把邻居上的对应位置存进去。
   */
   std::string getNeighbor(const std::string &, Direction, float position, float *positionOut) const;
 
-  //! Check for neighbor
+  //! 检查有无邻居
   /*!
-  Returns \c true if the screen has a neighbor anywhere along the edge
-  given by the direction.
+  屏幕在给定方向的边上任何位置有邻居就返回 \c true。
   */
   bool hasNeighbor(const std::string &, Direction) const;
 
-  //! Check for neighbor
+  //! 检查有无邻居
   /*!
-  Returns \c true if the screen has a neighbor in the given range along
-  the edge given by the direction.
+  屏幕在给定方向的边上、给定区间内有邻居就返回 \c true。
   */
   bool hasNeighbor(const std::string &, Direction, float start, float end) const;
 
-  //! Get beginning neighbor iterator
+  //! 取开始的邻居迭代器
   link_const_iterator beginNeighbor(const std::string &) const;
-  //! Get ending neighbor iterator
+  //! 取结束的邻居迭代器
   link_const_iterator endNeighbor(const std::string &) const;
 
-  //! Get the server address
+  //! 取服务端地址
   const NetworkAddress &getSynergyAddress() const;
 
-  //! Get the screen options
+  //! 取屏幕选项
   /*!
-  Returns all the added options for the named screen.  Returns nullptr
-  if the screen is unknown and an empty collection if there are no
-  options.
+  返回指定屏幕已加的全部选项。屏幕未知返回 nullptr；
+  没有选项返回空集合。
   */
   const ScreenOptions *getOptions(const std::string &name) const;
 
-  //! Check for lock to screen action
+  //! 检查有无锁屏动作
   /*!
-  Returns \c true if this configuration has a lock to screen action.
-  This is for backwards compatible support of ScrollLock locking.
+  配置里有锁屏动作就返回 \c true。这是为了向后兼容
+  ScrollLock 锁屏的老用法。
   */
   bool hasLockToScreenAction() const;
 
-  //! Compare configurations
+  //! 比较配置
   bool operator==(const Config &) const;
 
-  //! Read configuration
+  //! 读取配置
   /*!
-  Reads a configuration from a context.  Throws ServerConfigReadException on error
-  and context is unchanged.
+  从上下文读配置。出错抛 ServerConfigReadException，上下文保持不变。
   */
   void read(ConfigReadContext &context);
 
-  //! Read configuration
+  //! 读取配置
   /*!
-  Reads a configuration from a stream.  Throws ServerConfigReadException on error.
+  从流读配置。出错抛 ServerConfigReadException。
   */
   friend std::istream &operator>>(std::istream &, Config &);
 
-  //! Write configuration
+  //! 写出配置
   /*!
-  Writes a configuration to a stream.
+  把配置写到流里。
   */
   friend std::ostream &operator<<(std::ostream &, const Config &);
 
-  //! Get direction name
+  //! 取方向名
   /*!
-  Returns the name of a direction (for debugging).
+  返回方向的名字（调试用）。
   */
   static const char *dirName(Direction);
 
-  //! Get interval as string
+  //! 把区间转成字符串
   /*!
-  Returns an interval as a parseable string.
+  返回一个可解析的区间字符串。
   */
   static std::string formatInterval(const Interval &);
   //@}
@@ -477,9 +452,9 @@ private:
   IEventQueue *m_events;
 };
 
-//! Configuration read context
+//! 配置读取上下文
 /*!
-Maintains a context when reading a configuration from a stream.
+从流读配置时维护上下文（当前行号等）。
 */
 class ConfigReadContext
 {
@@ -515,7 +490,7 @@ public:
   };
 
 private:
-  // not implemented
+  // 未实现
   ConfigReadContext &operator=(const ConfigReadContext &);
 
   static std::string concatArgs(const ArgList &args);
@@ -525,9 +500,9 @@ private:
   int32_t m_line;
 };
 
-//! Configuration stream read exception
+//! 配置流读取异常
 /*!
-Thrown when a configuration stream cannot be parsed.
+配置流解析不了时抛出。
 */
 class ServerConfigReadException : public BaseException
 {
@@ -537,7 +512,7 @@ public:
   ~ServerConfigReadException() throw() override = default;
 
 protected:
-  // BaseException overrides
+  // BaseException 接口实现
   QString getWhat() const throw() override;
 
 private:

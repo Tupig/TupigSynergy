@@ -24,7 +24,7 @@
 
 #include <malloc.h>
 
-// these are only defined when WINVER >= 0x0500
+// 这些只有 WINVER >= 0x0500 时才定义
 #if !defined(SPI_GETMOUSESPEED)
 #define SPI_GETMOUSESPEED 112
 #endif
@@ -39,7 +39,7 @@
 #define MOUSEEVENTF_HWHEEL 0x1000
 #endif
 
-// X button stuff
+// X 键相关
 #if !defined(WM_XBUTTONDOWN)
 #define WM_XBUTTONDOWN 0x020B
 #define WM_XBUTTONUP 0x020C
@@ -57,36 +57,35 @@
 #define VK_XBUTTON2 0x06
 #endif
 
-// <unused>; <unused>
+// 未使用；未使用
 #define SYNERGY_MSG_SWITCH SYNERGY_HOOK_LAST_MSG + 1
-// <unused>; <unused>
+// 未使用；未使用
 #define SYNERGY_MSG_ENTER SYNERGY_HOOK_LAST_MSG + 2
-// <unused>; <unused>
+// 未使用；未使用
 #define SYNERGY_MSG_LEAVE SYNERGY_HOOK_LAST_MSG + 3
-// wParam = flags, HIBYTE(lParam) = virtual key, LOBYTE(lParam) = scan code
+// wParam = 标志位，HIBYTE(lParam) = 虚拟键码，LOBYTE(lParam) = 扫描码
 #define SYNERGY_MSG_FAKE_KEY SYNERGY_HOOK_LAST_MSG + 4
-// flags, XBUTTON id
+// 标志位，XBUTTON 编号
 #define SYNERGY_MSG_FAKE_BUTTON SYNERGY_HOOK_LAST_MSG + 5
-// x; y
+// x；y
 #define SYNERGY_MSG_FAKE_MOVE SYNERGY_HOOK_LAST_MSG + 6
-// xDelta; yDelta
+// 横向滚动量；纵向滚动量
 #define SYNERGY_MSG_FAKE_WHEEL SYNERGY_HOOK_LAST_MSG + 7
-// POINT*; <unused>
+// POINT*；未使用
 #define SYNERGY_MSG_CURSOR_POS SYNERGY_HOOK_LAST_MSG + 8
-// IKeyState*; <unused>
+// IKeyState*；未使用
 #define SYNERGY_MSG_SYNC_KEYS SYNERGY_HOOK_LAST_MSG + 9
-// install; <unused>
+// install；未使用
 #define SYNERGY_MSG_SCREENSAVER SYNERGY_HOOK_LAST_MSG + 10
-// dx; dy
+// dx；dy
 #define SYNERGY_MSG_FAKE_REL_MOVE SYNERGY_HOOK_LAST_MSG + 11
-// enable; <unused>
+// enable；未使用
 #define SYNERGY_MSG_FAKE_INPUT SYNERGY_HOOK_LAST_MSG + 12
 
 void send_mouse_input(DWORD dwFlags, DWORD dx, DWORD dy, DWORD dwData);
 
-// seconds to wait for the desk thread to acknowledge an injected input
-// message; bounds the caller so a stalled desk thread cannot hang the
-// core event thread forever
+// 等待桌面线程确认注入输入消息的秒数；给调用方一个上限，
+// 免得卡住的桌面线程把核心事件线程永远挂死
 constexpr double kDeskReadyTimeout = 2.0;
 
 //
@@ -123,13 +122,12 @@ void MSWindowsDesks::enable()
 {
   m_threadID = GetCurrentThreadId();
 
-  // set the active desk and (re)install the hooks
+  // 设置活动桌面，并（重新）安装钩子
   checkDesk();
 
-  // install the desk timer.  this timer periodically checks
-  // which desk is active and reinstalls the hooks as necessary.
-  // we wouldn't need this if windows notified us of a desktop
-  // change but as far as i can tell it doesn't.
+  // 装上桌面定时器。它周期性地检查哪个桌面是活动的，
+  // 必要时重装钩子。要是 Windows 会通知我们桌面变了，
+  // 这东西根本不需要，但据我所知它不通知。
   m_timer = m_events->newTimer(0.2, nullptr);
   m_events->addHandler(EventTypes::Timer, m_timer, [this](const auto &) { handleCheckDesk(); });
 
@@ -138,14 +136,14 @@ void MSWindowsDesks::enable()
 
 void MSWindowsDesks::disable()
 {
-  // remove timer
+  // 移除定时器
   if (m_timer != nullptr) {
     m_events->removeHandler(EventTypes::Timer, m_timer);
     m_events->deleteTimer(m_timer);
     m_timer = nullptr;
   }
 
-  // destroy desks
+  // 销毁桌面
   removeDesks();
 
   m_isOnScreen = m_isPrimary;
@@ -227,10 +225,9 @@ void MSWindowsDesks::fakeKeyEvent(WORD virtualKey, WORD scanCode, DWORD flags, b
 
 void MSWindowsDesks::fakeMouseButton(ButtonID button, bool press)
 {
-  // the system will swap the meaning of left/right for us if
-  // the user has configured a left-handed mouse but we don't
-  // want it to swap since we want the handedness of the
-  // server's mouse.  so pre-swap for a left-handed mouse.
+  // 如果用户配了左手鼠标，系统会替我们把左/右键的含义对调，
+  // 但我们不想要这个对调，因为我们要的是服务端鼠标的左右手习惯。
+  // 所以对左手鼠标先做一次预对调。
   if (GetSystemMetrics(SM_SWAPBUTTON)) {
     switch (button) {
     case kButtonLeft:
@@ -243,7 +240,7 @@ void MSWindowsDesks::fakeMouseButton(ButtonID button, bool press)
     }
   }
 
-  // map button id to button flag and button data
+  // 把按钮 ID 映射成按钮标志位和按钮数据
   DWORD data = 0;
   DWORD flags;
   switch (button) {
@@ -273,7 +270,7 @@ void MSWindowsDesks::fakeMouseButton(ButtonID button, bool press)
     return;
   }
 
-  // do it
+  // 干活
   sendMessage(SYNERGY_MSG_FAKE_BUTTON, flags, data);
 }
 
@@ -306,7 +303,7 @@ void MSWindowsDesks::sendMessage(UINT msg, WPARAM wParam, LPARAM lParam) const
 HCURSOR
 MSWindowsDesks::createBlankCursor() const
 {
-  // create a transparent cursor
+  // 造一个透明光标
   int cw = GetSystemMetrics(SM_CXCURSOR);
   int ch = GetSystemMetrics(SM_CYCURSOR);
   uint8_t *cursorAND = new uint8_t[ch * ((cw + 31) >> 2)];
@@ -378,8 +375,8 @@ LRESULT CALLBACK MSWindowsDesks::primaryDeskProc(HWND hwnd, UINT msg, WPARAM wPa
 
 LRESULT CALLBACK MSWindowsDesks::secondaryDeskProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
-  // would like to detect any local user input and hide the hider
-  // window but for now we just detect mouse motion.
+  // 本来想检测一切本地用户输入，然后把隐藏用的窗口藏起来，
+  // 但现在只检测鼠标移动。
   bool hide = false;
   switch (msg) {
   case WM_MOUSEMOVE:
@@ -425,34 +422,29 @@ void MSWindowsDesks::removeDesks()
 
 void MSWindowsDesks::checkDesk()
 {
-  // get current desktop.  if we already know about it then return.
+  // 取当前桌面。已经认识就直接返回。
   Desk *desk;
   HDESK hdesk = openInputDesktop();
   std::wstring name = getDesktopName(hdesk);
   Desks::const_iterator index = m_desks.find(name);
   if (index == m_desks.end()) {
     desk = addDesk(name, hdesk);
-    // hold on to hdesk until thread exits so the desk can't
-    // be removed by the system
+    // hdesk 要一直攥着，直到线程退出，这样系统就没法把这个桌面删掉
   } else {
     closeDesktop(hdesk);
     desk = index->second;
   }
 
-  // if active desktop changed then tell the old and new desk threads
-  // about the change.  don't switch desktops when the screensaver is
-  // active becaue we'd most likely switch to the screensaver desktop
-  // which would have the side effect of forcing the screensaver to
-  // stop.
+  // 活动桌面变了就通知新旧两个桌面线程。屏保活动时不要切桌面，
+  // 因为多半会切到屏保桌面上去，副作用就是强制把屏保停掉。
   if (name != m_activeDeskName && !m_screensaver->isActive()) {
-    // show cursor on previous desk
+    // 在原来的桌面上显示光标
     bool wasOnScreen = m_isOnScreen;
     if (!wasOnScreen) {
       sendMessage(SYNERGY_MSG_ENTER, 0, 0);
     }
 
-    // always sync keys when switching desks to ensure keyboard modifier
-    // states are correct.
+    // 切桌面时总要同步按键，确保键盘修饰键状态是对的。
     LOG_DEBUG("switched to desk \"%ls\"", name.c_str());
     bool syncKeys = false;
     if (isDeskAccessible(desk)) {
@@ -462,22 +454,22 @@ void MSWindowsDesks::checkDesk()
       LOG_DEBUG("desktop is inaccessible");
     }
 
-    // switch desk
+    // 切换桌面
     m_activeDesk = desk;
     m_activeDeskName = name;
     sendMessage(SYNERGY_MSG_SWITCH, 0, 0);
 
-    // hide cursor on new desk
+    // 在新桌面上隐藏光标
     if (!wasOnScreen) {
       sendMessage(SYNERGY_MSG_LEAVE, (WPARAM)m_keyLayout, 0);
     }
 
-    // update keys if necessary
+    // 需要的话更新按键
     if (syncKeys) {
       updateKeys();
     }
   } else if (name != m_activeDeskName) {
-    // screen saver might have started
+    // 屏保可能启动了
     PostThreadMessage(m_threadID, SYNERGY_MSG_SCREEN_SAVER, TRUE, 0);
   }
 }
@@ -492,7 +484,7 @@ void MSWindowsDesks::waitForDesk() const
   MSWindowsDesks *self = const_cast<MSWindowsDesks *>(this);
 
   Lock lock(&m_mutex);
-  // bound the wait so a stalled desk thread cannot hang the caller forever
+  // 给等待设个上限，免得卡住的桌面线程把调用方永远挂死
   while (!(bool)m_deskReady) {
     if (!m_deskReady.wait(kDeskReadyTimeout)) {
       LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "timed out waiting for desk thread; desk may be stalled"));
@@ -506,8 +498,7 @@ void MSWindowsDesks::handleCheckDesk()
 {
   checkDesk();
 
-  // also check if screen saver is running if on a modern OS and
-  // this is the primary screen.
+  // 如果是新一点的系统、并且当前是主屏，顺便查一下屏保在不在跑。
   if (m_isPrimary) {
     BOOL running;
     SystemParametersInfo(SPI_GETSCREENSAVERRUNNING, 0, &running, FALSE);
@@ -544,10 +535,8 @@ std::wstring MSWindowsDesks::getDesktopName(HDESK desk)
 
 HWND MSWindowsDesks::getForegroundWindow() const
 {
-  // Ideally we'd return nullptr as much as possible, only returning
-  // the actual foreground window when we know it's going to mess
-  // up our keyboard input.  For now we'll just let the user
-  // decide.
+  // 理想情况下尽量返回 nullptr，只有确定真前台窗口会搅乱我们的
+  // 键盘输入时才返回它。现在先让用户自己决定。
   if (m_leaveForegroundOption) {
     return nullptr;
   }

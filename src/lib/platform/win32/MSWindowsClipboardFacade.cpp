@@ -10,9 +10,8 @@
 void MSWindowsClipboardFacade::write(HANDLE win32Data, UINT win32Format)
 {
   if (SetClipboardData(win32Format, win32Data) == nullptr) {
-    // free converted data if we couldn't put it on
-    // the clipboard.
-    // nb: couldn't cause this in integ tests.
+    // 放不上剪贴板就释放转换后的数据。
+    // 注：集成测试里触发不了这条路径。
     GlobalFree(win32Data);
   }
 }

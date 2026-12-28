@@ -35,7 +35,7 @@
 #include <vector>
 
 //
-// Free functions
+// 自由函数
 //
 
 using NtQueryInformationProcess = LONG(NTAPI *)(HANDLE, ULONG, PVOID, ULONG, PULONG);
@@ -97,7 +97,7 @@ bool isCoreProcess(HANDLE process)
 
 HANDLE openProcessForKill(const PROCESSENTRY32 &entry)
 {
-  // pid 0 is 'system idle process'
+  // pid 0 是「系统空闲进程」
   if (entry.th32ProcessID == 0)
     return nullptr;
 
@@ -115,8 +115,8 @@ HANDLE openProcessForKill(const PROCESSENTRY32 &entry)
     return nullptr;
   }
 
-  // GUI, service and core share one image. Only a process explicitly launched
-  // with --core is an orphan the watchdog may shut down.
+  // GUI、服务和核心共用一个可执行文件。只有明确带 --core 启动的进程
+  // 才是看门狗可以关掉的孤儿。
   if (entry.th32ProcessID == GetCurrentProcessId() || !isCoreProcess(handle)) {
     CloseHandle(handle);
     return nullptr;
@@ -141,7 +141,7 @@ MSWindowsWatchdog::~MSWindowsWatchdog()
 {
   stop();
 
-  // the reader thread has joined; close the pipe handles it was using
+  // 读线程已汇合；把它用着的管道句柄关掉
   if (m_outputReadPipe != nullptr) {
     CloseHandle(m_outputReadPipe);
     m_outputReadPipe = nullptr;
@@ -249,8 +249,8 @@ void MSWindowsWatchdog::mainLoop(const void *)
 {
   using enum ProcessState;
 
-  // this can throw when the snapshot/enumeration fails; letting it escape the
-  // thread entry point would call std::terminate and kill the whole daemon
+  // 快照/枚举失败时这里会抛异常；让异常逃出线程入口的话，
+  // std::terminate 会把整个守护服务干掉
   try {
     shutdownExistingProcesses();
   } catch (std::exception &e) {
@@ -296,8 +296,8 @@ void MSWindowsWatchdog::mainLoop(const void *)
         break;
       }
 
-      // CreateProcess has returned. Release the mutex before the settle wait
-      // so a stop or a new command is not stuck behind this sleep.
+      // CreateProcess 已经返回。先释放互斥量再等它稳定，
+      // 免得停止请求或新命令被这次 sleep 卡在后面。
       LOG_VERBOSE("unlocking process state mutex while the new process settles");
       lock.unlock();
       Arch::sleep(1);
@@ -323,8 +323,8 @@ void MSWindowsWatchdog::mainLoop(const void *)
       LOG_VERBOSE("watchdog process in running state");
       if (!isProcessRunning()) {
         LOG_WARN("detected application not running, pid=%d", m_process->info().dwProcessId);
-        // a process that stayed up counts as a healthy start; a quick crash
-        // keeps accumulating failures so the retry delay can grow
+        // 活了一阵子的进程算健康启动；秒挂的崩溃会持续累积失败次数，
+        // 让重试间隔越拉越长
         if (synergy::windows::hasStableUptime(Arch::time() - m_lastStartTime)) {
           m_startFailures = 0;
         }
@@ -348,7 +348,7 @@ void MSWindowsWatchdog::mainLoop(const void *)
     LOG_VERBOSE("unlocking process state mutex in watchdog main loop");
     lock.unlock();
 
-    // Sleep for only 100ms rather than 1 second so that the service can shut down faster.
+    // 只睡 100 毫秒而不是 1 秒，服务关起来能快一些。
     LOG_VERBOSE("watchdog main loop sleeping");
     Arch::sleep(0.1);
   }
@@ -407,7 +407,7 @@ void MSWindowsWatchdog::startProcess()
     ZeroMemory(&sa, sizeof(SECURITY_ATTRIBUTES));
     HANDLE userToken = getUserToken(&sa, m_elevateProcess);
 
-    // set UIAccess to fix Windows 8 GUI interaction
+    // 设 UIAccess，修 Windows 8 上的 GUI 交互
     DWORD uiAccess = 1;
     SetTokenInformation(userToken, TokenUIAccess, &uiAccess, sizeof(DWORD));
 
@@ -455,15 +455,14 @@ void MSWindowsWatchdog::outputLoop(const void *)
   BYTE raw[kBufSize];
   DWORD bytesRead = 0;
 
-  // Warning: Manual decoding while we still use Win32 APIs for process launching and output reading.
-  // Using a byte decoder should help to prevent mojibake when we get a partial UTF-8 sequence in a read chunk.
-  // In future when we move to Qt process APIs, this can all be simplified.
+  // 警告：只要启动进程、读输出还在用 Win32 API，这里就得手动解码。
+  // 用字节解码器可以避免一个读块里出现半个 UTF-8 序列时输出乱码。
+  // 将来换到 Qt 进程 API 之后，这一坨都能简化掉。
   QStringDecoder decoder(QStringDecoder::Utf8);
 
-  // Buffer a partial line across reads: a 4KB read can split a log line, and
-  // writing every chunk straight to the file log produced fragments.  The
-  // file log outputter appends its own newline, so only complete lines are
-  // handed over.
+  // 把读出来不到一整行的内容攒起来：一次 4KB 的读可能把一行日志切成两半，
+  // 每块都直接写文件日志的话就会出来一堆碎片。文件日志输出器会自己补换行，
+  // 所以只把完整的行交出去。
   QString pending;
   const auto writeCompleteLines = [this](QString text) {
     int newline = -1;
@@ -489,8 +488,8 @@ void MSWindowsWatchdog::outputLoop(const void *)
         LOG_WARN("could not read from output pipe, error: %s", windowsErrorToString(err).c_str());
       }
 
-      // Retry immediately when nothing to read or we get a transient error like ERROR_NO_DATA (pipe is non-blocking).
-      // A short poll keeps the log latency low without busy-spinning.
+      // 没东西可读，或者碰到 ERROR_NO_DATA 这种临时错误（管道是非阻塞的）就立刻重试。
+      // 短轮询既压低日志延迟，又不至于空转。
       Arch::sleep(0.02);
       continue;
     }
@@ -499,14 +498,14 @@ void MSWindowsWatchdog::outputLoop(const void *)
         decoder.decode(QByteArray::fromRawData(reinterpret_cast<const char *>(raw), int(bytesRead)));
 
     if (m_foreground) {
-      // Doesn't add it's own newlines, so use the original ones from the process output.
+      // 它自己不补换行，就用进程输出里原本的换行。
       ::OutputDebugString(decoded.toStdWString().c_str());
     }
 
     pending = writeCompleteLines(pending + decoded);
   }
 
-  // flush a trailing partial line when the loop stops
+  // 循环停下时，把尾巴上攒的半行冲出去
   if (!pending.isEmpty()) {
     m_fileLogOutputter.write(LogLevel::Level::Print, pending);
   }
@@ -518,7 +517,7 @@ void MSWindowsWatchdog::shutdownExistingProcesses()
 
   const auto kAllProcesses = 0;
 
-  // first we need to take a snapshot of the running processes
+  // 先给正在跑的进程拍个快照
   MSWindowsHandle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, kAllProcesses));
   if (snapshot.get() == INVALID_HANDLE_VALUE) {
     LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "could not get process snapshot"));
@@ -528,15 +527,15 @@ void MSWindowsWatchdog::shutdownExistingProcesses()
   PROCESSENTRY32 entry;
   entry.dwSize = sizeof(PROCESSENTRY32);
 
-  // get the first process, and if we can't do that then it's
-  // unlikely we can go any further
+  // 拿第一个进程；这都拿不到的话，
+  // 后面基本也没戏了
   BOOL gotEntry = Process32First(snapshot.get(), &entry);
   if (!gotEntry) {
     LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "could not get first process entry"));
     throw std::runtime_error(windowsErrorToString(GetLastError()));
   }
 
-  // now just iterate until we can find winlogon.exe pid
+  // 接下来就一个个翻，找到目标为止
   while (gotEntry) {
 
     if (HANDLE handle = openProcessForKill(entry); handle != nullptr) {
@@ -545,14 +544,14 @@ void MSWindowsWatchdog::shutdownExistingProcesses()
       CloseHandle(handle);
     }
 
-    // now move on to the next entry (if we're not at the end)
+    // 然后看下一个条目（没到头的话）
     gotEntry = Process32Next(snapshot.get(), &entry);
     if (!gotEntry) {
 
       DWORD err = GetLastError();
       if (err != ERROR_NO_MORE_FILES) {
 
-        // only worry about error if it's not the end of the snapshot
+        // 只要不是快照读完了，这个错才需要管
         LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "could not get next process entry"));
         throw std::runtime_error(windowsErrorToString(GetLastError()));
       }
@@ -570,8 +569,7 @@ MSWindowsWatchdog::ProcessState MSWindowsWatchdog::handleStartError(const std::s
     LOG_CRIT(QT_TRANSLATE_NOOP("EngineLogMessages", "daemon failed to start process, unknown error"));
   }
 
-  // After consecutive failures, slow down the retry rate exponentially:
-  // 1s, 2s, 4s, ... capped at 60s.
+  // 连续失败后，指数放慢重试节奏：1 秒、2 秒、4 秒……封顶 60 秒。
   if (m_startFailures > 1) {
     const auto delaySeconds = synergy::windows::restartDelaySeconds(static_cast<unsigned>(m_startFailures));
     m_nextStartTime = Arch::time() + delaySeconds;
@@ -617,8 +615,8 @@ void MSWindowsWatchdog::initOutputReadPipe()
     throw std::runtime_error(windowsErrorToString(GetLastError()));
   }
 
-  // Set the pipe to non-blocking mode, which allows us to stop the output reader thread immediately
-  // in order to speed up the shutdown process when the Windows service needs to stop.
+  // 把管道设成非阻塞模式，这样 Windows 服务要停的时候，
+  // 输出读线程能立刻停下来，加快关闭流程。
   if (DWORD mode = PIPE_NOWAIT; !SetNamedPipeHandleState(m_outputReadPipe, &mode, nullptr, nullptr)) {
     LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "could not set pipe to non-blocking mode"));
     const auto err = GetLastError();
@@ -632,11 +630,10 @@ void MSWindowsWatchdog::initOutputReadPipe()
 
 void MSWindowsWatchdog::initSasFunc()
 {
-  // the SendSAS function is used to send a sas (secure attention sequence) to the
-  // winlogon process. this is used to switch to the login screen.
-  // Load only from System32: resolving the bare name would also search the
-  // application and current directories, which a low-privilege user may be
-  // able to write to when the install location is not protected.
+  // SendSAS 函数用来给 winlogon 进程发一个 SAS（安全注意序列），
+  // 目的是切到登录界面。只从 System32 加载：直接给个裸名字的话，
+  // 应用目录和当前目录也会被搜索，安装位置没受保护时，
+  // 低权限用户可能有机会往那里写文件。
   HINSTANCE sasLib = LoadLibraryExW(L"sas.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
   if (!sasLib) {
     LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "could not load sas.dll"));
@@ -668,9 +665,9 @@ void MSWindowsWatchdog::sasLoop(const void *) // NOSONAR - Thread entry point si
       continue;
     }
 
-    // Create an event so that other processes can tell the daemon to call the `SendSAS` function.
-    // Restricted to SYSTEM and Administrators: only an elevated core may set it, and a
-    // low-privilege process cannot pre-create the name and trick the daemon into signalling.
+    // 建一个事件，其它进程就能叫守护服务去调 `SendSAS` 函数。
+    // 只允许 SYSTEM 和管理员组：只有提权后的核心能设它，
+    // 低权限进程没法抢先把这个名字占掉、骗守护服务去发信号。
     MSWindowsHandle sendSasEvent(
         ArchMiscWindows::createProtectedGlobalEvent(
             LPCWSTR(kSendSasEventName), FALSE, FALSE, L"D:P(A;;GA;;;SY)(A;;GA;;;BA)"
@@ -682,10 +679,10 @@ void MSWindowsWatchdog::sasLoop(const void *) // NOSONAR - Thread entry point si
       continue;
     }
 
-    // Wait for the Core client to tell the daemon to call the `SendSAS` function.
+    // 等核心客户端叫守护服务去调 `SendSAS` 函数。
     if (WaitForSingleObject(sendSasEvent.get(), 1000) == WAIT_OBJECT_0) {
 
-      // The SoftwareSASGeneration registry key must be set for this to work:
+      // 这要能生效，必须先设 SoftwareSASGeneration 注册表键：
       //   Set-ItemProperty -Path HKLM:Software\Microsoft\Windows\CurrentVersion\Policies\System
       //     -Name SoftwareSASGeneration -Value 1
       LOG_DEBUG("calling SendSAS to simulate ctrl+alt+del");

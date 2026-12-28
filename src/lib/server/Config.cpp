@@ -31,20 +31,20 @@ namespace synergy::server {
 
 Config::Config(IEventQueue *events) : m_inputFilter(events), m_events(events)
 {
-  // do nothing
+  // 什么都不做
 }
 
 bool Config::addScreen(const std::string &name)
 {
-  // alias name must not exist
+  // 别名不能已存在
   if (m_nameToCanonicalName.contains(name)) {
     return false;
   }
 
-  // add cell
+  // 加格子
   m_map.insert(std::make_pair(name, Cell()));
 
-  // add name
+  // 加名字
   m_nameToCanonicalName.insert(std::make_pair(name, name));
 
   return true;
@@ -52,35 +52,35 @@ bool Config::addScreen(const std::string &name)
 
 bool Config::renameScreen(const std::string &oldName, const std::string &newName)
 {
-  // get canonical name and find cell
+  // 取规范名并找到格子
   std::string oldCanonical = getCanonicalName(oldName);
   CellMap::iterator index = m_map.find(oldCanonical);
   if (index == m_map.end()) {
     return false;
   }
 
-  // accept if names are equal but replace with new name to maintain
-  // case.  otherwise, the new name must not exist.
+  // 名字相同（忽略大小写）也接受，但要用新名字替换以保留大小写。
+  // 否则的话，新名字必须不存在。
   if (!CaselessCmp::equal(oldName, newName) && m_nameToCanonicalName.contains(newName)) {
     return false;
   }
 
-  // update cell
+  // 更新格子
   Cell tmpCell = index->second;
   m_map.erase(index);
   m_map.insert(std::make_pair(newName, tmpCell));
 
-  // update name
+  // 更新名字
   m_nameToCanonicalName.erase(oldCanonical);
   m_nameToCanonicalName.insert(std::make_pair(newName, newName));
 
-  // update connections
+  // 更新连接
   Name oldNameObj(this, oldName);
   for (index = m_map.begin(); index != m_map.end(); ++index) {
     index->second.rename(oldNameObj, newName);
   }
 
-  // update alias targets
+  // 更新别名指向的目标
   if (CaselessCmp::equal(oldName, oldCanonical)) {
     for (auto iter = m_nameToCanonicalName.begin(); iter != m_nameToCanonicalName.end(); ++iter) {
       if (CaselessCmp::equal(iter->second, oldCanonical)) {
@@ -101,16 +101,16 @@ void Config::removeScreen(const std::string &name)
     return;
   }
 
-  // remove from map
+  // 从映射里删掉
   m_map.erase(index);
 
-  // disconnect
+  // 断开连接
   Name nameObj(this, name);
   for (index = m_map.begin(); index != m_map.end(); ++index) {
     index->second.remove(nameObj);
   }
 
-  // remove aliases (and canonical name)
+  // 删掉别名（连同规范名）
   for (auto iter = m_nameToCanonicalName.begin(); iter != m_nameToCanonicalName.end();) {
     if (iter->second == canonical) {
       m_nameToCanonicalName.erase(iter++);
@@ -133,13 +133,13 @@ bool Config::addAlias(const std::string &canonical, const std::string &alias)
     return false;
   }
 
-  // canonical name must be known
+  // 规范名必须是已知的
   const auto screen = m_map.find(canonical);
   if (screen == m_map.end()) {
     return false;
   }
 
-  // insert alias
+  // 插入别名
   m_nameToCanonicalName.insert(std::make_pair(alias, screen->first));
 
   return true;
@@ -147,18 +147,18 @@ bool Config::addAlias(const std::string &canonical, const std::string &alias)
 
 bool Config::removeAlias(const std::string &alias)
 {
-  // must not be a canonical name
+  // 不能是规范名
   if (m_map.contains(alias)) {
     return false;
   }
 
-  // find alias
+  // 找别名
   NameMap::iterator index = m_nameToCanonicalName.find(alias);
   if (index == m_nameToCanonicalName.end()) {
     return false;
   }
 
-  // remove alias
+  // 删别名
   m_nameToCanonicalName.erase(index);
 
   return true;
@@ -166,14 +166,14 @@ bool Config::removeAlias(const std::string &alias)
 
 bool Config::removeAliases(const std::string &canonical)
 {
-  // must be a canonical name
+  // 必须是规范名
   const auto screen = m_map.find(canonical);
   if (screen == m_map.end()) {
     return false;
   }
   const auto &canonicalName = screen->first;
 
-  // find and removing matching aliases
+  // 找出并删掉匹配的别名
   for (auto index = m_nameToCanonicalName.begin(); index != m_nameToCanonicalName.end();) {
     if (index->second == canonicalName && index->first != canonicalName) {
       m_nameToCanonicalName.erase(index++);
@@ -187,10 +187,10 @@ bool Config::removeAliases(const std::string &canonical)
 
 void Config::removeAllAliases()
 {
-  // remove all names
+  // 把名字全清掉
   m_nameToCanonicalName.clear();
 
-  // put the canonical names back in
+  // 把规范名加回去
   for (auto index = m_map.begin(); index != m_map.end(); ++index) {
     m_nameToCanonicalName.insert(std::make_pair(index->first, index->first));
   }
@@ -203,13 +203,13 @@ bool Config::connect(
 {
   assert(srcSide >= Direction::FirstDirection && srcSide <= Direction::LastDirection);
 
-  // find source cell
+  // 找源格子
   CellMap::iterator index = m_map.find(getCanonicalName(srcName));
   if (index == m_map.end()) {
     return false;
   }
 
-  // add link
+  // 加连接
   CellEdge srcEdge(srcSide, Interval(srcStart, srcEnd));
   CellEdge dstEdge(dstName, srcSide, Interval(dstStart, dstEnd));
   return index->second.add(srcEdge, dstEdge);
@@ -219,13 +219,13 @@ bool Config::disconnect(const std::string &srcName, Direction srcSide)
 {
   assert(srcSide >= Direction::FirstDirection && srcSide <= Direction::LastDirection);
 
-  // find source cell
+  // 找源格子
   CellMap::iterator index = m_map.find(srcName);
   if (index == m_map.end()) {
     return false;
   }
 
-  // disconnect side
+  // 断开这一边
   index->second.remove(srcSide);
 
   return true;
@@ -235,13 +235,13 @@ bool Config::disconnect(const std::string &srcName, Direction srcSide, float pos
 {
   assert(srcSide >= Direction::FirstDirection && srcSide <= Direction::LastDirection);
 
-  // find source cell
+  // 找源格子
   CellMap::iterator index = m_map.find(srcName);
   if (index == m_map.end()) {
     return false;
   }
 
-  // disconnect side
+  // 断开这一边
   index->second.remove(srcSide, position);
 
   return true;
@@ -254,7 +254,7 @@ void Config::setSynergyAddress(const NetworkAddress &addr)
 
 bool Config::addOption(const std::string &name, OptionID option, OptionValue value)
 {
-  // find options
+  // 找选项
   ScreenOptions *options = nullptr;
   if (name.empty()) {
     options = &m_globalOptions;
@@ -268,14 +268,14 @@ bool Config::addOption(const std::string &name, OptionID option, OptionValue val
     return false;
   }
 
-  // add option
+  // 加选项
   options->insert(std::make_pair(option, value));
   return true;
 }
 
 bool Config::removeOption(const std::string &name, OptionID option)
 {
-  // find options
+  // 找选项
   ScreenOptions *options = nullptr;
   if (name.empty()) {
     options = &m_globalOptions;
@@ -289,14 +289,14 @@ bool Config::removeOption(const std::string &name, OptionID option)
     return false;
   }
 
-  // remove option
+  // 删选项
   options->erase(option);
   return true;
 }
 
 bool Config::removeOptions(const std::string &name)
 {
-  // find options
+  // 找选项
   ScreenOptions *options = nullptr;
   if (name.empty()) {
     options = &m_globalOptions;
@@ -310,16 +310,15 @@ bool Config::removeOptions(const std::string &name)
     return false;
   }
 
-  // remove options
+  // 删全部选项
   options->clear();
   return true;
 }
 
 bool Config::isValidScreenName(const std::string &name) const
 {
-  // Match the name characters accepted by the GUI.
-  // There is no length cap for external names, and a trailing dot remains valid
-  // for legacy configurations.
+  // 和 GUI 接受的字符保持一致。
+  // 外部名字不限长度，结尾带点的写法在老配置里依然合法。
   return !name.empty() && name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-") ==
                               std::string::npos;
 }
@@ -368,25 +367,25 @@ std::string Config::getNeighbor(const std::string &srcName, Direction srcSide, f
 {
   assert(srcSide >= Direction::FirstDirection && srcSide <= Direction::LastDirection);
 
-  // find source cell
+  // 找源格子
   CellMap::const_iterator index = m_map.find(getCanonicalName(srcName));
   if (index == m_map.end()) {
     return std::string();
   }
 
-  // find edge
+  // 找边
   const CellEdge *srcEdge;
   const CellEdge *dstEdge;
   if (!index->second.getLink(srcSide, position, srcEdge, dstEdge)) {
-    // no neighbor
+    // 没邻居
     return "";
   } else {
-    // compute position on neighbor
+    // 算邻居上的对应位置
     if (positionOut != nullptr) {
       *positionOut = dstEdge->inverseTransform(srcEdge->transform(position));
     }
 
-    // return neighbor's name
+    // 返回邻居名字
     return getCanonicalName(dstEdge->getName());
   }
 }
@@ -400,7 +399,7 @@ bool Config::hasNeighbor(const std::string &srcName, Direction srcSide, float st
 {
   assert(srcSide >= Direction::FirstDirection && srcSide <= Direction::LastDirection);
 
-  // find source cell
+  // 找源格子
   CellMap::const_iterator index = m_map.find(getCanonicalName(srcName));
   if (index == m_map.end()) {
     return false;
@@ -430,7 +429,7 @@ const NetworkAddress &Config::getSynergyAddress() const
 
 const Config::ScreenOptions *Config::getOptions(const std::string &name) const
 {
-  // find options
+  // 找选项
   const ScreenOptions *options = nullptr;
   if (name.empty()) {
     options = &m_globalOptions;
@@ -441,7 +440,7 @@ const Config::ScreenOptions *Config::getOptions(const std::string &name) const
     }
   }
 
-  // return options
+  // 返回选项
   return options;
 }
 
@@ -462,19 +461,19 @@ bool Config::operator==(const Config &x) const
     return false;
   }
 
-  // compare global options
+  // 比较全局选项
   if (m_globalOptions != x.m_globalOptions) {
     return false;
   }
 
   auto index2map = x.m_map.cbegin();
   for (auto const &index1 : m_map) {
-    // compare names
+    // 比较名字
     if (!CaselessCmp::equal(index1.first, index2map->first)) {
       return false;
     }
 
-    // compare cells
+    // 比较格子
     if (index1.second != index2map->second) {
       return false;
     }
@@ -484,7 +483,7 @@ bool Config::operator==(const Config &x) const
   auto index2 = x.m_nameToCanonicalName.cbegin();
   for (auto const &index1 : m_nameToCanonicalName) {
     if (index2 == x.m_nameToCanonicalName.cend()) {
-      return false; // second source ended
+      return false; // 第二个已经到头
     }
     if (!CaselessCmp::equal(index1.first, index2->first) || !CaselessCmp::equal(index1.second, index2->second)) {
       return false;
@@ -492,7 +491,7 @@ bool Config::operator==(const Config &x) const
     ++index2;
   }
 
-  // compare input filters
+  // 比较输入过滤器
   if (m_inputFilter != x.m_inputFilter) {
     return false;
   }
@@ -507,7 +506,7 @@ const char *Config::dirName(Direction dir)
   const auto index = static_cast<int>(dir) - static_cast<int>(Direction::FirstDirection);
   assert(index >= 0 && index < static_cast<int>(sizeof(s_name) / sizeof(s_name[0])));
 
-  // defensive: a release build has no assert, and a bad index would read past the table
+  // 防御性检查：release 版没有 assert，坏的索引会读到表外
   if (index < 0 || index >= static_cast<int>(sizeof(s_name) / sizeof(s_name[0]))) {
     return "invalid";
   }

@@ -111,8 +111,8 @@ std::wstring windowsConsoleUserSid()
 
 QString windowsInstallRoot()
 {
-  // The core's command line parser can read settings before QApplication exists.
-  // Resolve the executable from Win32 so the result does not depend on Qt startup.
+  // 核心的命令行解析器可能在 QApplication 创建前读取设置。
+  // 通过 Win32 获取可执行文件路径，避免依赖 Qt 启动。
   static const auto root = []() -> QString {
     constexpr DWORD maxPathLength = 32768;
     std::wstring path(maxPathLength, L'\0');

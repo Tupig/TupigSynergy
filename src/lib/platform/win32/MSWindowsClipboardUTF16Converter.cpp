@@ -20,13 +20,13 @@ UINT MSWindowsClipboardUTF16Converter::getWin32Format() const
 
 std::string MSWindowsClipboardUTF16Converter::doFromIClipboard(const std::string &data) const
 {
-  // convert and add nul terminator
+  // 转换并加上空字符结束符。
   return Unicode::UTF8ToUTF16(data).append(sizeof(wchar_t), 0);
 }
 
 std::string MSWindowsClipboardUTF16Converter::doToIClipboard(const std::string &data) const
 {
-  // convert and strip nul terminator
+  // 转换并去掉空字符结束符。
   std::string dst = Unicode::UTF16ToUTF8(data);
   std::string::size_type n = dst.find('\0');
   if (n != std::string::npos) {

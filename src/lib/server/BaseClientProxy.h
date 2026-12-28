@@ -13,12 +13,12 @@ namespace synergy {
 class IStream;
 }
 
-//! Generic proxy for client or primary
+//! 客户端或主屏的通用代理
 class BaseClientProxy : public IClient
 {
 public:
   /*!
-  \c name is the name of the client.
+  \c name 是客户端的名称。
   */
   explicit BaseClientProxy(const std::string &name);
   ~BaseClientProxy() override = default;
@@ -26,9 +26,9 @@ public:
   //! @name manipulators
   //@{
 
-  //! Save cursor position
+  //! 保存光标位置
   /*!
-  Save the position of the cursor when jumping from client.
+  保存从客户端跳转时的光标位置。
   */
   void setJumpCursorPos(int32_t x, int32_t y);
 
@@ -36,15 +36,15 @@ public:
   //! @name accessors
   //@{
 
-  //! Get cursor position
+  //! 获取光标位置
   /*!
-  Get the position of the cursor when last jumping from client.
+  获取上次从客户端跳转时的光标位置。
   */
   void getJumpCursorPos(int32_t &x, int32_t &y) const;
 
-  //! Get cursor position
+  //! 获取光标位置
   /*!
-  Return if this proxy is for client or primary.
+  返回此代理对应的是客户端还是主屏。
   */
   virtual bool isPrimary() const
   {

@@ -20,9 +20,9 @@ class EventQueueTimer;
 class MSWindowsDesks;
 class IEventQueue;
 
-//! Microsoft Windows key mapper
+//! Microsoft Windows 的按键映射器
 /*!
-This class maps KeyIDs to keystrokes.
+这个类把 KeyID 映射成按键动作。
 */
 class MSWindowsKeyState : public KeyState
 {
@@ -37,103 +37,94 @@ public:
   );
   virtual ~MSWindowsKeyState();
 
-  //! @name manipulators
+  //! @name 修改器
   //@{
 
-  //! Handle screen disabling
+  //! 处理屏幕停用
   /*!
-  Called when screen is disabled.  This is needed to deal with platform
-  brokenness.
+  屏幕停用时调用。处理平台的各种坑要用到它。
   */
   void disable();
 
-  //! Set the active keyboard layout
+  //! 设置活动键盘布局
   /*!
-  Uses \p keyLayout when querying the keyboard.
+  查询键盘时使用 \p keyLayout。
   */
   void setKeyLayout(HKL keyLayout);
 
-  //! Test and set autorepeat state
+  //! 测试并设置连击状态
   /*!
-  Returns true if the given button is autorepeating and updates internal
-  state.
+  给定键正在自动连击（autorepeat：按住不放系统自动重复发键）就返回 true，
+  并更新内部状态。
   */
   bool testAutoRepeat(bool press, bool isRepeat, KeyButton);
 
-  //! Remember modifier state
+  //! 记住修饰键状态
   /*!
-  Records the current non-toggle modifier state.
+  记下当前的非切换型修饰键状态。
   */
   void saveModifiers();
 
-  //! Set effective modifier state
+  //! 设置生效的修饰键状态
   /*!
-  Temporarily sets the non-toggle modifier state to those saved by the
-  last call to \c saveModifiers if \p enable is \c true.  Restores the
-  modifier state to the current modifier state if \p enable is \c false.
-  This is for synthesizing keystrokes on the primary screen when the
-  cursor is on a secondary screen.  When on a secondary screen we capture
-  all non-toggle modifier state, track the state internally and do not
-  pass it on.  So if Alt+F1 synthesizes Alt+X we need to synthesize
-  not just X but also Alt, despite the fact that our internal modifier
-  state indicates Alt is down, because local apps never saw the Alt down
-  event.
+  \p enable 为 \c true 时，把非切换型修饰键状态临时换成上一次
+  \c saveModifiers 存下来的状态；为 \c false 时恢复成当前状态。
+  这是给「光标在副屏上、要在主屏合成按键」用的。光标在副屏上时，
+  我们捕获所有非切换型修饰键状态，只在内部跟踪、不下发。于是
+  假如 Alt+F1 要合成 Alt+X，我们不能只合成 X，还得连 Alt 一起合成——
+  尽管内部修饰键状态显示 Alt 按着，但本地应用根本没收到过
+  Alt 按下的事件。
   */
   void useSavedModifiers(bool enable);
 
   //@}
-  //! @name accessors
+  //! @name 访问器
   //@{
 
-  //! Map a virtual key to a button
+  //! 虚拟键码映射成按钮
   /*!
-  Returns the button for the \p virtualKey.
+  返回 \p virtualKey 对应的按钮。
   */
   KeyButton virtualKeyToButton(UINT virtualKey) const;
 
   //! The two-character language code used by the sharing protocol, if available.
   static std::string languageForLayout(HKL layout);
 
-  //! Map key event to a key
+  //! 把按键事件映射成按键
   /*!
-  Converts a key event into a KeyID and the shadow modifier state
-  to a modifier mask.
+  把按键事件转成 KeyID，并把影子修饰键状态转成修饰键掩码。
   */
   KeyID mapKeyFromEvent(WPARAM charAndVirtKey, LPARAM info, KeyModifierMask *maskOut) const;
 
-  //! Check if keyboard groups have changed
+  //! 检查键盘分组有没有变化
   /*!
-  Returns true iff the number or order of the keyboard groups have
-  changed since the last call to updateKeys().
+  上一次 updateKeys() 之后，键盘分组的数量或顺序变了才返回 true。
   */
   bool didGroupsChange() const;
 
-  //! Map key to virtual key
+  //! 按键映射成虚拟键码
   /*!
-  Returns the virtual key for key \p key or 0 if there's no such virtual
-  key.
+  返回 \p key 对应的虚拟键码，没有就返回 0。
   */
   UINT mapKeyToVirtualKey(KeyID key) const;
 
-  //! Map virtual key and button to KeyID
+  //! 虚拟键码加按钮映射成 KeyID
   /*!
-  Returns the KeyID for virtual key \p virtualKey and button \p button
-  (button should include the extended key bit), or kKeyNone if there is
-  no such key.
+  返回虚拟键码 \p virtualKey 加按钮 \p button（button 要带上扩展键位）
+  对应的 KeyID，没有这个键就返回 kKeyNone。
   */
   KeyID getKeyID(UINT virtualKey, KeyButton button) const;
 
-  //! Map button to virtual key
+  //! 按钮映射成虚拟键码
   /*!
-  Returns the virtual key for button \p button
-  (button should include the extended key bit), or kKeyNone if there is
-  no such key.
+  返回按钮 \p button（要带上扩展键位）对应的虚拟键码，
+  没有这个键就返回 kKeyNone。
   */
   UINT mapButtonToVirtualKey(KeyButton button) const;
 
   //@}
 
-  // IKeyState overrides
+  // IKeyState 接口实现
   void fakeKeyDown(KeyID id, KeyModifierMask mask, KeyButton button, const std::string &lang) override;
   bool fakeKeyRepeat(KeyID id, KeyModifierMask mask, int32_t count, KeyButton button, const std::string &lang) override;
   bool fakeCtrlAltDel() override;
@@ -141,13 +132,13 @@ public:
   int32_t pollActiveGroup() const override;
   void pollPressedKeys(KeyButtonSet &pressedKeys) const override;
 
-  // KeyState overrides
+  // KeyState 接口实现
   void onKey(KeyButton button, bool down, KeyModifierMask newState) override;
   void sendKeyEvent(
       void *target, bool press, bool isAutoRepeat, KeyID key, KeyModifierMask mask, int32_t count, KeyButton button
   ) override;
 
-  // Unit test accessors
+  // 单元测试用的访问器
   KeyButton getLastDown() const
   {
     return m_lastDown;
@@ -166,7 +157,7 @@ public:
   }
 
 protected:
-  // KeyState overrides
+  // KeyState 接口实现
   void getKeyMap(synergy::KeyMap &keyMap) override;
   void fakeKey(const Keystroke &keystroke) override;
   KeyModifierMask &getActiveModifiersRValue() override;
@@ -200,25 +191,24 @@ private:
   KeyToVKMap m_keyToVKMap;
   IEventQueue *m_events;
 
-  // the timer used to check for fixing key state
+  // 用来检查并修正按键状态的定时器
   EventQueueTimer *m_fixTimer;
 
-  // the groups (keyboard layouts)
+  // 分组（也就是键盘布局）
   GroupList m_groups;
   GroupMap m_groupMap;
 
-  // the last button that we generated a key down event for.  this
-  // is zero if the last key event was a key up.  we use this to
-  // synthesize key repeats since the low level keyboard hook can't
-  // tell us if an event is a key repeat.
+  // 我们最后一次发出按下事件的那个按钮。如果最后一个按键事件
+  // 是松开，它就是 0。低层键盘钩子分辨不出事件是不是连击，
+  // 所以我们靠它来合成连击。
   KeyButton m_lastDown;
 
-  // modifier tracking
+  // 修饰键跟踪
   bool m_useSavedModifiers;
   KeyModifierMask m_savedModifiers;
   KeyModifierMask m_originalSavedModifiers;
 
-  // pointer to ToUnicodeEx.  on win95 family this will be nullptr.
+  // 指向 ToUnicodeEx。win95 家族上它是 nullptr。
   typedef int(WINAPI *ToUnicodeEx_t)(
       UINT wVirtKey, UINT wScanCode, PBYTE lpKeyState, LPWSTR pwszBuff, int cchBuff, UINT wFlags, HKL dwhkl
   );

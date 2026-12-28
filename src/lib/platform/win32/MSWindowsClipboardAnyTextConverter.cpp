@@ -21,14 +21,14 @@ IClipboard::Format MSWindowsClipboardAnyTextConverter::getFormat() const
 HANDLE
 MSWindowsClipboardAnyTextConverter::fromIClipboard(const std::string &data) const
 {
-  // convert linefeeds and then convert to desired encoding
+  // 先转换换行符，再转换成目标编码。
   std::string text = doFromIClipboard(synergy::string::convertLinefeedsFromLf(data, "\r\n"));
   uint32_t size = (uint32_t)text.size();
 
-  // copy to memory handle
+  // 复制到内存句柄。
   HGLOBAL gData = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, size);
   if (gData != nullptr) {
-    // get a pointer to the allocated memory
+    // 取得已分配内存的指针。
     char *dst = (char *)GlobalLock(gData);
     if (dst != nullptr) {
       memcpy(dst, text.data(), size);
@@ -44,19 +44,19 @@ MSWindowsClipboardAnyTextConverter::fromIClipboard(const std::string &data) cons
 
 std::string MSWindowsClipboardAnyTextConverter::toIClipboard(HANDLE data) const
 {
-  // get datator
+  // 取得 data 指针。
   const char *src = (const char *)GlobalLock(data);
   uint32_t srcSize = (uint32_t)GlobalSize(data);
   if (src == nullptr || srcSize <= 1) {
     return std::string();
   }
 
-  // convert text
+  // 转换文本。
   std::string text = doToIClipboard(std::string(src, srcSize));
 
-  // release handle
+  // 释放句柄。
   GlobalUnlock(data);
 
-  // the shared clipboard uses LF line endings
+  // 共享剪贴板使用 LF 换行。
   return synergy::string::convertLinefeedsToLf(text);
 }

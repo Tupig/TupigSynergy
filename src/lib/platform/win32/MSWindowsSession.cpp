@@ -19,7 +19,7 @@ MSWindowsSession::MSWindowsSession() : m_activeSessionId(static_cast<DWORD>(-1))
 
 bool MSWindowsSession::isProcessInSession(const wchar_t *name, PHANDLE process = nullptr)
 {
-  // first we need to take a snapshot of the running processes
+  // 先给正在运行的进程拍个快照。
   MSWindowsHandle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
   if (snapshot.get() == INVALID_HANDLE_VALUE) {
     LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "could not get process snapshot"));
@@ -29,40 +29,38 @@ bool MSWindowsSession::isProcessInSession(const wchar_t *name, PHANDLE process =
   PROCESSENTRY32 entry;
   entry.dwSize = sizeof(PROCESSENTRY32);
 
-  // get the first process, and if we can't do that then it's
-  // unlikely we can go any further
+  // 取第一个进程；连这一步都失败的话，后面基本也走不下去。
   BOOL gotEntry = Process32First(snapshot.get(), &entry);
   if (!gotEntry) {
     LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "could not get first process entry"));
     throw std::runtime_error(windowsErrorToString(GetLastError()));
   }
 
-  // used to record process names for debug info
+  // 用来记录进程名，便于调试。
   std::list<std::wstring> nameList;
 
-  // now just iterate until we can find winlogon.exe pid
+  // 一直遍历，直到找到 winlogon.exe 的 pid。
   DWORD pid = 0;
   while (gotEntry) {
 
-    // make sure we're not checking the system process
+    // 别去检查系统进程。
     if (entry.th32ProcessID != 0) {
 
       DWORD processSessionId;
       BOOL pidToSidRet = ProcessIdToSessionId(entry.th32ProcessID, &processSessionId);
 
       if (!pidToSidRet) {
-        // if we can not acquire session associated with a specified process,
-        // simply ignore it
+        // 拿不到某个进程关联的会话，直接跳过就行。
         LOG_VERBOSE(
             "could not get session id for process: %i %s, code=%i", entry.th32ProcessID, entry.szExeFile, GetLastError()
         );
         gotEntry = nextProcessEntry(snapshot.get(), &entry);
         continue;
       } else {
-        // only pay attention to processes in the active session
+        // 只关注活动会话里的进程。
         if (processSessionId == m_activeSessionId) {
 
-          // store the names so we can record them for debug
+          // 存下进程名，便于调试时记录。
           nameList.push_back(entry.szExeFile);
 
           if (_wcsicmp(entry.szExeFile, name) == 0) {
@@ -72,7 +70,7 @@ bool MSWindowsSession::isProcessInSession(const wchar_t *name, PHANDLE process =
       }
     }
 
-    // now move on to the next entry (if we're not at the end)
+    // 还没到末尾就继续处理下一项。
     gotEntry = nextProcessEntry(snapshot.get(), &entry);
   }
 
@@ -86,7 +84,7 @@ bool MSWindowsSession::isProcessInSession(const wchar_t *name, PHANDLE process =
 
   if (pid) {
     if (process != nullptr) {
-      // now get the process, which we'll use to get the process token.
+      // 取得进程，后面用它获取进程令牌。
       LOG_DEBUG("found %s in session %i", name, m_activeSessionId);
       *process = OpenProcess(MAXIMUM_ALLOWED, FALSE, pid);
       if (*process == nullptr) {
@@ -136,10 +134,9 @@ void MSWindowsSession::updateActiveSession()
 
 BOOL MSWindowsSession::nextProcessEntry(HANDLE snapshot, LPPROCESSENTRY32 entry)
 {
-  // TODO: issue S3-2021
-  // resetting the error state here is acceptable, but having to do so indicates
-  // that a different win32 function call has failed beforehand. we should
-  // always check for errors after each win32 function call.
+  // TODO: 问题 S3-2021
+  // 在这里重置错误状态可以接受，但必须这么做说明之前有别的 win32 函数调用失败。
+  // 每次调用 win32 函数后都应该检查错误。
   SetLastError(0);
 
   BOOL gotEntry = Process32Next(snapshot, entry);
@@ -147,8 +144,8 @@ BOOL MSWindowsSession::nextProcessEntry(HANDLE snapshot, LPPROCESSENTRY32 entry)
 
     DWORD err = GetLastError();
 
-    // only throw if it's not the end of the snapshot, if not the 'no more
-    // files' error then it's probably something serious.
+    // 只有没到快照末尾时才抛出异常；如果不是“没有更多文件”的错误，
+    // 问题可能比较严重。
     if (err != ERROR_NO_MORE_FILES) {
       LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "could not get next process entry"));
       throw std::runtime_error(windowsErrorToString(GetLastError()));

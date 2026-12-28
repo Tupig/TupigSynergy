@@ -25,7 +25,7 @@
 
 MSWindowsScreenSaver::MSWindowsScreenSaver()
 {
-  // check if screen saver is enabled
+  // 看屏保有没有启用
   SystemParametersInfo(SPI_GETSCREENSAVEACTIVE, 0, &m_wasEnabled, 0);
 }
 
@@ -36,34 +36,27 @@ MSWindowsScreenSaver::~MSWindowsScreenSaver()
 
 bool MSWindowsScreenSaver::checkStarted(UINT msg, WPARAM wParam, LPARAM lParam)
 {
-  // if already started then say it didn't just start
+  // 已经启动的话，就报告它不是刚启动
   if (m_active) {
     return false;
   }
 
-  // screen saver may have started.  look for it and get
-  // the process.  if we can't find it then assume it
-  // didn't really start.  we wait a moment before
-  // looking to give the screen saver a chance to start.
-  // this shouldn't be a problem since we only get here
-  // if the screen saver wants to kick in, meaning that
-  // the system is idle or the user deliberately started
-  // the screen saver.
+  // 屏保可能启动了。去找它、拿进程；找不到就当它没真启动。
+  // 找之前先等一会儿，给屏保一点启动时间。这应该不成问题，
+  // 因为只有屏保想启动时才会走到这里——也就是说系统正闲着，
+  // 或者用户主动开了屏保。
   Sleep(250);
 
-  // set parameters common to all screen saver handling
+  // 设好所有屏保处理共用的参数
   m_threadID = GetCurrentThreadId();
   m_msg = msg;
   m_wParam = wParam;
   m_lParam = lParam;
 
-  // on the windows nt family we wait for the desktop to
-  // change until it's neither the Screen-Saver desktop
-  // nor a desktop we can't open (the login desktop).
-  // since windows will send the request-to-start-screen-
-  // saver message even when the screen saver is disabled
-  // we first check that the screen saver is indeed active
-  // before watching for it to stop.
+  // 在 windows NT 家族上，我们等桌面切换，直到它既不是屏保桌面、
+  // 也不是打不开的桌面（比如登录桌面）。因为就算屏保被禁用了，
+  // windows 也会发「请求启动屏保」的消息，所以先确认屏保确实
+  // 在跑，再去盯它停。
   if (!isActive()) {
     LOG_VERBOSE("can't open screen saver desktop");
     return false;
@@ -80,24 +73,23 @@ void MSWindowsScreenSaver::enable()
 
 void MSWindowsScreenSaver::disable()
 {
-  // Note: only the screen saver itself is turned off.  The password-protected
-  // re-lock setting (ScreenSaverIsSecure) is deliberately left untouched:
-  // flipping it from a process that can crash would leave the machine with
-  // lock-screen protection silently disabled.
+  // 注意：只关屏保本身。密码保护重新上锁的设置（ScreenSaverIsSecure）
+  // 故意不动：万一这个进程崩了，把那个开关翻过去的结果就是
+  // 锁屏保护被悄悄关掉。
   SystemParametersInfo(SPI_GETSCREENSAVEACTIVE, 0, &m_wasEnabled, 0);
   SystemParametersInfo(SPI_SETSCREENSAVEACTIVE, FALSE, 0, 0);
 }
 
 void MSWindowsScreenSaver::activate()
 {
-  // don't activate if already active
+  // 已经活动就不再激活
   if (!isActive()) {
-    // activate
+    // 激活
     HWND hwnd = GetForegroundWindow();
     if (hwnd != nullptr) {
       PostMessage(hwnd, WM_SYSCOMMAND, SC_SCREENSAVE, 0);
     } else {
-      // no foreground window.  pretend we got the event instead.
+      // 没有前台窗口。那就装作收到了这个事件。
       DefWindowProc(nullptr, WM_SYSCOMMAND, SC_SCREENSAVE, 0);
     }
   }
@@ -107,19 +99,19 @@ void MSWindowsScreenSaver::deactivate()
 {
   bool killed = false;
 
-  // NT runs screen saver in another desktop
+  // NT 在另一个桌面上跑屏保
   HDESK desktop = OpenDesktop(L"Screen-saver", 0, FALSE, DESKTOP_READOBJECTS | DESKTOP_WRITEOBJECTS);
   if (desktop != nullptr) {
     EnumDesktopWindows(desktop, &MSWindowsScreenSaver::killScreenSaverFunc, reinterpret_cast<LPARAM>(&killed));
     CloseDesktop(desktop);
   }
 
-  // if above failed or wasn't tried, try the windows 95 way
+  // 上面没成或者压根没试的话，走 windows 95 那条路
   if (!killed) {
-    // find screen saver window and close it
+    // 找屏保窗口并关掉
     HWND hwnd = FindWindow(L"WindowsScreenSaverClass", nullptr);
     if (hwnd == nullptr) {
-      // win2k may use a different class
+      // win2k 可能用别的类名
       hwnd = FindWindow(L"Default Screen Saver", nullptr);
     }
     if (hwnd != nullptr) {
@@ -127,7 +119,7 @@ void MSWindowsScreenSaver::deactivate()
     }
   }
 
-  // force timer to restart
+  // 强制定时器重启
   SystemParametersInfo(SPI_GETSCREENSAVEACTIVE, 0, &m_wasEnabled, 0);
   SystemParametersInfo(SPI_SETSCREENSAVEACTIVE, !m_wasEnabled, 0, SPIF_SENDWININICHANGE);
   SystemParametersInfo(SPI_SETSCREENSAVEACTIVE, m_wasEnabled, 0, SPIF_SENDWININICHANGE);
@@ -156,10 +148,10 @@ BOOL CALLBACK MSWindowsScreenSaver::killScreenSaverFunc(HWND hwnd, LPARAM arg)
 
 void MSWindowsScreenSaver::watchDesktop()
 {
-  // stop watching previous process/desktop
+  // 不再盯上一个进程/桌面
   unwatchProcess();
 
-  // watch desktop in another thread
+  // 在另一个线程里盯桌面
   LOG_DEBUG("watching screen saver desktop");
   m_active = true;
   m_watch = new Thread(new TMethodJob<MSWindowsScreenSaver>(this, &MSWindowsScreenSaver::watchDesktopThread));
@@ -167,10 +159,10 @@ void MSWindowsScreenSaver::watchDesktop()
 
 void MSWindowsScreenSaver::watchProcess(HANDLE process)
 {
-  // stop watching previous process/desktop
+  // 不再盯上一个进程/桌面
   unwatchProcess();
 
-  // watch new process in another thread
+  // 在另一个线程里盯新进程
   if (process != nullptr) {
     LOG_DEBUG("watching screen saver process");
     m_process = process;
@@ -198,19 +190,19 @@ void MSWindowsScreenSaver::unwatchProcess()
 void MSWindowsScreenSaver::watchDesktopThread(const void *)
 {
   for (;;) {
-    // wait a bit
+    // 等一小会儿
     Arch::sleep(0.2);
 
     BOOL running = FALSE;
     if (!SystemParametersInfo(SPI_GETSCREENSAVERRUNNING, 0, &running, 0)) {
-      // unknown state; assume the screen saver is still running and keep waiting
+      // 状态不明；就当屏保还在跑，继续等
       continue;
     }
     if (running) {
       continue;
     }
 
-    // send screen saver deactivation message
+    // 发屏保停用消息
     m_active = false;
     PostThreadMessage(m_threadID, m_msg, m_wParam, m_lParam);
     return;
@@ -222,10 +214,10 @@ void MSWindowsScreenSaver::watchProcessThread(const void *)
   for (;;) {
     Thread::testCancel();
     if (WaitForSingleObject(m_process, 50) == WAIT_OBJECT_0) {
-      // process terminated
+      // 进程结束了
       LOG_DEBUG("screen saver died");
 
-      // send screen saver deactivation message
+      // 发屏保停用消息
       m_active = false;
       PostThreadMessage(m_threadID, m_msg, m_wParam, m_lParam);
       return;

@@ -20,13 +20,13 @@
 #include <filesystem>
 #include <stdexcept>
 
-// Useful for debugging Windows specific bootstrapping code before the logging system is initialized.
-// This output can be viewed by attaching a Microsoft debugger or by using the DebugView program.
+// 调试日志系统初始化之前的 Windows 引导代码时有用。
+// 挂上微软调试器或用 DebugView 程序就能看到这些输出。
 #define MS_LOG_DEBUG(message, ...)                                                                                     \
   OutputDebugStringA((synergy::string::sprintf((s_binaryName + ": " + message + "\n").c_str(), __VA_ARGS__)).c_str())
 
 //
-// Free functions
+// 自由函数
 //
 
 void errorMessageBox(const char *message, const char *title = "Fatal Error");
@@ -47,7 +47,7 @@ void errorMessageBox(const char *message, const char *title)
   MessageBoxA(nullptr, message, title, MB_ICONERROR | MB_OK);
 }
 
-// Used by bootstrap logging to differentiate between daemon and client/server messages.
+// 引导日志用它区分守护服务和客户端/服务端的消息。
 const std::string s_binaryName = getBinaryName();
 
 //
@@ -62,7 +62,7 @@ HINSTANCE ArchMiscWindows::s_instanceWin32 = nullptr;
 
 void ArchMiscWindows::init()
 {
-  // stop windows system error dialogs from showing.
+  // 别让 Windows 的系统错误弹窗冒出来。
   SetErrorMode(SEM_FAILCRITICALERRORS);
 }
 
@@ -88,9 +88,8 @@ HANDLE ArchMiscWindows::createProtectedGlobalEvent(
     return nullptr;
   }
 
-  // an object with this name already exists: a low-privilege process may have
-  // pre-created it, in which case this handle refers to an attacker-controlled
-  // object. Refuse it so the caller can retry or fail visibly.
+  // 同名对象已经存在：可能是低权限进程抢先建的，那这个句柄就指向了
+  // 攻击者控制的对象。拒收它，让调用方重试或明着失败。
   if (error == ERROR_ALREADY_EXISTS) {
     CloseHandle(event);
     SetLastError(ERROR_ALREADY_EXISTS);
@@ -122,12 +121,12 @@ HKEY ArchMiscWindows::addKey(HKEY key, const TCHAR *const *keyNames)
 
 HKEY ArchMiscWindows::openKey(HKEY key, const TCHAR *keyName, bool create)
 {
-  // ignore if parent is nullptr
+  // 父键是 nullptr 就忽略
   if (key == nullptr) {
     return nullptr;
   }
 
-  // open next key
+  // 打开下一个键
   HKEY newKey;
   LSTATUS result = RegOpenKeyEx(key, keyName, 0, KEY_WRITE | KEY_QUERY_VALUE, &newKey);
   if (result != ERROR_SUCCESS && create) {
@@ -139,7 +138,7 @@ HKEY ArchMiscWindows::openKey(HKEY key, const TCHAR *keyName, bool create)
     return nullptr;
   }
 
-  // switch to new key
+  // 切到新键
   RegCloseKey(key);
   return newKey;
 }
@@ -147,7 +146,7 @@ HKEY ArchMiscWindows::openKey(HKEY key, const TCHAR *keyName, bool create)
 HKEY ArchMiscWindows::openKey(HKEY key, const TCHAR *const *keyNames, bool create)
 {
   for (size_t i = 0; key != nullptr && keyNames[i] != nullptr; ++i) {
-    // open next key
+    // 打开下一个键
     key = openKey(key, keyNames[i], create);
   }
   return key;
@@ -210,7 +209,7 @@ void ArchMiscWindows::setValue(HKEY key, const TCHAR *name, DWORD value)
 
 std::wstring ArchMiscWindows::readBinaryOrString(HKEY key, const TCHAR *name, DWORD type)
 {
-  // get the size of the string
+  // 取字符串长度
   DWORD actualType;
   DWORD size = 0;
   LONG result = RegQueryValueEx(key, name, 0, &actualType, nullptr, &size);
@@ -218,24 +217,24 @@ std::wstring ArchMiscWindows::readBinaryOrString(HKEY key, const TCHAR *name, DW
     return std::wstring();
   }
 
-  // if zero size then return empty string
+  // 长度为零就返回空串
   if (size == 0) {
     return std::wstring();
   }
 
-  // allocate space
+  // 分配空间
   wchar_t *buffer = new wchar_t[size];
 
-  // read it
+  // 读值
   result = RegQueryValueEx(key, name, 0, &actualType, reinterpret_cast<BYTE *>(buffer), &size);
   if (result != ERROR_SUCCESS || actualType != type) {
     delete[] buffer;
     return std::wstring();
   }
 
-  // clean up and return value
+  // 清理并返回值
   if (type == REG_SZ && buffer[size - 1] == '\0') {
-    // don't include terminating nul;  std::string will add one.
+    // 别把结尾的 nul 算进去；std::string 自己会补一个。
     --size;
   }
   std::wstring value(buffer, size);
@@ -275,7 +274,7 @@ void ArchMiscWindows::removeBusyState(DWORD busyModes)
 
 void ArchMiscWindows::setThreadExecutionState(DWORD busyModes)
 {
-  // look up function dynamically so we work on older systems
+  // 动态查找函数，老系统上也能跑
   if (s_stes == nullptr) {
     HINSTANCE kernel = LoadLibrary(L"kernel32.dll");
     if (kernel != nullptr) {
@@ -286,7 +285,7 @@ void ArchMiscWindows::setThreadExecutionState(DWORD busyModes)
     }
   }
 
-  // convert to STES form
+  // 转成 STES 需要的形式
   DWORD state = 0;
   if ((busyModes & kSYSTEM) != 0) {
     state |= ES_SYSTEM_REQUIRED;
@@ -298,21 +297,21 @@ void ArchMiscWindows::setThreadExecutionState(DWORD busyModes)
     state |= ES_CONTINUOUS;
   }
 
-  // do it
+  // 干活
   s_stes(state);
 }
 
 DWORD
 ArchMiscWindows::dummySetThreadExecutionState(DWORD)
 {
-  // do nothing
+  // 什么都不做
   return 0;
 }
 
 void ArchMiscWindows::wakeupDisplay()
 {
-  // We can't use ::setThreadExecutionState here because it sets
-  // ES_CONTINUOUS, which we don't want.
+  // 这里不能用 ::setThreadExecutionState，它会带上 ES_CONTINUOUS，
+  // 我们不想要那个。
 
   if (s_stes == nullptr) {
     HINSTANCE kernel = LoadLibrary(L"kernel32.dll");
@@ -326,7 +325,7 @@ void ArchMiscWindows::wakeupDisplay()
 
   s_stes(ES_DISPLAY_REQUIRED);
 
-  // restore the original execution states
+  // 恢复原来的执行状态
   setThreadExecutionState(s_busyState);
 }
 
@@ -355,25 +354,25 @@ bool ArchMiscWindows::getParentProcessName(std::wstring &name)
 
 BOOL WINAPI ArchMiscWindows::getSelfProcessEntry(PROCESSENTRY32 &entry)
 {
-  // get entry from current PID
+  // 用当前 PID 拿进程条目
   return getProcessEntry(entry, GetCurrentProcessId());
 }
 
 BOOL WINAPI ArchMiscWindows::getParentProcessEntry(PROCESSENTRY32 &entry)
 {
-  // get the current process, so we can get parent PID
+  // 先拿当前进程，才能知道父进程 PID
   PROCESSENTRY32 selfEntry;
   if (!getSelfProcessEntry(selfEntry)) {
     return FALSE;
   }
 
-  // get entry from parent PID
+  // 用父进程 PID 拿进程条目
   return getProcessEntry(entry, selfEntry.th32ParentProcessID);
 }
 
 BOOL WINAPI ArchMiscWindows::getProcessEntry(PROCESSENTRY32 &entry, DWORD processID)
 {
-  // first we need to take a snapshot of the running processes
+  // 先给正在跑的进程拍个快照
   HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
   if (snapshot == INVALID_HANDLE_VALUE) {
     LOG_ERR("could not get process snapshot (error: %i)", GetLastError());
@@ -382,8 +381,8 @@ BOOL WINAPI ArchMiscWindows::getProcessEntry(PROCESSENTRY32 &entry, DWORD proces
 
   entry.dwSize = sizeof(PROCESSENTRY32);
 
-  // get the first process, and if we can't do that then it's
-  // unlikely we can go any further
+  // 拿第一个进程；这都拿不到的话，
+  // 后面基本也没戏了
   BOOL gotEntry = Process32First(snapshot, &entry);
   if (!gotEntry) {
     LOG_ERR("could not get first process entry (error: %i)", GetLastError());
@@ -395,12 +394,12 @@ BOOL WINAPI ArchMiscWindows::getProcessEntry(PROCESSENTRY32 &entry, DWORD proces
   while (gotEntry) {
 
     if (entry.th32ProcessID == processID) {
-      // found current process
+      // 找到当前进程了
       found = TRUE;
       break;
     }
 
-    // now move on to the next entry (when we reach end, loop will stop)
+    // 看下一个条目（到头循环就停）
     gotEntry = Process32Next(snapshot, &entry);
   }
 
@@ -467,31 +466,28 @@ HMODULE ArchMiscWindows::findLoadedModule(std::array<const char *, 2> moduleName
   return nullptr;
 }
 
-// Enforcing minimum MSVC runtime version is quite strict, but we have a good reason.
+// 强制要求 MSVC 运行库的最低版本看着挺严，但我们有充分的理由。
 //
-// Microsoft lets you run a program with an older version of the runtime DLL than the one it was
-// compiled with. This is because the runtime DLLs are supposedly ABI-compatible when the major
-// version is the same, so hypothetically MSVC runtime 14.0 is compatible with 14.42.
-// However, we have found subtle edge cases such as mutex lock causes access violation.
+// 微软允许程序用的运行库 DLL 比编译它时用的旧。理由是：大版本相同的时候
+// 运行库 DLL 号称 ABI 兼容，比如 MSVC 运行库 14.0 号称兼容 14.42。
+// 但我们踩到过一些很刁钻的坑，比如锁互斥量直接访问违例。
 //
-// Example of how Microsoft breaks ABI compatibility between minor runtime versions:
+// 微软如何在运行库小版本之间打破 ABI 兼容的例子：
 // https://stackoverflow.com/questions/69990339/why-is-stdmutex-so-much-worse-than-stdshared-mutex-in-visual-c
 //
-// Our CI is set up to build with the latest compiler, so in this case we should insist on at least
-// the runtime DLL that was released at the same time as the compiler.
+// 我们的 CI 用最新编译器构建，所以这种情况下至少得要求跟编译器
+// 同期发布的运行库 DLL。
 //
-// As a developer convenience, we also allow builds on older compilers such as the minimum
-// requirements for the current Qt version we support.
+// 为了照顾开发者，我们允许用旧一点的编译器构建，比如我们支持的
+// Qt 版本所要求的最低编译器。
 void ArchMiscWindows::guardRuntimeVersion() // NOSONAR - `noreturn` is not available
 {
-  // The check below verifies the *installed* MSVC runtime DLL, because
-  // Microsoft permits running a binary against an older, nominally
-  // ABI-compatible runtime DLL than the one it was compiled with, which has
-  // caused real ABI bugs (see the comment above). That premise only holds for a
-  // dynamically linked CRT (/MD): with a statically linked CRT (/MT, as used by
-  // the vcpkg static triplets) the runtime is baked into this binary and
-  // therefore always matches the compiler, so there is no redistributable to
-  // locate or version-check. MSVC defines _DLL only for /MD and /MDd.
+  // 下面这道检查验的是*已安装*的 MSVC 运行库 DLL，因为微软允许程序
+  // 配着比编译时更旧、名义上 ABI 兼容的运行库 DLL 跑，而这真出过 ABI
+  // bug（见上面的注释）。这个前提只对动态链接的 CRT（/MD）成立：
+  // 静态链接的 CRT（/MT，vcpkg 静态三元组用的就是它）把运行库直接
+  // 烧进了本二进制，永远和编译器匹配，不存在需要查找或检查版本的
+  // 可再发行组件。MSVC 只在 /MD 和 /MDd 时才定义 _DLL。
 #if !defined(_DLL)
   MS_LOG_DEBUG("static C runtime in use, skipping MSVC runtime version guard");
   return;
@@ -568,7 +564,7 @@ bool ArchMiscWindows::isProcessElevated()
   TOKEN_ELEVATION elevation;
   DWORD dwSize = sizeof(TOKEN_ELEVATION);
   const auto infoOk = GetTokenInformation(hToken, TokenElevation, &elevation, sizeof(elevation), &dwSize);
-  // capture the error before CloseHandle, which can overwrite the last-error slot
+  // 先取错误再 CloseHandle——CloseHandle 会覆盖 last-error 槽位
   const auto err = infoOk ? ERROR_SUCCESS : GetLastError();
   CloseHandle(hToken);
   if (!infoOk) {

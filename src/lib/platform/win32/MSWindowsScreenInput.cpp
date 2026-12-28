@@ -35,13 +35,12 @@
 #include <comutil.h>
 #include <string.h>
 
-// suppress warning about GetVersionEx, which is used indirectly in this
-// compilation unit.
+// 屏蔽 GetVersionEx 的警告；这个编译单元间接用到了它。
 #pragma warning(disable : 4996)
 
 //
-// add backwards compatible multihead support (and suppress bogus warning).
-// this isn't supported on MinGW yet AFAICT.
+// 加入向后兼容的多显示器支持，并屏蔽误报。
+// 据了解，MinGW 还不支持这个功能。
 //
 #if defined(_MSC_VER)
 #pragma warning(push)
@@ -50,7 +49,7 @@
 #pragma warning(pop)
 #endif
 
-// X button stuff
+// X 按钮相关定义。
 #if !defined(WM_XBUTTONDOWN)
 #define WM_XBUTTONDOWN 0x020B
 #define WM_XBUTTONUP 0x020C
@@ -68,7 +67,7 @@
 #define VK_XBUTTON2 0x06
 #endif
 
-// WM_POWERBROADCAST stuff
+// WM_POWERBROADCAST 相关定义。
 #if !defined(PBT_APMRESUMEAUTOMATIC)
 #define PBT_APMRESUMEAUTOMATIC 0x0012
 #endif
@@ -79,16 +78,16 @@
 
 void MSWindowsScreen::warpCursor(int32_t x, int32_t y)
 {
-  // warp mouse
+  // 移动鼠标。
   warpCursorNoFlush(x, y);
 
-  // remove all input events before and including warp
+  // 移除移动鼠标之前以及移动时的所有输入事件。
   MSG msg;
   while (PeekMessage(&msg, nullptr, SYNERGY_MSG_INPUT_FIRST, SYNERGY_MSG_INPUT_LAST, PM_REMOVE)) {
-    // do nothing
+    // 不做任何事。
   }
 
-  // save position to compute delta of next motion
+  // 保存位置，用来算下一次移动的增量。
   saveMousePosition(x, y);
 }
 
@@ -102,20 +101,19 @@ void MSWindowsScreen::saveMousePosition(int32_t x, int32_t y)
 
 uint32_t MSWindowsScreen::registerHotKey(KeyID key, KeyModifierMask mask)
 {
-  // only allow certain modifiers
+  // 只允许指定的修饰键（如 Shift 和 Control）。
   if ((mask & ~(KeyModifierShift | KeyModifierControl | KeyModifierAlt | KeyModifierSuper)) != 0) {
-    // this should be a warning, but this can confuse users,
-    // as this warning happens almost always.
+    // 这里本该发出警告，但它几乎总会出现，可能让人困惑。
     LOG_DEBUG("could not map hotkey id=%04x mask=%04x", key, mask);
     return 0;
   }
 
-  // fail if no keys
+  // 没有按键就返回失败。
   if (key == kKeyNone && mask == 0) {
     return 0;
   }
 
-  // convert to win32
+  // 转成 win32 格式。
   UINT modifiers = 0;
   if ((mask & KeyModifierShift) != 0) {
     modifiers |= MOD_SHIFT;
@@ -131,14 +129,13 @@ uint32_t MSWindowsScreen::registerHotKey(KeyID key, KeyModifierMask mask)
   }
   UINT vk = m_keyState->mapKeyToVirtualKey(key);
   if (key != kKeyNone && vk == 0) {
-    // can't map key
-    // this should be a warning, but this can confuse users,
-    // as this warning happens almost always.
+    // 无法映射按键。
+    // 这里本该发出警告，但它几乎总会出现，可能让人困惑。
     LOG_DEBUG("could not map hotkey id=%04x mask=%04x", key, mask);
     return 0;
   }
 
-  // choose hotkey id
+  // 选取热键 id。
   uint32_t id;
   if (!m_oldHotKeyIDs.empty()) {
     id = m_oldHotKeyIDs.back();
@@ -148,13 +145,13 @@ uint32_t MSWindowsScreen::registerHotKey(KeyID key, KeyModifierMask mask)
     id = (uint32_t)m_hotKeys.size() + 1;
   }
 
-  // if this hot key has modifiers only then we'll handle it specially
+  // 如果热键只有修饰键，就单独处理。
   bool err;
   if (key == kKeyNone) {
-    // check if already registered
+    // 检查是否已经注册。
     err = (m_hotKeyToIDMap.count(HotKeyItem(vk, modifiers)) > 0);
   } else {
-    // register with OS
+    // 向操作系统注册。
     err = (RegisterHotKey(nullptr, id, modifiers, vk) == 0);
   }
 
@@ -179,13 +176,13 @@ uint32_t MSWindowsScreen::registerHotKey(KeyID key, KeyModifierMask mask)
 
 void MSWindowsScreen::unregisterHotKey(uint32_t id)
 {
-  // look up hotkey
+  // 查找热键。
   HotKeyMap::iterator i = m_hotKeys.find(id);
   if (i == m_hotKeys.end()) {
     return;
   }
 
-  // unregister with OS
+  // 在操作系统中注销。
   bool err;
   if (i->second.getVirtualKey() != 0) {
     err = !UnregisterHotKey(nullptr, id);
@@ -198,7 +195,7 @@ void MSWindowsScreen::unregisterHotKey(uint32_t id)
     LOG_DEBUG("unregistered hotkey id=%d", id);
   }
 
-  // discard hot key from map and record old id for reuse
+  // 从映射表中移除热键，记下旧 id 以便复用。
   m_hotKeyToIDMap.erase(i->second);
   m_hotKeys.erase(i);
   m_oldHotKeyIDs.push_back(id);
@@ -311,76 +308,67 @@ void MSWindowsScreen::fakeAllKeysUp()
 
 void MSWindowsScreen::warpCursorNoFlush(int32_t x, int32_t y)
 {
-  // send an event that we can recognize before the mouse warp
+  // 移动鼠标前发送一个我们能识别的事件。
   PostThreadMessage(GetCurrentThreadId(), SYNERGY_MSG_PRE_WARP, x, y);
 
-  // warp mouse.  hopefully this inserts a mouse motion event
-  // between the previous message and the following message.
+  // 移动鼠标，希望能在前后两条消息之间插入一个鼠标移动事件。
   setThisCursorPos(x, y);
 
-  // check to see if the mouse pos was set correctly
+  // 检查鼠标位置是否设置正确。
   POINT cursorPos;
   getThisCursorPos(&cursorPos);
 
-  // there is a bug or round error in SetCursorPos and GetCursorPos on
-  // a high DPI setting. The check here is for Vista/7 login screen.
-  // since this feature is mainly for client, so only check on client.
+  // 高 DPI（屏幕缩放）设置下，SetCursorPos 和 GetCursorPos 有 bug 或舍入误差。
+  // 这里检查 Vista/7 登录界面；这个功能主要给客户端用，所以只在客户端检查。
   if (!isPrimary()) {
     if ((cursorPos.x != x) && (cursorPos.y != y)) {
       LOG_DEBUG("function 'SetCursorPos' failed; trying 'fakeMouseMove'");
       LOG_DEBUG("cursor pos %d, %d expected pos %d, %d", cursorPos.x, cursorPos.y, x, y);
-      // when at Vista/7 login screen, SetCursorPos does not work (which could
-      // be an MS security feature). instead we can use fakeMouseMove, which
-      // calls mouse_event. IMPORTANT: as of implementing this function, it has
-      // an annoying side effect; instead of the mouse returning to the correct
-      // exit point, it returns to the center of the screen. this could have
-      // something to do with the center screen warping technique used (see
-      // comments for onMouseMove definition).
+      // Vista/7 登录界面上 SetCursorPos 不起作用，可能是 MS 的安全功能。
+      // 可以改用 fakeMouseMove，它会调用 mouse_event。注意：实现这个函数时，
+      // 它有个恼人的副作用：鼠标会回到屏幕中央，而不是正确的离开位置。
+      // 这可能和把鼠标移到屏幕中央的做法有关（见 onMouseMove 定义处的注释）。
       fakeMouseMove(x, y);
     }
   }
 
-  // yield the CPU.  there's a race condition when warping:
-  //   a hardware mouse event occurs
-  //   the mouse hook is not called because that process doesn't have the CPU
-  //   we send PRE_WARP, SetCursorPos(), send POST_WARP
-  //   we process all of those events and update m_x, m_y
-  //   we finish our time slice
-  //   the hook is called
-  //   the hook sends us a mouse event from the pre-warp position
-  //   we get the CPU
-  //   we compute a bogus warp
-  // we need the hook to process all mouse events that occur
-  // before we warp before we do the warp but i'm not sure how
-  // to guarantee that.  yielding the CPU here may reduce the
-  // chance of undesired behavior.  we'll also check for very
-  // large motions that look suspiciously like about half width
-  // or height of the screen.
+  // 让出 CPU。移动鼠标时存在时序竞争（结果取决于事件先后顺序）：
+  //   硬件鼠标事件发生
+  //   鼠标 hook（拦截事件的回调）所在进程没拿到 CPU，所以没有被调用
+  //   我们发送 PRE_WARP、调用 SetCursorPos()、发送 POST_WARP
+  //   我们处理所有这些事件并更新 m_x、m_y
+  //   我们的时间片结束
+  //   hook 被调用
+  //   hook 发来移动前位置的鼠标事件
+  //   我们拿到 CPU
+  //   我们算出了错误的鼠标移动
+  // 移动鼠标之前，需要 hook 先处理完此前发生的所有鼠标事件，
+  // 但还不清楚怎么保证这一点。这里让出 CPU 可能减少出错的机会。
+  // 我们还会检查幅度很大的移动，它们的距离可能接近屏幕宽度或高度的一半。
   Arch::sleep(0.0);
 
-  // send an event that we can recognize after the mouse warp
+  // 移动鼠标后发送一个我们能识别的事件。
   PostThreadMessage(GetCurrentThreadId(), SYNERGY_MSG_POST_WARP, 0, 0);
 }
 
 void MSWindowsScreen::setupMouseKeys()
 {
-  // we only need to enable the mouse keys feature when on a secondary screen.
-  // this tricks windows into showing the mouse cursor when there is no real mouse.
+  // 只需要在副屏启用鼠标键功能（用键盘控制鼠标）。
+  // 这样没有真实鼠标时，windows 也会显示鼠标指针。
   if (m_isPrimary) {
-    // silent return to avoid noise.
+    // 静默返回，避免多余日志。
     return;
   }
 
-  // this is the case when there is some kind of a mouse (real or simulated by mouse keys).
+  // 检查是否有鼠标，可以是真实鼠标，也可以是鼠标键模拟的鼠标。
   m_hasMouse = (GetSystemMetrics(SM_MOUSEPRESENT) != 0);
   if (m_hasMouse) {
-    // silent return to avoid noise.
+    // 静默返回，避免多余日志。
     return;
   }
 
-  // prevents mouse keys being configured again when the program is shutting down since this function
-  // is called based on system events such as system setting changes or hardware changes which
-  // can occur at any time.
+  // 程序关闭时不要再次配置鼠标键。系统设置或硬件变化等事件
+  // 随时可能触发这个函数。
   if (!m_isEnabled) {
     LOG_DEBUG("mouse keys setup skipped, screen is not enabled");
     return;
@@ -399,36 +387,33 @@ void MSWindowsScreen::setupMouseKeys()
 void MSWindowsScreen::updateMouseKeys()
 {
   if (m_hasMouse || !m_gotMouseKeys || m_isPrimary) {
-    // silent return to avoid noise.
+    // 静默返回，避免多余日志。
     return;
   }
 
   DWORD oldFlags = m_mouseKeys.dwFlags;
 
-  // turn on the windows mouse keys accessibility feature.
-  // this is referred to as 'MouseKeys' in the docs.
-  // makes the mouse cursor visible if there is no real mouse.
+  // 打开 windows 的鼠标键辅助功能，文档中称为 'MouseKeys'。
+  // 这样没有真实鼠标时也能看到鼠标指针。
   //
-  // historically, we would only set the `MKF_REPLACENUMBERS` flag when num lock is on.
-  // however, this was a strange hidden feature that the user will most likely not expect;
-  // it's probably more sensible to always set the `MKF_REPLACENUMBERS` flag, so that when the
-  // mouse keys feature is left on after the program exits, the num pad on a local keyboard still
-  // types numbers instead of moving the mouse cursor around (which would surprise most users).
+  // 以前只在 num lock 打开时设置 `MKF_REPLACENUMBERS` 标志。
+  // 但这个隐藏行为很奇怪，用户大概也想不到；一直设置 `MKF_REPLACENUMBERS`
+  // 更合适。这样程序退出后即使鼠标键仍开着，本地键盘的小键盘也仍然输入数字，
+  // 而不是移动鼠标指针，避免让人大吃一惊。
   //
-  // by default, windows 11 shows the mouse keys status in the system tray, but turning this on
-  // might actually cause confusion for users who are not familiar with the mouse keys feature.
+  // windows 11 默认在系统托盘显示鼠标键状态，但打开这个功能可能会让
+  // 不熟悉鼠标键的用户感到困惑。
   m_mouseKeys.dwFlags = MKF_AVAILABLE | MKF_MOUSEKEYSON | MKF_REPLACENUMBERS;
 
-  // only update the mouse keys settings if different to avoid noise.
+  // 只有设置不同时才更新鼠标键，避免多余操作。
   if (oldFlags == m_mouseKeys.dwFlags) {
-    // silent return to avoid noise.
+    // 静默返回，避免多余日志。
     return;
   }
 
-  // we used to restore the old mouse keys settings but toggling the mouse keys feature on and off
-  // causes the mouse cursor to be come stuck in an invisible state even when there is a real mouse.
-  // we may want to reintroduce it (restore old mouse keys flags) as a user option in the future,
-  // e.g. for users who use periodically use their windows client directly and use the numpad for cursor keys.
+  // 以前会恢复原来的鼠标键设置，但反复开关鼠标键可能让指针一直不可见，
+  // 即使有真实鼠标也是如此。以后可以考虑把恢复旧鼠标键标志作为用户选项，
+  // 比如给偶尔直接使用 windows 客户端、用小键盘控制指针的用户。
   LOG_INFO(QT_TRANSLATE_NOOP("EngineLogMessages", "enabling mouse keys for cursor visibility"));
   LOG_DEBUG("setting mouse keys flags: 0x%08x", m_mouseKeys.dwFlags);
   const auto ok = SystemParametersInfo(SPI_SETMOUSEKEYS, m_mouseKeys.cbSize, &m_mouseKeys, SPIF_SENDCHANGE);
@@ -449,7 +434,7 @@ void MSWindowsScreen::fakeLocalKey(KeyButton button, bool press) const
   input.ki.time = 0;
   input.ki.dwExtraInfo = 0;
   if (SendInput(1, &input, sizeof(input)) == 0) {
-    // UIPI blocks injection into elevated windows; log once, not per keystroke
+    // UIPI（用户界面权限隔离）会阻止向提权窗口注入输入；只记一次日志，不逐键记录。
     static bool s_loggedBlock = false;
     if (!s_loggedBlock) {
       s_loggedBlock = true;

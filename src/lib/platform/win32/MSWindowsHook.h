@@ -42,7 +42,7 @@ enum EHookMode
   kHOOK_RELAY_EVENTS
 };
 
-//! Loads and provides functions for the Windows hook
+//! 加载并提供 Windows 钩子所需的函数。
 class MSWindowsHook
 {
 public:

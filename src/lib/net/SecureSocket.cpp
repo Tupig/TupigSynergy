@@ -30,7 +30,7 @@
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 
-// SSL_OP_IGNORE_UNEXPECTED_EOF was added in OpenSSL 3.0; older versions behave this way by default.
+// SSL_OP_IGNORE_UNEXPECTED_EOF 从 OpenSSL 3.0 开始提供；旧版本默认就是这种行为。
 #ifndef SSL_OP_IGNORE_UNEXPECTED_EOF
 #define SSL_OP_IGNORE_UNEXPECTED_EOF 0
 #endif
@@ -46,32 +46,30 @@ struct Ssl
 };
 
 /**
- * @brief OpenSSL certificate verification callback for TLS peer authentication.
+ * @brief 用于 TLS 对端身份验证的 OpenSSL 证书验证回调。
  *
- * This callback is invoked by OpenSSL during the TLS handshake to verify
- * the peer's certificate. It REPLACES the default chain verification
- * (SSL_CTX_set_cert_verify_callback overrides X509_verify_cert).
- * Therefore no chain/expiration/basic-constraints checks occur here.
- * Trust is established solely by the TOFU fingerprint database
- * after the handshake (see verifyCertFingerprint).
+ * OpenSSL 在 TLS 握手时调用此回调验证对端证书。它会替代默认的证书链验证
+ * （SSL_CTX_set_cert_verify_callback 覆盖 X509_verify_cert），因此这里不会检查
+ * 证书链、有效期或基本约束。握手后只通过 TOFU 指纹数据库建立信任
+ * （TOFU：首次使用时信任，见 verifyCertFingerprint）。
  *
- * This callback performs only:
- * - RSA key size check (minimum 2048 bits)
- * - Null certificate rejection
+ * 此回调只执行以下检查：
+ * - 检查 RSA 密钥长度（至少 2048 位）
+ * - 拒绝空证书
  *
- * @param store_ctx OpenSSL X509 certificate store context
- * @param arg User data (unused, reserved for future use)
- * @return 1 if certificate passes key-size check, 0 if verification fails
+ * @param store_ctx OpenSSL X509 证书存储上下文
+ * @param arg 用户数据（未使用，留待以后使用）
+ * @return 证书通过密钥长度检查时返回 1，验证失败时返回 0
  *
- * @note This replaces the previous verifyIgnoreCertCallback which always
- * returned 1, effectively bypassing all TLS certificate verification.
+ * @note 这里取代了之前始终返回 1 的 verifyIgnoreCertCallback，
+ * 后者实际上绕过了所有 TLS 证书验证。
  *
  * @since v1.22.0
  */
 static int verifyCertificateCallback(X509_STORE_CTX *store_ctx, void * /* arg */)
 {
-  // This callback replaces the chain verifier. current_cert is an error-walk
-  // cursor and can be null here; get0_cert is the peer being verified.
+  // 此回调替代证书链验证器。current_cert 是遍历错误时的游标，
+  // 此处可能为空；get0_cert 指向正在验证的对端。
   X509 *cert = X509_STORE_CTX_get0_cert(store_ctx);
   if (cert == nullptr) {
     LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "tls verification failed: no certificate in context"));
@@ -79,20 +77,20 @@ static int verifyCertificateCallback(X509_STORE_CTX *store_ctx, void * /* arg */
     return 0;
   }
 
-  // Get the error code from the store context (set by previous verification steps)
+  // 从存储上下文获取错误码（由之前的验证步骤设置）
   int error = X509_STORE_CTX_get_error(store_ctx);
 
-  // If there's already an error from the chain verification, check if it's acceptable
+  // 如果证书链验证已有错误，检查是否可以接受
   if (error != X509_V_OK) {
-    // Log the specific verification error
+    // 记录具体的验证错误
     const char *errorString = X509_verify_cert_error_string(error);
     LOG_WARN("tls certificate verification error: %s", errorString);
 
-    // Reject the certificate for any verification error
+    // 只要出现验证错误就拒绝证书
     return 0;
   }
 
-  // Perform additional validation: check key size for RSA keys
+  // 执行额外验证：检查 RSA 密钥长度
   EVP_PKEY *pkey = X509_get0_pubkey(cert);
   if (pkey != nullptr && EVP_PKEY_id(pkey) == EVP_PKEY_RSA) {
     int keyBits = EVP_PKEY_bits(pkey);
@@ -103,7 +101,7 @@ static int verifyCertificateCallback(X509_STORE_CTX *store_ctx, void * /* arg */
     }
   }
 
-  // Log successful verification
+  // 记录验证成功
   char subject[256] = {};
   X509_NAME_oneline(X509_get_subject_name(cert), subject, sizeof(subject));
   LOG_DEBUG("tls certificate verification passed for: %s", subject);
@@ -119,7 +117,7 @@ SecureSocket::SecureSocket(
       m_securityLevel{securityLevel},
       m_tlsConfig(tlsConfig)
 {
-  // do nothing
+  // 不做任何事
 }
 
 SecureSocket::SecureSocket(
@@ -130,7 +128,7 @@ SecureSocket::SecureSocket(
       m_securityLevel{securityLevel},
       m_tlsConfig(tlsConfig)
 {
-  // do nothing
+  // 不做任何事
 }
 
 SecureSocket::~SecureSocket()
@@ -159,12 +157,11 @@ void SecureSocket::connect(const NetworkAddress &addr)
 
 ISocketMultiplexerJob *SecureSocket::newJob()
 {
-  // after TCP connection is established, SecureSocket will pick up
-  // connected event and do secureConnect. However, we must ensure
-  // that the multiplexer has a job to actually detect that connection.
+  // TCP 连接建立后，SecureSocket 会接收连接事件并执行 secureConnect。
+  // 但必须确保多路复用器（一个线程同时盯着多个套接字）有任务能检测到该连接。
   if (isConnected() && !m_secureReady) {
     if (m_ssl && m_ssl->m_ssl) {
-      // we are in the middle of a secure handshake
+      // 正在进行加密握手
       return new TSocketMultiplexerMethodJob<SecureSocket>(
           this, &SecureSocket::serviceConnect, getSocket(), isReadable(), isWritable()
       );
@@ -211,9 +208,8 @@ TCPSocket::JobResult SecureSocket::doRead()
   if (bytesRead > 0) {
     bool wasEmpty = (m_inputBuffer.getSize() == 0);
 
-    // slurp up as much as possible; pause at the high-water mark so a hostile
-    // or stalled peer cannot grow the buffer without bound (the consumer
-    // re-arms reads after draining, see TCPSocket::read)
+    // 尽可能多地读取，到达高水位时暂停，防止恶意或停滞的对端让缓冲无限增长。
+    // 消费方读完缓冲后会重新启用读取，见 TCPSocket::read。
     do {
       m_inputBuffer.write(m_readBuffer.data(), bytesRead);
 
@@ -228,7 +224,7 @@ TCPSocket::JobResult SecureSocket::doRead()
       }
     } while (bytesRead > 0 || status > 0);
 
-    // send input ready if input buffer was empty
+    // 如果输入缓冲原本为空，发送输入就绪事件
     if (wasEmpty) {
       sendEvent(EventTypes::StreamInputReady);
     }
@@ -237,9 +233,8 @@ TCPSocket::JobResult SecureSocket::doRead()
       return New;
     }
   } else {
-    // remote write end of stream hungup.  our input side
-    // has therefore shutdown but don't flush our buffer
-    // since there's still data to be read.
+    // 远端流的写入端已挂断，因此本端输入已关闭；
+    // 但缓冲里还有数据要读，不要清空。
     sendEvent(EventTypes::StreamInputShutdown);
     if (!isWritable() && m_inputBuffer.getSize() == 0) {
       sendEvent(EventTypes::SocketDisconnected);
@@ -256,7 +251,7 @@ TCPSocket::JobResult SecureSocket::doWrite()
 {
   using enum JobResult;
 
-  // write data
+  // 写入数据
   int bufferSize = 0;
   int bytesWrote = 0;
   int status = 0;
@@ -316,7 +311,7 @@ int SecureSocket::secureRead(void *buffer, int size, int &read)
 
     int retry = 0;
 
-    // Check result will cleanup the connection in the case of a fatal
+    // 检查结果；发生致命错误时会清理连接
     checkResult(read, retry);
 
     if (retry) {
@@ -327,9 +322,8 @@ int SecureSocket::secureRead(void *buffer, int size, int &read)
       return -1;
     }
   }
-  // According to SSL spec, the number of bytes read must not be negative and
-  // not have an error code from SSL_get_error(). If this happens, it is
-  // itself an error. Let the parent handle the case
+  // 根据 SSL 规范，读取字节数不能为负且不能带有 SSL_get_error() 错误码。
+  // 如果发生这种情况，本身就是错误，交给父类处理。
   return read;
 }
 
@@ -344,7 +338,7 @@ int SecureSocket::secureWrite(const void *buffer, int size, int &wrote)
 
     int retry = 0;
 
-    // Check result will cleanup the connection in the case of a fatal
+    // 检查结果；发生致命错误时会清理连接
     checkResult(wrote, retry);
 
     if (retry) {
@@ -355,9 +349,8 @@ int SecureSocket::secureWrite(const void *buffer, int size, int &wrote)
       return -1;
     }
   }
-  // According to SSL spec, r must not be negative and not have an error code
-  // from SSL_get_error(). If this happens, it is itself an error. Let the
-  // parent handle the case
+  // 根据 SSL 规范，r 不能为负且不能带有 SSL_get_error() 错误码。
+  // 如果发生这种情况，本身就是错误，交给父类处理。
   return wrote;
 }
 
@@ -417,10 +410,10 @@ void SecureSocket::initContext(bool server)
 
   const SSL_METHOD *method;
 
-  // load & register all cryptos, etc.
+  // 加载并注册所有加密算法等
   OpenSSL_add_all_algorithms();
 
-  // load all error messages
+  // 加载所有错误消息
   SSL_load_error_strings();
   SslLogger::logSecureLibInfo();
 
@@ -430,7 +423,7 @@ void SecureSocket::initContext(bool server)
     method = SSLv23_client_method();
   }
 
-  // create new context from method
+  // 根据 method 创建新上下文
   const auto *m = const_cast<SSL_METHOD *>(method);
   m_ssl->m_context = SSL_CTX_new(m);
   if (m_ssl->m_context == nullptr) {
@@ -438,19 +431,16 @@ void SecureSocket::initContext(bool server)
     throw SocketException(QStringLiteral("SSL_CTX_new failed"));
   }
 
-  // Prevent the usage of of all version prior to TLSv1.2 as they are known to
-  // be vulnerable
+  // 禁用 TLSv1.2 之前的所有版本，因为这些版本存在已知漏洞。
   SSL_CTX_set_options(
       m_ssl->m_context,
       SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3 | SSL_OP_NO_TLSv1 | SSL_OP_NO_TLSv1_1 | SSL_OP_IGNORE_UNEXPECTED_EOF
   );
 
   if (tlsRequiresPeerCertificate(m_securityLevel)) {
-    // Request a peer certificate. set_cert_verify_callback replaces
-    // X509_verify_cert, so this callback does not check the chain, expiry, or
-    // basic constraints. It only rejects a null certificate and an RSA key
-    // shorter than 2048 bits. Trust is the TOFU fingerprint database, checked
-    // after the handshake in secureAccept/secureConnect.
+    // 请求对端证书。set_cert_verify_callback 会替代 X509_verify_cert，
+    // 因此此回调不检查证书链、有效期或基本约束，只拒绝空证书及不足 2048 位的 RSA 密钥。
+    // 信任由 TOFU 指纹数据库决定，在 secureAccept/secureConnect 握手后检查。
     SSL_CTX_set_verify(m_ssl->m_context, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, nullptr);
     SSL_CTX_set_cert_verify_callback(m_ssl->m_context, verifyCertificateCallback, nullptr);
   }
@@ -458,8 +448,8 @@ void SecureSocket::initContext(bool server)
 
 void SecureSocket::createSSL()
 {
-  // I assume just one instance is needed
-  // get new SSL state with context
+  // 这里假定只需要一个实例
+  // 用上下文创建新的 SSL 状态
   if (m_ssl->m_ssl == nullptr) {
     if (m_ssl->m_context == nullptr) {
       SslLogger::logError("SSL context is null, cannot create SSL");
@@ -475,8 +465,8 @@ void SecureSocket::createSSL()
 
 void SecureSocket::freeSSL()
 {
-  // Wait for callbacks before taking ssl_mutex_: a callback can already own
-  // the execution gate and be about to enter SSL. Repeated removal is safe.
+  // 获取 ssl_mutex_ 前先等待回调结束：回调可能已持有执行锁并即将进入 SSL。
+  // 重复移除是安全的。
   setJob(nullptr);
   std::scoped_lock ssl_lock{ssl_mutex_};
 
@@ -504,7 +494,7 @@ int SecureSocket::secureAccept(int socket)
 
   createSSL();
 
-  // set connection socket to SSL state
+  // 将连接套接字设到 SSL 状态中
   SSL_set_fd(m_ssl->m_ssl, socket);
 
   LOG_VERBOSE("accepting secure socket");
@@ -515,21 +505,21 @@ int SecureSocket::secureAccept(int socket)
   checkResult(r, retry);
 
   if (isFatal()) {
-    // Never block here; this thread services every connected socket.
-    // Historically a 1s sleep let any failed handshake DoS all clients.
+    // 这里不能阻塞，因为此线程负责所有已连接的套接字。
+    // 以前休眠 1 秒会让失败的握手对所有客户端造成拒绝服务。
     LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "failed to accept secure socket"));
     m_secureReady = false;
     retry = 0;
-    return -1; // Fail
+    return -1; // 失败
   }
 
-  // If not fatal and no retry, state is good
+  // 如果不是致命错误且无需重试，状态正常
   if (retry == 0) {
     if (m_securityLevel == SecurityLevel::PeerAuth &&
         !verifyCertFingerprint(QString::fromStdString(m_tlsConfig.trustedClientsDbPath))) {
       retry = 0;
       disconnect();
-      return -1; // Fail
+      return -1; // 失败
     }
     m_secureReady = true;
     LOG_INFO(QT_TRANSLATE_NOOP("EngineLogMessages", "accepted secure socket"));
@@ -538,16 +528,16 @@ int SecureSocket::secureAccept(int socket)
     return 1;
   }
 
-  // If not fatal and retry is set, not ready, and return retry
+  // 如果不是致命错误但需要重试，则尚未就绪，返回重试状态
   if (retry > 0) {
     LOG_VERBOSE("retry accepting secure socket");
     m_secureReady = false;
     return 0;
   }
 
-  // no good state exists here
+  // 这里没有正常状态
   LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "unexpected state attempting to accept connection"));
-  return -1; // Fail
+  return -1; // 失败
 }
 
 int SecureSocket::secureConnect(int socket, const char *&failure)
@@ -563,17 +553,15 @@ int SecureSocket::secureConnect(int socket, const char *&failure)
 
   createSSL();
 
-  // attach the socket descriptor
+  // 关联套接字描述符
   SSL_set_fd(m_ssl->m_ssl, socket);
 
   LOG_VERBOSE("connecting secure socket");
 
-  // Hostname verification is intentionally not performed: the self-signed
-  // certificates share a fixed common name, so a hostname match would prove
-  // nothing.  Trust is the TOFU fingerprint database, checked against the
-  // accepted certificate below.  (Previously SSL_set1_host was called with
-  // this machine's own name — the wrong name, and ineffective anyway because
-  // the custom verify callback replaces X509_verify_cert.)
+  // 这里刻意不验证主机名：自签名证书共用固定的通用名称，匹配主机名不能证明任何事。
+  // 信任由 TOFU 指纹数据库决定，下面会用接收的证书进行检查。
+  // （以前调用 SSL_set1_host 时使用了本机名，不但名称错误，
+  // 而且自定义验证回调替代了 X509_verify_cert，这样做也不会生效。）
   int r = SSL_connect(m_ssl->m_ssl);
 
   int retry = 0;
@@ -587,7 +575,7 @@ int SecureSocket::secureConnect(int socket, const char *&failure)
     return -1;
   }
 
-  // If we should retry, not ready and return 0
+  // 如果需要重试，则尚未就绪，返回 0
   if (retry > 0) {
     LOG_VERBOSE("retry connect secure socket");
     m_secureReady = false;
@@ -595,20 +583,19 @@ int SecureSocket::secureConnect(int socket, const char *&failure)
   }
 
   retry = 0;
-  // TLS completion alone is not admission: verify the peer before exposing
-  // a ready socket to callers.
+  // TLS 完成不代表可以放行：向调用方提供就绪的套接字前先验证对端。
   if (verifyCertFingerprint(QString::fromStdString(m_tlsConfig.trustedServersDbPath))) {
     LOG_INFO(QT_TRANSLATE_NOOP("EngineLogMessages", "connected to secure socket"));
     if (!showCertificate()) {
       failure = QT_TRANSLATE_NOOP("EngineLogMessages", "failed to verify server certificate fingerprint");
       disconnect();
-      return -1; // Cert fail, error
+      return -1; // 证书验证失败
     }
   } else {
     failure = QT_TRANSLATE_NOOP("EngineLogMessages", "failed to verify server certificate fingerprint");
     LOG_ERR("%s", failure);
     disconnect();
-    return -1; // Fingerprint failed, error
+    return -1; // 指纹验证失败
   }
   m_secureReady = true;
   LOG_VERBOSE("connected secure socket");
@@ -622,7 +609,7 @@ bool SecureSocket::showCertificate() const
   X509 *cert;
   char *line;
 
-  // get the server's certificate
+  // 获取服务器证书
   cert = SSL_get_peer_certificate(m_ssl->m_ssl);
   if (cert != nullptr) {
     line = X509_NAME_oneline(X509_get_subject_name(cert), nullptr, 0);
@@ -639,16 +626,15 @@ bool SecureSocket::showCertificate() const
 
 void SecureSocket::checkResult(int status, int &retry)
 {
-  // ssl errors are a little quirky. the "want" errors are normal and
-  // should result in a retry.
+  // SSL 错误有些特殊，“want”类错误是正常情况，应当重试。
   switch (auto errorCode = SSL_get_error(m_ssl->m_ssl, status); errorCode) {
   case SSL_ERROR_NONE:
     retry = 0;
-    // operation completed
+    // 操作完成
     break;
 
   case SSL_ERROR_ZERO_RETURN:
-    // connection closed
+    // 连接已关闭
     isFatal(true);
     LOG_DEBUG("tls connection closed");
     break;
@@ -660,8 +646,7 @@ void SecureSocket::checkResult(int status, int &retry)
     break;
 
   case SSL_ERROR_WANT_WRITE:
-    // Need to make sure the socket is known to be writable so the impending
-    // poll action actually triggers on a write.
+    // 必须确保套接字被标记为可写，让即将进行的轮询能在可写时触发。
     setWritable(true);
     retry++;
     LOG_VERBOSE("want to write, error=%d, attempt=%d", errorCode, retry);
@@ -683,7 +668,7 @@ void SecureSocket::checkResult(int status, int &retry)
       if (status == 0) {
         LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "eof violates tls protocol"));
       } else if (status == -1) {
-        // underlying socket I/O reproted an error
+        // 底层套接字 I/O 报告了错误
         try {
           ARCH->throwErrorOnSocket(getSocket());
         } catch (ArchNetworkException &e) {
@@ -742,7 +727,7 @@ ISocketMultiplexerJob *SecureSocket::serviceConnect(ISocketMultiplexerJob *const
   if (m_connectFailureReported)
     return nullptr;
 
-  // reset flags so checkResult can set them based on what SSL needs
+  // 重置标志，让 checkResult 根据 SSL 的需要重新设置
   setReadable(false);
   setWritable(false);
 
@@ -754,16 +739,16 @@ ISocketMultiplexerJob *SecureSocket::serviceConnect(ISocketMultiplexerJob *const
   status = secureConnect(getSocket()->m_fd, failure);
 #endif
 
-  // If status < 0, error happened
+  // 如果 status < 0，说明发生错误
   if (status < 0) {
     m_connectFailureReported = true;
-    // Keep the legacy disconnect notifications ahead of the terminal event
-    // so Client can retire the stream through its existing failure handler.
+    // 保留原有顺序，让断开通知先于最终事件发出，
+    // 以便 Client 通过现有的失败处理器清理流。
     sendConnectionFailedEvent(failure);
     return nullptr;
   }
 
-  // If status > 0, success
+  // 如果 status > 0，说明成功
   if (status > 0) {
     setReadable(true);
     setWritable(true);
@@ -771,8 +756,8 @@ ISocketMultiplexerJob *SecureSocket::serviceConnect(ISocketMultiplexerJob *const
     return newJob();
   }
 
-  // Retry case. Ensure we poll for what we need.
-  // If checkResult didn't set anything, default to what we were doing.
+  // 需要重试，确保轮询所需状态。
+  // 如果 checkResult 没有设置任何状态，默认沿用之前的操作。
   if (!isReadable() && !isWritable()) {
     setWritable(true);
   }
@@ -786,7 +771,7 @@ ISocketMultiplexerJob *SecureSocket::serviceAccept(ISocketMultiplexerJob *const,
 {
   Lock lock(&getMutex());
 
-  // reset flags so checkResult can set them based on what SSL needs
+  // 重置标志，让 checkResult 根据 SSL 的需要重新设置
   setReadable(false);
   setWritable(false);
 
@@ -796,13 +781,13 @@ ISocketMultiplexerJob *SecureSocket::serviceAccept(ISocketMultiplexerJob *const,
 #else
   status = secureAccept(getSocket()->m_fd);
 #endif
-  // If status < 0, error happened
+  // 如果 status < 0，说明发生错误
   if (status < 0) {
     sendEvent(EventTypes::ClientListenerDisconnectedOnAccept);
     return nullptr;
   }
 
-  // If status > 0, success
+  // 如果 status > 0，说明成功
   if (status > 0) {
     setReadable(true);
     setWritable(true);
@@ -810,7 +795,7 @@ ISocketMultiplexerJob *SecureSocket::serviceAccept(ISocketMultiplexerJob *const,
     return newJob();
   }
 
-  // Retry case. Ensure we poll for what we need.
+  // 需要重试，确保轮询所需状态。
   if (!isReadable() && !isWritable()) {
     setReadable(true);
   }

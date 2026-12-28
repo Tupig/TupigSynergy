@@ -70,18 +70,17 @@ MSWindowsProcess::~MSWindowsProcess()
 
 BOOL MSWindowsProcess::startInForeground()
 {
-  // clear, as we're reusing process info struct
+  // 清空，因为这个进程信息结构体要复用。
   ZeroMemory(&m_info, sizeof(PROCESS_INFORMATION));
 
-  // show the console window when in foreground mode,
-  // so we can close it gracefully, but minimize it
-  // so it doesn't get in the way.
+  // 前台模式下显示控制台窗口，这样才能优雅地关闭它；同时最小化，
+  // 免得挡住操作。
   STARTUPINFO si;
   setStartupInfo(si);
   si.dwFlags |= STARTF_USESHOWWINDOW;
   si.wShowWindow = SW_MINIMIZE;
 
-  // CreateProcessW writes into the command line. c_str() is const, so copy first.
+  // CreateProcessW 会往命令行里写。c_str() 是只读的，先复制一份。
   std::wstring commandLine = m_command;
   m_createProcessResult =
       CreateProcess(nullptr, commandLine.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &m_info);
@@ -97,7 +96,7 @@ BOOL MSWindowsProcess::startAsUser(HANDLE userToken, LPSECURITY_ATTRIBUTES sa)
   if (!CreateEnvironmentBlock(&environment, userToken, FALSE)) {
     const DWORD error = GetLastError();
     LOG_ERR(QT_TRANSLATE_NOOP("EngineLogMessages", "could not create environment block"));
-    // this function takes ownership of the token on every path
+    // 无论走哪条路径，本函数都会接管这个令牌。
     CloseHandle(userToken);
     throw std::runtime_error(windowsErrorToString(error));
   }
@@ -180,7 +179,7 @@ void MSWindowsProcess::shutdown(HANDLE handle, DWORD pid, int timeout)
     SetEvent(hCloseEvent);
     CloseHandle(hCloseEvent);
   } else {
-    // This is expected to fail when no server/client is running.
+    // 没有服务端/客户端在跑时，这里失败是正常的。
     LOG_DEBUG("could not send close event to process");
   }
 
@@ -189,7 +188,7 @@ void MSWindowsProcess::shutdown(HANDLE handle, DWORD pid, int timeout)
     if (exitCode == STILL_ACTIVE) {
       LOG_DEBUG("process %d is still running", pid);
     } else {
-      // Don't bother shutting down a process that has already exited.
+      // 进程已经退出，就不用再关它了。
       LOG_DEBUG("process %d is already shutdown", pid);
       return;
     }
@@ -199,7 +198,7 @@ void MSWindowsProcess::shutdown(HANDLE handle, DWORD pid, int timeout)
     );
   }
 
-  // Wait for process to exit gracefully.
+  // 等进程优雅退出。
   LOG_DEBUG("waiting for process %d to exit gracefully", pid);
   DWORD waitResult = WaitForSingleObject(handle, timeout * 1000);
   if (waitResult == WAIT_OBJECT_0) { // NOSONAR - Readability
@@ -219,7 +218,7 @@ void MSWindowsProcess::shutdown(HANDLE handle, DWORD pid, int timeout)
     LOG_ERR("error waiting for process %d to exit, error: %s", pid, windowsErrorToString(GetLastError()).c_str());
   }
 
-  // Last resort, terminate the process forcefully.
+  // 最后一招，强制终止进程。
   if (TerminateProcess(handle, s_exitSuccess)) {
     LOG_WARN("forcefully terminated process %d", pid);
   } else {

@@ -26,10 +26,10 @@ UINT MSWindowsClipboardBitmapConverter::getWin32Format() const
 HANDLE
 MSWindowsClipboardBitmapConverter::fromIClipboard(const std::string &data) const
 {
-  // copy to memory handle
+  // 复制到内存句柄。
   HGLOBAL gData = GlobalAlloc(GMEM_MOVEABLE | GMEM_DDESHARE, data.size());
   if (gData != nullptr) {
-    // get a pointer to the allocated memory
+    // 取得已分配内存的指针。
     char *dst = (char *)GlobalLock(gData);
     if (dst != nullptr) {
       memcpy(dst, data.data(), data.size());
@@ -45,14 +45,14 @@ MSWindowsClipboardBitmapConverter::fromIClipboard(const std::string &data) const
 
 std::string MSWindowsClipboardBitmapConverter::toIClipboard(HANDLE data) const
 {
-  // get datator
+  // 取得 data 指针。
   LPVOID src = GlobalLock(data);
   if (src == nullptr) {
     return std::string();
   }
   uint32_t srcSize = (uint32_t)GlobalSize(data);
 
-  // the header must fit in the handle before any of its fields are read
+  // 读任何字段之前，表头必须先完整落在句柄里。
   const BITMAPINFO *bitmap = static_cast<const BITMAPINFO *>(src);
   if (srcSize < sizeof(BITMAPINFOHEADER) || bitmap->bmiHeader.biSize < sizeof(BITMAPINFOHEADER) ||
       bitmap->bmiHeader.biSize > srcSize) {
@@ -60,20 +60,20 @@ std::string MSWindowsClipboardBitmapConverter::toIClipboard(HANDLE data) const
     return {};
   }
 
-  // check image type
+  // 检查图像类型。
   LOG(
       (CLOG_INFO "bitmap: %dx%d %d", bitmap->bmiHeader.biWidth, bitmap->bmiHeader.biHeight,
        (int)bitmap->bmiHeader.biBitCount)
   );
   if (bitmap->bmiHeader.biPlanes == 1 && (bitmap->bmiHeader.biBitCount == 24 || bitmap->bmiHeader.biBitCount == 32) &&
       bitmap->bmiHeader.biCompression == BI_RGB) {
-    // already in canonical form
+    // 已经是规范形式。
     std::string image(static_cast<char const *>(src), srcSize);
     GlobalUnlock(data);
     return image;
   }
 
-  // reject empty dimensions and outputs whose 32-bit size would overflow
+  // 拒绝空尺寸，以及 32 位大小会溢出的输出。
   const LONG w = bitmap->bmiHeader.biWidth;
   const LONG h = bitmap->bmiHeader.biHeight;
   if (w <= 0 || h == 0) {
@@ -86,7 +86,7 @@ std::string MSWindowsClipboardBitmapConverter::toIClipboard(HANDLE data) const
     return {};
   }
 
-  // create a destination DIB section
+  // 创建目标 DIB 区段。
   LOG_INFO("convert image from: depth=%d comp=%d", bitmap->bmiHeader.biBitCount, bitmap->bmiHeader.biCompression);
   BITMAPINFOHEADER info;
   info.biSize = sizeof(BITMAPINFOHEADER);
@@ -101,7 +101,7 @@ std::string MSWindowsClipboardBitmapConverter::toIClipboard(HANDLE data) const
   info.biClrUsed = 0;
   info.biClrImportant = 0;
 
-  // find the start of the pixel data
+  // 找到像素数据的起始位置。
   const char *srcBits = (const char *)bitmap + bitmap->bmiHeader.biSize;
   if (bitmap->bmiHeader.biBitCount >= 16) {
     if (bitmap->bmiHeader.biCompression == BI_BITFIELDS &&
@@ -115,7 +115,7 @@ std::string MSWindowsClipboardBitmapConverter::toIClipboard(HANDLE data) const
     srcBits += (1i64 << bitmap->bmiHeader.biBitCount) * sizeof(RGBQUAD);
   }
 
-  // the palette or masks must still be inside the handle
+  // 调色板或掩码必须在句柄范围内。
   const auto srcOffset = static_cast<size_t>(srcBits - static_cast<const char *>(src));
   if (srcOffset >= srcSize) {
     GlobalUnlock(data);
@@ -144,21 +144,21 @@ std::string MSWindowsClipboardBitmapConverter::toIClipboard(HANDLE data) const
     return {};
   }
 
-  // copy source image to destination image
+  // 将源图像复制到目标图像。
   SetDIBitsToDevice(dstDC, 0, 0, w, h, 0, 0, 0, h, srcBits, bitmap, DIB_RGB_COLORS);
   SelectObject(dstDC, oldBitmap);
   DeleteDC(dstDC);
   GdiFlush();
 
-  // extract data
+  // 提取数据。
   std::string image((const char *)&info, info.biSize);
   image.append((const char *)raw, static_cast<size_t>(dstBytes));
 
-  // clean up GDI
+  // 清理 GDI。
   DeleteObject(dst);
   ReleaseDC(nullptr, dc);
 
-  // release handle
+  // 释放句柄。
   GlobalUnlock(data);
 
   return image;
