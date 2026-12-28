@@ -606,7 +606,7 @@ jobs:
         if: ${{ !cancelled() && steps.windows_legacy_msi.outcome == 'success' }}
         shell: cmd
         timeout-minutes: 8
-        run: scripts\ci\verify-msi-install-layout.bat --upgrade-inherited-acl build "%ProgramFiles%\TuPig Synergy MSI Inherited ACL Test" "%RUNNER_TEMP%\synergy-msi-inherited-acl-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi"
+        run: scripts\ci\verify-msi-install-layout.bat --upgrade-inherited-acl build "%ProgramFiles%\TuPig Synergy MSI Permissive Volume\TuPig Synergy" "%RUNNER_TEMP%\synergy-msi-inherited-acl-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi"
 
       - name: Verify the Chinese Windows MSI occupancy list
         if: ${{ github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' && inputs['verify-msi-occupancy'] && steps.windows_legacy_msi.outcome == 'success' }}

@@ -146,6 +146,7 @@ if not defined legacy_msi goto :install_candidate
 set "stage=legacy_hash"
 "%system_bin%\certutil.exe" -hashfile "%legacy_msi%" SHA256 > "%evidence%\legacy-sha256.txt" || goto :failed
 "%system_bin%\findstr.exe" /i /x /l /c:"de9367151620e2ebf807e191ea06fbdf155b4e752fba2147b2731b17d5f74a14" "%evidence%\legacy-sha256.txt" >nul || goto :failed
+if defined inherited_acl call :prepare_permissive_volume || goto :failed
 set "stage=legacy_install"
 set "legacy_started=1"
 start "" /wait "%system_bin%\msiexec.exe" /i "%legacy_msi%" INSTALL_ROOT="%install_root%" /qn /norestart /L*v "%evidence%\legacy-install.log"
@@ -161,7 +162,7 @@ for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe) do (
 "%system_bin%\find.exe" /i "%install_root%\synergy-daemon.exe" "%evidence%\legacy-service.txt" >nul || goto :failed
 call :await_running_service "%evidence%\legacy-service-state.txt" || goto :failed
 echo PASS: the legacy service is running from the previous install layout.
-if defined inherited_acl call :relax_install_root_acl || goto :failed
+if defined inherited_acl call :verify_permissive_install_root || goto :failed
 if defined legacy_msi call :seed_legacy_data || goto :failed
 if defined occupancy_ui goto :occupancy_trial
 if defined legacy_msi if not defined candidate_no_argument (
@@ -504,24 +505,35 @@ rd "%existing%" || exit /b 1
 echo PASS: unrelated installation directory rejected with contents and access rules preserved.
 exit /b 0
 
-rem Hand the install root the permissive access control list that a non-system
-rem volume grants. On such a volume the grant reaches the install root
-rem through inheritance, so the fixture puts it on the parent with the
-rem inheritable flags and lets the install root pick it up. The candidate
-rem must still complete the upgrade: the installer applies the strict
-rem permissions to the folders it owns, but only after it has resolved the
-rem root.
-:relax_install_root_acl
-for %%D in ("%install_root%") do set "install_parent=%%~dpD"
-rem The parent is the volume's own "Program Files" on a real system and
-rem cannot be reconfigured, so the fixture uses its own holder directory and
-rem the candidate installs into a folder below it.
-if not exist "%install_parent%" mkdir "%install_parent%" || exit /b 1
-"%system_bin%\icacls.exe" "%install_parent%" /save "%evidence%\inherited-acl-before.sddl" /T > "%evidence%\inherited-acl-before.txt" || exit /b 1
-"%system_bin%\icacls.exe" "%install_parent%" /grant "*S-1-5-11:(OI)(CI)M" > "%evidence%\inherited-acl-grant.txt" || exit /b 1
+rem Reproduce the access control list a non-system volume hands down. The
+rem volume root grants Authenticated Users write access, and every folder
+rem below it inherits that grant. The fixture builds the same shape: a
+rem holder directory with the permissive grant, and the install root created
+rem inside it so it picks the grant up by inheritance.
+rem
+rem The grant has to be in place before the legacy installer creates the
+rem install root, because a folder only inherits from its parent when it is
+rem created.
+:prepare_permissive_volume
+for %%D in ("%install_root%") do set "permissive_parent=%%~dpD"
+if "%permissive_parent%"=="%install_root%\" goto :permissive_failed
+if exist "%permissive_parent%" rd "%permissive_parent%" >nul 2>&1
+mkdir "%permissive_parent%" || goto :permissive_failed
+"%system_bin%\icacls.exe" "%permissive_parent%" /save "%evidence%\inherited-acl-before.sddl" /T > "%evidence%\inherited-acl-before.txt" || goto :permissive_failed
+"%system_bin%\icacls.exe" "%permissive_parent%" /grant "*S-1-5-11:(OI)(CI)M" > "%evidence%\inherited-acl-grant.txt" || goto :permissive_failed
+echo PASS: the permissive holder directory is ready.
+exit /b 0
+:permissive_failed
+echo ERROR: could not prepare the permissive holder directory.
+exit /b 1
+
+rem Confirm the legacy install root really picked the permissive grant up by
+rem inheritance. Without it the scenario would silently degrade into the
+rem ordinary upgrade and prove nothing.
+:verify_permissive_install_root
 "%system_bin%\icacls.exe" "%install_root%" > "%evidence%\inherited-acl-after.txt" 2>&1 || exit /b 1
 findstr.exe /i /c:"Authenticated Users" "%evidence%\inherited-acl-after.txt" >nul || exit /b 1
-echo PASS: the install root now inherits a permissive access control list.
+echo PASS: the install root inherited the permissive access control list.
 exit /b 0
 
 :verify_rejected_upgrade
