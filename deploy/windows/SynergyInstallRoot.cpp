@@ -37,6 +37,35 @@ bool samePath(std::wstring_view left, std::wstring_view right)
          ) == CSTR_EQUAL;
 }
 
+// CPack publishes the install root through ARPINSTALLLOCATION, but the
+// standard INSTALLLOCATION property is what the installer database records,
+// so MsiGetProductInfoEx can read it back. Older packages that predate the
+// property fall back to the uninstall registry key, which every MSI writes.
+std::wstring installedLocation(const wchar_t *productCode)
+{
+  std::array<wchar_t, kPathLimit> path;
+  DWORD length = static_cast<DWORD>(path.size());
+  if (MsiGetProductInfoExW(
+          productCode, nullptr, MSIINSTALLCONTEXT_MACHINE, INSTALLPROPERTY_INSTALLLOCATION, path.data(), &length
+      ) == ERROR_SUCCESS &&
+      length > 0)
+    return std::wstring(path.data(), length);
+
+  const std::wstring key = std::wstring(L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\") + productCode;
+  HKEY uninstall = nullptr;
+  if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, key.c_str(), 0, KEY_READ | KEY_WOW64_64KEY, &uninstall) != ERROR_SUCCESS)
+    return {};
+
+  wchar_t buffer[kPathLimit]{};
+  DWORD size = static_cast<DWORD>(std::size(buffer));
+  const LSTATUS status =
+      RegQueryValueExW(uninstall, L"InstallLocation", nullptr, nullptr, reinterpret_cast<LPBYTE>(buffer), &size);
+  RegCloseKey(uninstall);
+  if (status != ERROR_SUCCESS || size == 0)
+    return {};
+  return std::wstring(buffer, size);
+}
+
 // Query the installer database independently of public MSI properties.
 bool registeredRoot(MSIHANDLE install, std::wstring &root, bool &maintenance)
 {
@@ -44,11 +73,12 @@ bool registeredRoot(MSIHANDLE install, std::wstring &root, bool &maintenance)
   if (!getProperty(install, L"ProductCode", currentProduct))
     return false;
 
+  bool found = false;
   for (DWORD index = 0;; ++index) {
     wchar_t candidate[39]{};
     const UINT result = MsiEnumRelatedProductsW(SYNERGY_WINDOWS_UPGRADE_CODE, 0, index, candidate);
     if (result == ERROR_NO_MORE_ITEMS)
-      return true;
+      break;
     if (result != ERROR_SUCCESS)
       return false;
 
@@ -66,19 +96,20 @@ bool registeredRoot(MSIHANDLE install, std::wstring &root, bool &maintenance)
     if (std::wstring_view(state, length) != L"5")
       return false;
 
-    if (!root.empty())
+    if (found)
       return false;
 
-    std::array<wchar_t, kPathLimit> path;
-    length = static_cast<DWORD>(path.size());
-    if (MsiGetProductInfoExW(
-            candidate, nullptr, MSIINSTALLCONTEXT_MACHINE, INSTALLPROPERTY_INSTALLLOCATION, path.data(), &length
-        ) != ERROR_SUCCESS ||
-        length == 0)
-      return false;
-    root.assign(path.data(), length);
+    found = true;
+    root.assign(installedLocation(candidate));
     maintenance = samePath(candidate, currentProduct);
   }
+
+  // A registered product whose location cannot be read is not the same as no
+  // registered product: the guard must not treat the populated install root as
+  // an unused folder. Keep the empty root but remember that one was found.
+  if (found && root.empty())
+    return false;
+  return true;
 }
 
 UINT reject(MSIHANDLE install)
@@ -131,7 +162,23 @@ bool trustedPrincipal(PSID sid)
          EqualSid(sid, serviceSid.data());
 }
 
-bool protectedDirectory(HANDLE handle, DWORD prohibited, DWORD inheritedProhibited = 0, bool forNewChild = false)
+// Verify that only trusted principals can write to the directory.
+//
+// `strict` demands that no ordinary user holds write access. A fresh install
+// must meet that bar: the folder is about to receive privileged payload, so
+// an ordinary user must not be able to plant a file or swap a reparse point
+// before the installer writes.
+//
+// An upgrade cannot demand the same. The folder already exists and belongs to
+// the previously installed product, so its access control list is whatever
+// the volume root handed down. On a non-system volume that usually grants
+// Authenticated Users write access, which the installer itself repairs a few
+// actions later by applying the component permissions. Rejecting such an
+// upgrade would leave the user without any way to update, so the check
+// degrades to "the owner is trusted" instead.
+bool protectedDirectory(
+    HANDLE handle, DWORD prohibited, DWORD inheritedProhibited = 0, bool forNewChild = false, bool strict = true
+)
 {
   PSID owner = nullptr;
   PACL acl = nullptr;
@@ -166,6 +213,8 @@ bool protectedDirectory(HANDLE handle, DWORD prohibited, DWORD inheritedProhibit
     const bool stockTemplate = header->AceFlags == (creatorOwnerTemplate | INHERITED_ACE) ||
                                (forNewChild && header->AceFlags == creatorOwnerTemplate);
     if (stockTemplate && IsWellKnownSid(&ace->SidStart, WinCreatorOwnerSid))
+      continue;
+    if (!strict)
       continue;
     GENERIC_MAPPING mapping{FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
     DWORD rights = ace->Mask;
@@ -255,7 +304,14 @@ bool safeDestination(const std::wstring &root, bool existingProduct)
 
     const bool leaf = end == root.size();
     const DWORD prohibited = leaf ? writeTree : changeDirectory | FILE_DELETE_CHILD;
-    if (!protectedDirectory(directory.handle, prohibited, leaf ? writeTree : 0))
+    // An upgrade reuses the folder the previous product installed into. Every
+    // level of it inherits the volume's access control list, and the
+    // installer applies the strict permissions to the leaf only after this
+    // check. Requiring the volume's list to be strict would block updates on
+    // any volume whose root grants Authenticated Users write access, so an
+    // upgrade only demands that the owner is trusted.
+    const bool strict = !existingProduct;
+    if (!protectedDirectory(directory.handle, prohibited, leaf ? writeTree : 0, false, strict))
       return false;
     if (leaf)
       return existingProduct || emptyDirectory(path);

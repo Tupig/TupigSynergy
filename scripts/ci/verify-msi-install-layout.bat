@@ -16,8 +16,10 @@ set "occupancy_ui="
 set "occupancy_error_1610="
 set "occupancy_error_1611="
 set "occupancy_rm_shape="
+set "inherited_acl="
 if /i "%~1"=="--upgrade-disposable" goto :upgrade_arguments
 if /i "%~1"=="--upgrade-no-argument" goto :upgrade_no_argument
+if /i "%~1"=="--upgrade-inherited-acl" goto :upgrade_inherited_acl
 if /i "%~1"=="--remove-data-disposable" goto :remove_data_arguments
 if /i "%~1"=="--rollback-data-disposable" goto :rollback_data_arguments
 if /i "%~1"=="--occupancy-ui" goto :occupancy_arguments
@@ -42,6 +44,19 @@ if "%~5"=="" goto :usage
 if not "%~6"=="" goto :usage
 set "legacy_msi=%~f5"
 set "candidate_no_argument=1"
+if not exist "%legacy_msi%" goto :usage
+goto :common_arguments
+
+rem Upgrade from a product whose install root inherited a permissive access
+rem control list, the way an install on a non-system volume does. The
+rem candidate must resolve that root from the installer database and complete
+rem the upgrade instead of refusing the folder.
+:upgrade_inherited_acl
+if "%~5"=="" goto :usage
+if not "%~6"=="" goto :usage
+set "legacy_msi=%~f5"
+set "candidate_no_argument=1"
+set "inherited_acl=1"
 if not exist "%legacy_msi%" goto :usage
 goto :common_arguments
 
@@ -146,6 +161,7 @@ for %%F in (synergy.exe synergy-core.exe synergy-daemon.exe) do (
 "%system_bin%\find.exe" /i "%install_root%\synergy-daemon.exe" "%evidence%\legacy-service.txt" >nul || goto :failed
 call :await_running_service "%evidence%\legacy-service-state.txt" || goto :failed
 echo PASS: the legacy service is running from the previous install layout.
+if defined inherited_acl call :relax_install_root_acl || goto :failed
 if defined legacy_msi call :seed_legacy_data || goto :failed
 if defined occupancy_ui goto :occupancy_trial
 if defined legacy_msi if not defined candidate_no_argument (
@@ -486,6 +502,20 @@ if not "%ERRORLEVEL%"=="1060" exit /b 1
 del "%existing%\unrelated.txt" || exit /b 1
 rd "%existing%" || exit /b 1
 echo PASS: unrelated installation directory rejected with contents and access rules preserved.
+exit /b 0
+
+rem Hand the install root the permissive access control list that a non-system
+rem volume grants. An install on such a volume leaves every folder under it
+rem writable by ordinary users, and the candidate must still complete the
+rem upgrade: the installer applies the strict permissions to the folders it
+rem owns, but only after it has resolved the root.
+:relax_install_root_acl
+"%system_bin%\icacls.exe" "%install_root%" /save "%evidence%\inherited-acl-before.sddl" /T > "%evidence%\inherited-acl-before.txt" || exit /b 1
+"%system_bin%\icacls.exe" "%install_root%" /grant "*S-1-5-11:(OI)(CI)M" > "%evidence%\inherited-acl-grant.txt" || exit /b 1
+"%system_bin%\icacls.exe" "%install_root%" /save "%evidence%\inherited-acl-after.sddl" /T > "%evidence%\inherited-acl-after.txt" || exit /b 1
+"%system_bin%\icacls.exe" "%install_root%" /save "%evidence%\inherited-acl-after.txt" >nul 2>&1
+findstr.exe /i /c:"*S-1-5-11" "%evidence%\inherited-acl-after.txt" >nul || exit /b 1
+echo PASS: the install root now inherits a permissive access control list.
 exit /b 0
 
 :verify_rejected_upgrade
@@ -842,6 +872,7 @@ echo Usage: %~nx0 --remove-data-disposable package-directory custom-install-dire
 echo Usage: %~nx0 --rollback-data-disposable package-directory custom-install-directory evidence-directory
 echo Usage: %~nx0 --upgrade-disposable package-directory custom-install-directory evidence-directory official-2.1.23-msi
 echo Usage: %~nx0 --upgrade-no-argument package-directory custom-install-directory evidence-directory official-2.1.23-msi
+echo Usage: %~nx0 --upgrade-inherited-acl package-directory custom-install-directory evidence-directory official-2.1.23-msi
 echo Usage: %~nx0 --occupancy-ui package-directory fixed-occupancy-install-directory evidence-directory official-2.1.23-msi candidate-sha256
 echo Usage: %~nx0 --occupancy-error-1610 package-directory fixed-1610-install-directory evidence-directory official-2.1.23-msi candidate-sha256
 echo Usage: %~nx0 --occupancy-error-1611 package-directory fixed-1610-install-directory evidence-directory official-2.1.23-msi candidate-sha256
