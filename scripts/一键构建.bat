@@ -14,6 +14,8 @@ REM ============================================================================
 setlocal disabledelayedexpansion
 
 set "SCRIPT_DIR=%~dp0"
+REM 本脚本位于 scripts\，仓库根在上一级。
+set "REPO_ROOT=%~dp0.."
 set "SYNERGY_BUILD_ENTRY=%~f0"
 
 echo.
@@ -52,7 +54,7 @@ REM --- 3. Build with the local dependency cache ------------------------------
 echo ============================================================
 echo   Step 2/2: Building
 echo ============================================================
-call "%SCRIPT_DIR%scripts\build.bat" release
+call "%SCRIPT_DIR%build.bat" release
 if errorlevel 1 (
     echo.
     echo [ERROR] Build failed; see output above.

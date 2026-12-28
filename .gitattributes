@@ -10,6 +10,11 @@ scripts/ci/verify-msi-install-layout.bat text eol=crlf
 *.bat text eol=crlf
 *.cmd text eol=crlf
 
+# third_party 存放上游依赖的展开树，必须与归档原始字节完全一致，
+# 否则 third_party/lock.json 记录的 treeSha256 会对不上。
+# 这些文件不做任何换行转换，按二进制原样入库。
+third_party/** -text
+
 .gitattributes export-ignore
 .gitignore export-ignore
 .github* export-ignore

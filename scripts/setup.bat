@@ -19,7 +19,7 @@ if errorlevel 1 (
     echo [ERROR] Administrator privileges required.
     echo.
     echo Please right-click this file and select "Run as administrator".
-    echo Or open an elevated CMD and run: setup.bat
+    echo Or open an elevated CMD and run: scripts\setup.bat
     echo.
     pause
     exit /b 1
@@ -66,7 +66,7 @@ echo.
 goto :check_msvc
 
 :check_cmake
-pushd "%~dp0" || exit /b 1
+pushd "%~dp0.." || exit /b 1
 cmake --list-presets >nul 2>&1
 set "CMAKE_CHECK_RC=%errorlevel%"
 popd
@@ -168,7 +168,7 @@ echo.
 REM --- Step 4: Bootstrap vcpkg ---
 echo [Step 4/4] Bootstrapping vcpkg...
 setlocal disabledelayedexpansion
-call "%~dp0scripts\bootstrap-vcpkg.bat"
+call "%~dp0bootstrap-vcpkg.bat"
 if %errorlevel% neq 0 (
     echo [ERROR] vcpkg bootstrap failed
     pause

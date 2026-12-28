@@ -112,7 +112,7 @@ macOS 与 Linux 的 vcpkg overlay 使用平台系统运行库（`VCPKG_CRT_LINKA
 
 ### 源码职责划分
 
-入口保持为 `setup.bat` 和 `scripts/build.{bat,sh}`。运行时代码放在 `src/lib`，应用与打包资源分别放在
+入口保持为 `scripts/setup.bat` 和 `scripts/build.{bat,sh}`。运行时代码放在 `src/lib`，应用与打包资源分别放在
 `src/apps` 和 `deploy`，仅 CI 使用的安装探针放在 `src/tools/ci-probes`。
 
 - `server/config/` 分别负责配置解析、动作语法、连接单元、序列化与读取上下文；`server/Config.h` 仍是公开模型接口。
@@ -163,7 +163,7 @@ CMake 显式列出每个编译单元。拆分源码时必须保留平台条件�
 
 ```bat
 REM 一次性：安装宿主工具链（以管理员身份运行）
-setup.bat
+scripts\setup.bat
 
 REM 构建（自动引导 vcpkg、配置、编译）
 scripts\build.bat release
@@ -447,12 +447,12 @@ duplicated in the scripts.
 （`linux-asan-build` / `linux-tsan-build`）。
 
 > **Windows prerequisite / Windows 前置条件**: a C++ toolchain (Visual Studio 2022 or 2026 Build Tools with
-> the "Desktop development with C++" workload), CMake 3.25+ and Git. Run `setup.bat` once to install
+> the "Desktop development with C++" workload), CMake 3.25+ and Git. Run `scripts/setup.bat` once to install
 > them. `scripts\build.bat` locates Visual Studio through `vswhere` and activates the MSVC environment
 > itself — do not hardcode install paths or pre-set `VCPKG_ROOT`.
 >
 > **Windows 前置条件**：C++ 工具链（含 "Desktop development with C++" 工作负载的 Visual Studio 2022
-> 或 2026 Build Tools）、CMake 3.25+ 与 Git。首次运行 `setup.bat` 安装。`scripts\build.bat` 会通过 `vswhere`
+> 或 2026 Build Tools）、CMake 3.25+ 与 Git。首次运行 `scripts\setup.bat` 安装。`scripts\build.bat` 会通过 `vswhere`
 > 自行定位 Visual Studio 并激活 MSVC 环境 —— 不要硬编码安装路径，也不要预设 `VCPKG_ROOT`。
 
 ### `CMakePresets.json` 预设清单

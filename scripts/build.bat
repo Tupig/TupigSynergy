@@ -72,7 +72,7 @@ if errorlevel 1 if exist "%ProgramFiles%\CMake\bin\cmake.exe" (
 )
 if errorlevel 1 (
     echo [ERROR] CMake could not read the project presets.
-    echo         Run setup.bat or check the CMake diagnostics below:
+    echo         Run scripts\setup.bat or check the CMake diagnostics below:
     cmake --list-presets
     popd
     exit /b 1
@@ -96,7 +96,7 @@ if not defined VSWHERE if exist "%SystemDrive%\Program Files\Microsoft Visual St
 if not defined VSWHERE (
     echo [ERROR] vswhere.exe not found.
     echo         Visual Studio 2022 Build Tools are required.
-    echo         Run setup.bat, or install "Desktop development with C++".
+    echo         Run scripts\setup.bat, or install "Desktop development with C++".
     exit /b 1
 )
 echo vswhere: "!VSWHERE!"
