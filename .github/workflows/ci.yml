@@ -1152,8 +1152,16 @@ jobs:
         github-release,
       ]
     if: always()
+    # The log gate reads the logs of the other jobs.
+    permissions:
+      actions: read
+      contents: read
 
     steps:
+      # The log gate below runs a script from the repository.
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
       # Reconstruct the selected route; a skipped required job is always a failure.
       - name: Check all jobs passed or were intentionally skipped
         env:
