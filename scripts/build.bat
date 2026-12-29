@@ -140,6 +140,16 @@ if errorlevel 1 (
     exit /b 1
 )
 
+REM --- repository-local dependency trees -------------------------------------
+REM The Qt SDK and the OpenSSL build tree ship inside the repository, so the
+REM build needs no download. The runtime directories of both have to be on
+REM PATH: the deployment tool reads the Qt libraries from there, and the
+REM packaging step copies the OpenSSL libraries from there.
+set "QT_TREE=%REPO_ROOT%\third_party\qt\windows-amd64"
+set "OPENSSL_TREE=%REPO_ROOT%\third_party\openssl\windows-amd64"
+if exist "%QT_TREE%\bin" set "PATH=%QT_TREE%\bin;%PATH%"
+if exist "%OPENSSL_TREE%\bin" set "PATH=%OPENSSL_TREE%\bin;%PATH%"
+
 REM --- bootstrap vcpkg (repository-local) -------------------------------------
 set "EXPECTED_GENERATOR=Visual Studio 17 2022"
 if "!VS_MAJOR!"=="18" set "EXPECTED_GENERATOR=Visual Studio 18 2026"

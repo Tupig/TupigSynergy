@@ -9,10 +9,13 @@
   * tree-sha256 与记录一致
   * 登记的 executableFiles 确实存在
 
+另有以单文件 SHA-256 记录的归档分区，逐个核对文件大小与摘要。
+
 任何一项不符即返回非零，并打印差异。退出码 0 表示台账与实物一致。
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -44,12 +47,45 @@ def main() -> int:
             checked += 1
             tree_path = repo_root / entry["path"]
 
+            # An archive section records single files by their digest, not a
+            # tree of unpacked content.
+            if "files" in entry:
+                for record in entry["files"]:
+                    archive = tree_path / record["name"]
+                    if not archive.is_file():
+                        print(f"MISSING  {platform}/{name}: {record['name']}")
+                        failures += 1
+                        continue
+                    size = archive.stat().st_size
+                    if size != record["size"]:
+                        print(f"SIZE     {platform}/{name}/{record['name']}: "
+                              f"记录 {record['size']}，实际 {size}")
+                        failures += 1
+                        continue
+                    digest = hashlib.sha256()
+                    with archive.open("rb") as stream:
+                        for block in iter(lambda: stream.read(1024 * 1024), b""):
+                            digest.update(block)
+                    if digest.hexdigest() != record["sha256"].lower():
+                        print(f"DIGEST   {platform}/{name}/{record['name']}")
+                        print(f"         记录 {record['sha256'].lower()}")
+                        print(f"         实际 {digest.hexdigest()}")
+                        failures += 1
+                        continue
+                    print(f"OK       {platform}/{name}/{record['name']}  bytes={size}")
+                continue
+
             if not tree_path.is_dir():
                 print(f"MISSING  {platform}/{name}: {entry['path']}")
                 failures += 1
                 continue
 
-            count, digest = tree_sha256(tree_path)
+            # A tree may carry directories that are build output rather than
+            # shipped content, such as the packages and build trees a package
+            # manager leaves behind. The ledger records the shipped content, so
+            # the digest skips them.
+            excludes = tuple(entry.get("excludePrefixes", ()))
+            count, digest = tree_sha256(tree_path, excludes)
             expected_count = entry["fileCount"]
             expected_digest = entry["treeSha256"].lower()
 

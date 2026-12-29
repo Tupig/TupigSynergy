@@ -93,6 +93,26 @@ if [ "${PLATFORM}" = "macos" ] && ! xcode-select -p >/dev/null 2>&1; then
     exit 1
 fi
 
+# --- repository-local dependency trees --------------------------------------
+# The Qt SDK and the OpenSSL build tree ship inside the repository, so the
+# build needs no download. The runtime directories of both have to be on
+# PATH: the deployment tool reads the Qt libraries from there, and the
+# packaging step copies the OpenSSL libraries from there.
+if [ "${PLATFORM}" = "macos" ]; then
+    third_party_platform="macos-arm64"
+else
+    third_party_platform=""
+fi
+if [ -n "${third_party_platform}" ]; then
+    for component in qt openssl; do
+        tree="${REPO_ROOT}/third_party/${component}/${third_party_platform}"
+        if [ -d "${tree}/bin" ]; then
+            PATH="${tree}/bin:${PATH}"
+        fi
+    done
+    export PATH
+fi
+
 # --- bootstrap vcpkg (repository-local) -------------------------------------
 "${SCRIPT_DIR}/bootstrap-vcpkg.sh"
 

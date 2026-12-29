@@ -70,6 +70,11 @@ if(QT_IS_SHARED)
 endif()
 include("${PROJECT_SOURCE_DIR}/cmake/CiQtNotices.cmake")
 synergy_configure_ci_qt_notices("${WINDOWS_QT_PREFIX}" "${Qt${QT_VERSION_MAJOR}_VERSION}")
+# The copyright files of the dependencies the installer ships. They live in
+# the repository so that the packaging step does not depend on an installed
+# package tree. The vcpkg installed tree is used when it holds the same
+# material, which is the case for a local build that installed the ports.
+set(WINDOWS_VCPKG_LICENSES "${PROJECT_SOURCE_DIR}/third_party/licenses/vcpkg")
 set(WINDOWS_VCPKG_SHARE "")
 if(VCPKG_INSTALLED_DIR AND VCPKG_TARGET_TRIPLET)
   set(WINDOWS_VCPKG_SHARE "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share")
@@ -84,8 +89,9 @@ set(OS_STRING "win-${BUILD_ARCHITECTURE}")
 list(APPEND CPACK_GENERATOR "7Z")
 
 # If WiX 4+ is installed make a package. CPack drives the WiX v4 toolchain
-# schema; CI installs wix 5.0.2 which still accepts v4 documents. Keep this
-# in step with .github/actions/install-dependencies/action.yml (A-23 (#47)).
+# schema; the WiX 5.0.2 in the repository still accepts v4 documents. Keep
+# this in step with .github/actions/install-dependencies/action.yml (A-23
+# (#47)), which puts that toolset on PATH.
 find_program(WIX_APP wix)
 if(WIX_APP)
   set(CPACK_WIX_VERSION 4)

@@ -65,19 +65,17 @@ trap 'rm -rf "${WORK_DIR}"' EXIT
 # ---------------------------------------------------------------------------
 PATTERNS='[^[:space:]]+:[[:space:]]*[0-9]+:[[:space:]]*[0-9]+:[[:space:]]*(warning|error):|[^[:space:]]+:[[:space:]]*[0-9]+:[[:space:]]*(warning|error):|\([0-9]+,[0-9]+\):[[:space:]]*(warning|error)[[:space:]]+[A-Z]+[0-9]+:|(warning|WARNING)[[:space:]]*:|CMake Warning|error +[A-Z]+[0-9]+:|fatal error:|: error:'
 
-# Lines that mention a problem without reporting one. The gate must not trip
-# on prose or on a tool's own configuration. Every entry names its source.
-#
-#   Failed to download checksum  aqtinstall cannot fetch the mirror checksum;
-#                                the archive itself still verifies
-#   This warning is for project developers  CMake's own tail on a dev warning
-#   Use -Wno-dev to suppress      CMake's own tail on a dev warning
-NOISE='(Note|WARNING) : Failed to download checksum|This warning is for project developers|Use -Wno-dev to suppress'
+# Warnings are not excluded: missing checksums and other diagnostics must be
+# reported and addressed at their source.
 
 status=0
 for job in "$@"; do
-    job_id="$(gh api "repos/${REPO}/actions/runs/${RUN_ID}/jobs?per_page=100" \
-        --jq ".jobs[] | select(.name == \"${job}\") | .id" | head -n 1)"
+    # Jobs can span multiple pages. Resolve the first matching job without
+    # interpolating its name into a jq expression.
+    job_ids="$(gh api --paginate "repos/${REPO}/actions/runs/${RUN_ID}/jobs?per_page=100" \
+        --jq '.jobs[] | [.name, (.id | tostring)] | @tsv')"
+    job_id="$(printf '%s\n' "${job_ids}" | awk -F '\t' -v wanted="${job}" \
+        '$1 == wanted && !found { id=$2; found=1 } END { if (found) print id }')"
     if [ -z "${job_id}" ]; then
         echo "[ERROR] job '${job}' is not part of run ${RUN_ID}" >&2
         status=1
@@ -95,29 +93,22 @@ for job in "$@"; do
         continue
     fi
     filtered="${WORK_DIR}/${job}.filtered.log"
-    # A line that carries an ANSI colour sequence is a step's own script
-    # echoed by the runner, not the output of that script. A line like
-    # `echo "::error::..."` is therefore not an error.
-    #
-    # grep exits 1 when it selects nothing, which is the ordinary answer
-    # here, and exits above 1 when it cannot read its input. Only the
-    # second kind is a failure, so the status is inspected rather than
-    # discarded.
-    selection_status=0
-    grep -vE "${NOISE}" "${log}" | grep -av $'\033' >"${filtered}" || selection_status=$?
-    if [ "${selection_status}" -gt 1 ]; then
-        echo "[ERROR] could not filter the log of job '${job}' (grep exit ${selection_status})" >&2
-        status=1
-        continue
-    fi
+    # Strip ANSI colour codes rather than discarding coloured lines: compiler
+    # diagnostics can be coloured too. Preserve every line for inspection.
+    sed $'s/\033\\[[0-9;]*[[:alpha:]]//g' "${log}" >"${filtered}"
     # grep stops after the first 40 matches instead of being cut off by a
     # pipe, so a report longer than that still counts as a report.
-    if hits="$(grep -aEm 40 "${PATTERNS}" "${filtered}")"; then
+    grep_status=0
+    hits="$(grep -aEm 40 "${PATTERNS}" "${filtered}")" || grep_status=$?
+    if [ "${grep_status}" -eq 0 ]; then
         echo "[ERROR] job '${job}' logged a warning or an error:" >&2
-        echo "${hits}" | sed 's/^/  /' >&2
+        printf '%s\n' "${hits}" | sed 's/^/  /' >&2
         status=1
-    else
+    elif [ "${grep_status}" -eq 1 ]; then
         echo "[OK] job '${job}' logged no warning or error."
+    else
+        echo "[ERROR] could not scan the log of job '${job}' (grep exit ${grep_status})" >&2
+        status=1
     fi
 done
 
