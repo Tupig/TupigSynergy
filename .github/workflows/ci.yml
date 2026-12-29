@@ -836,6 +836,12 @@ jobs:
         with:
           qt-version: 6.11.3
 
+      # The trimming script decides what of the Qt SDK enters the repository.
+      # Its checks about symbolic links only run where links can be created.
+      - name: Check the Qt SDK trimming
+        shell: bash
+        run: python3 -I -B scripts/ci/test-trim-qt-sdk.py
+
       - name: Configure
         shell: bash
         run: |
