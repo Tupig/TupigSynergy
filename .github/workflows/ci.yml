@@ -375,7 +375,7 @@ jobs:
           # Development builds retain standalone helpers and test probes. The
           # extracted-package audit below owns the MSI's two-image contract.
           echo 'Development executables (not a package inventory):'
-          find "$bin" -maxdepth 1 -type f -name '*.exe' -print | sort || true
+          find "$bin" -maxdepth 1 -type f -name '*.exe' -print | sort
           if [ ! -f "$exe" ]; then
             echo "::error::expected unified Windows entry at $exe"
             exit 1
@@ -1206,3 +1206,24 @@ jobs:
           require_result "$expected_macos" "${{ needs.build-macos.result }}" || exit 1
           require_result "$expected_release" "${{ needs.github-release.result }}" || exit 1
           printf '\342\234\205 CI passed\n' > "$GITHUB_STEP_SUMMARY"
+
+      # A green job only says the step returned zero. A compiler warning, a
+      # CMake policy notice or a package manager complaint still reaches the
+      # log, and a reader who trusts "green" then misses it. The gate reads
+      # the logs of the jobs that ran and refuses the run when any of them
+      # reports something that should have been fixed.
+      - name: Refuse a job that logged a warning or an error
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          args=("get-version" "lint-clang" "lint-encoding" "Analyze C++")
+          if [ "${{ needs.get-version.outputs.build_windows }}" = true ]; then
+            args+=("windows-2022-x64")
+          fi
+          if [ "${{ needs.get-version.outputs.build_macos }}" = true ]; then
+            args+=("macos-arm64")
+          fi
+          scripts/ci/check-build-logs.sh "${GITHUB_RUN_ID}" "${args[@]}"

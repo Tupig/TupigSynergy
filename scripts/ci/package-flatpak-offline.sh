@@ -38,7 +38,13 @@ while IFS= read -r ref; do
   origin=$(flatpak --user info --show-origin "$ref")
   # Extra-data commits omit externally downloaded payloads. Do not claim such
   # a closure is offline-complete merely because this build machine has it.
-  extra=$(ostree --repo="$FLATPAK_USER_DIR/repo" show --print-metadata-key=xa.extra-data-sources "$commit" 2>/dev/null || true)
+  #
+  # The metadata is read as a whole document rather than through
+  # --print-metadata-key, because that option exits non-zero when the key is
+  # absent. Reading the document keeps a broken repository a failure and
+  # leaves only the absent key as an ordinary answer.
+  metadata=$(ostree --repo="$FLATPAK_USER_DIR/repo" show --print-metadata "$commit")
+  extra=$(printf '%s\n' "$metadata" | sed -n 's/^\[xa\.extra-data-sources\] //p')
   if [[ -n "$extra" && "$extra" != '@a(ayaytt) []' ]]; then
     echo "ERROR: $ref requires external extra-data; cannot export a complete unchanged offline commit." >&2
     exit 1

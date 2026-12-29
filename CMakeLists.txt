@@ -19,6 +19,14 @@ if(POLICY CMP0156)
   cmake_policy(SET CMP0156 NEW)
 endif()
 
+# file(GET_RUNTIME_DEPENDENCIES) and install(RUNTIME_DEPENDENCY_SET) normalize
+# paths before matching a filter. CMake warns while the policy is unset, and
+# the OLD behaviour is deprecated. The filters this project uses match on the
+# file name, so normalizing the separator changes no result.
+if(POLICY CMP0207)
+  cmake_policy(SET CMP0207 NEW)
+endif()
+
 # This is a requested local build floor, not a supported-OS acceptance claim.
 # Set it before project() initializes the Apple compiler. Explicit cache values
 # (including CI artifact floors) win; provider metadata is checked below.
