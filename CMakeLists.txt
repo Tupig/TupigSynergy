@@ -433,6 +433,12 @@ if(BUILD_GUI AND NOT QT_VERSION_MAJOR EQUAL 5)
   add_subdirectory(src/translations)
 endif()
 
+# The Windows installer gates share their access control checks, so this
+# library is built before the sources that link it.
+if(WIN32)
+  add_subdirectory(msi-acl)
+endif()
+
 add_subdirectory(src)
 
 # Deploy catalogues on every build so incremental translation edits are copied.

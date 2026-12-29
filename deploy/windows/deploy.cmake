@@ -102,7 +102,8 @@ if(WIX_APP)
     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_compile_definitions(SynergyInstallRoot PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE
     "SYNERGY_WINDOWS_UPGRADE_CODE=L\"{${SYNERGY_WINDOWS_UPGRADE_GUID}}\"")
-  target_link_libraries(SynergyInstallRoot PRIVATE msi advapi32)
+  target_include_directories(SynergyInstallRoot PRIVATE "${CMAKE_SOURCE_DIR}/msi-acl")
+  target_link_libraries(SynergyInstallRoot PRIVATE msi advapi32 synergy-msi-acl)
 
   add_executable(SynergyMsiSequenceExport "${MY_DIR}/SynergyMsiSequenceExport.cpp")
   set_target_properties(SynergyMsiSequenceExport PROPERTIES
