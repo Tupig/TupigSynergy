@@ -31,6 +31,19 @@
         "executableFiles": [
           "7z.exe"
         ]
+      },
+      "vcpkg": {
+        "treeSha256": "d77dc760123509c590834d19c7e480b427d6789d5dcb9345f3001660268d8b15",
+        "fileCount": 14455,
+        "path": "third_party/vcpkg",
+        "version": "ef557036aac00ec6ef36c95147beb38319a03145",
+        "executableFiles": [
+          "vcpkg.exe",
+          "scripts/buildsystems/vcpkg.cmake",
+          "bootstrap-vcpkg.bat",
+          "bootstrap-vcpkg.sh"
+        ],
+        "note": "vcpkg 工具与端口树。version 记 vcpkg.json 的 builtin-baseline；工具版本 2026-10-29-139f2e53438b1529e178f6295bc563f4e0de734f。树内 .vcpkg-root 为空标记，工具链脚本靠它定位根目录。"
       }
     }
   },

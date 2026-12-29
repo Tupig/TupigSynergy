@@ -17,7 +17,7 @@
 
 | 字段 | 含义 |
 |---|---|
-| 分区 | `cmake` / `zlib` / `7zip` / `openssl`，每个是一棵独立展开树 |
+| 分区 | `cmake` / `zlib` / `7zip` / `vcpkg`，每个是一棵独立展开树 |
 | origin | 上游来源（仓库 URL / 发行版地址） |
 | version | 版本（单值） |
 | fileCount | 树内文件数（不含目录） |
@@ -105,6 +105,27 @@ vcpkg 的 zlib portfile 记录的 **SHA-512**（上游归档口径，用于与 v
 vcpkg 解包源码归档用的 7zip 引导包。树根直接是包内顶层内容，没有额外的版本
 目录层 —— 这是 vcpkg 的取用形态决定的多，不要给它套一层目录。
 
+### `third_party/vcpkg/` — vcpkg（baseline `ef557036`）
+
+| 项 | 值 |
+|---|---|
+| 树根 | `third_party/vcpkg` |
+| 来源 | <https://github.com/microsoft/vcpkg>，`vcpkg.json` 的 `builtin-baseline` |
+| 许可 | MIT，见 `LICENSE.txt` |
+| 文件数 | 14,455 |
+| tree-sha256 | `d77dc760123509c590834d19c7e480b427d6789d5dcb9345f3001660268d8b15` |
+| 程序入口 | `vcpkg.exe`、`scripts/buildsystems/vcpkg.cmake`、`bootstrap-vcpkg.bat`、`bootstrap-vcpkg.sh` |
+| updatedAt | 2026-12-29 |
+
+vcpkg 的工具、端口树、版本基线与三元组。**版本以 `vcpkg.json` 的
+`builtin-baseline` 为准**：工具的 ABI 哈希由 vcpkg 版本算出，同一个包在
+不同 baseline 下编译出的产物不能互换。机器上的 vcpkg 与仓库里的这份不一致
+时，vcpkg 会判定已有产物 ABI 不匹配，清掉它们重编 —— 这正是把工具与端口树
+一起入库的原因。
+
+树内 `.vcpkg-root` 是空标记文件，工具链脚本靠它向上定位自己的根目录，
+从而找到同目录下的 `vcpkg.exe`。该标记必须随树入库。
+
 ## 校验方式
 
 ```bash
@@ -121,8 +142,10 @@ python -I -B third_party/tools/tree_sha256.py third_party/<分区>/<树根>
 的引导类依赖。常规第三方库（Qt、OpenSSL 库本体等）仍由 vcpkg 按
 `vcpkg.json` 的清单解析与构建。
 
-`vendor/` 整个目录被 `.gitignore` 排除（vcpkg 运行时目录，从不入库），
-所以台账放在仓库根的 `third_party/` 而不是 `vendor/third_party/`。
+vcpkg 的**工具与端口树**已经入库到 `third_party/vcpkg/`，构建预设指向它，
+不再在构建时克隆仓库。`vendor/` 整个目录仍被 `.gitignore` 排除 —— 那是
+vcpkg 的运行时目录（`packages/`、`buildtrees/`、`downloads/`、`installed/`），
+装出来的依赖产物不进版本库。
 
 ### 为什么 OpenSSL 源码归档不在本目录
 
@@ -150,6 +173,22 @@ vcpkg 的 `portfile.cmake` 记录的是 **SHA-512**，本台账统一记 **tree-
 推导**，核对时必须用同一算法、同一对象重算。
 
 ## 变更历史
+
+### 2026-12-29 vcpkg 入库
+
+vcpkg 的工具与端口树此前在构建时从 GitHub 浅克隆到 `vendor/vcpkg`，克隆本身
+就要联网。离线机器拿到仓库后无法引导 vcpkg。
+
+把工具、端口树、版本基线与三元组作为展开树放进 `third_party/vcpkg`，构建
+预设的 `CMAKE_TOOLCHAIN_FILE` 改为指向它，`scripts/bootstrap-vcpkg.{bat,sh}`
+从「克隆并引导」改为「校验库内副本完整」。
+
+**版本口径**：以 `vcpkg.json` 的 `builtin-baseline`（`ef557036`）为准。工具
+的 ABI 哈希由 vcpkg 版本算出，同一个包在不同 baseline 下编译出的产物不能
+互换 —— 机器上的 vcpkg 与仓库这份不一致时，vcpkg 会判定已有产物 ABI 不匹配
+并清掉重编。把工具与端口树一起入库，正是为了让所有机器用同一个 baseline。
+
+树内 `.vcpkg-root` 为空标记文件，工具链脚本靠它定位根目录，必须随树入库。
 
 ### 2026-12-28 建档
 
