@@ -92,7 +92,6 @@ bool samePath(const path &left, const path &right)
          ) == CSTR_EQUAL;
 }
 
-
 bool trustedInstallRoot(MSIHANDLE install)
 {
   const auto root = transactionInstallRoot(install);

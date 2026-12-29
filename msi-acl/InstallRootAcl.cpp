@@ -104,11 +104,11 @@ PSID trustedInstallerSid()
 class InspectedNode
 {
 public:
-  explicit InspectedNode(const std::filesystem::path &location) :
-      m_file(CreateFileW(
-          location.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-          OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr
-      ))
+  explicit InspectedNode(const std::filesystem::path &location)
+      : m_file(CreateFileW(
+            location.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr
+        ))
   {
   }
   InspectedNode(const InspectedNode &) = delete;
@@ -197,9 +197,7 @@ bool emptyDirectory(const std::wstring &path)
 // A denied entry never grants anything. An entry that only applies to children
 // grants nothing on the object that carries it, so it is judged against the
 // rights that its children would receive.
-bool protectedHandle(
-    HANDLE handle, DWORD prohibited, DWORD inheritedProhibited, bool forNewChild, AccessPolicy policy
-)
+bool protectedHandle(HANDLE handle, DWORD prohibited, DWORD inheritedProhibited, bool forNewChild, AccessPolicy policy)
 {
   PSID owner = nullptr;
   PACL acl = nullptr;
@@ -259,8 +257,10 @@ bool protectedHandle(
   }
   LocalFree(descriptor);
   if (diagnostics() && !safe)
-    std::wprintf(L"    [acl] owner=%s ace=%s policy=%d\n", trustedPrincipal(owner) ? L"trusted" : L"UNTRUSTED",
-                 aceSafe ? L"ok" : L"DENIED", static_cast<int>(policy));
+    std::wprintf(
+        L"    [acl] owner=%s ace=%s policy=%d\n", trustedPrincipal(owner) ? L"trusted" : L"UNTRUSTED",
+        aceSafe ? L"ok" : L"DENIED", static_cast<int>(policy)
+    );
   return safe;
 }
 
