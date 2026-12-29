@@ -68,6 +68,19 @@ def build_source(root: Path) -> bool:
         (root / "lib/cmake/Qt6" / name).parent.mkdir(parents=True, exist_ok=True)
         (root / "lib/cmake/Qt6" / name).write_text("package", encoding="utf-8")
 
+    # The debug variant of a component names the libraries of that
+    # configuration. The package checks that every file it names exists, so
+    # the variant file and the libraries have to leave together.
+    (root / "lib/cmake/Qt6EntryPointPrivate").mkdir(parents=True)
+    (root / "lib/cmake/Qt6EntryPointPrivate/Qt6EntryPointPrivateTargets-debug.cmake").write_text(
+        'set_target_properties(Qt6::EntryPointImplementation PROPERTIES\n'
+        '  IMPORTED_LOCATION_DEBUG "${_IMPORT_PREFIX}/lib/Qt6EntryPointd.lib"\n'
+        '  IMPORTED_LOCATION_RELEASE "${_IMPORT_PREFIX}/lib/Qt6EntryPoint.lib")\n',
+        encoding="utf-8",
+    )
+    (root / "lib/Qt6EntryPoint.lib").write_text("library", encoding="utf-8")
+    (root / "lib/Qt6EntryPointd.lib").write_text("library", encoding="utf-8")
+
     (root / "modules").mkdir()
     (root / "modules/Core.json").write_text("{}", encoding="utf-8")
     (root / "doc").mkdir()
@@ -85,7 +98,7 @@ def build_source(root: Path) -> bool:
         os.symlink("A", framework.parent / "Current", target_is_directory=True)
         os.symlink("Versions/Current/Headers", framework.parents[1] / "Headers", target_is_directory=True)
         os.symlink("Versions/Current/QtCore", framework.parents[1] / "QtCore")
-        os.symlink("Qt6Core.6.11.3.dylib", root / "lib/libQt6Core.6.dylib")
+        os.symlink("libQt6Core.6.11.3.dylib", root / "lib/libQt6Core.6.dylib")
     except OSError as error:
         print(f"[SKIP] symbolic links are not available here: {error}")
         return False
@@ -130,10 +143,19 @@ def main() -> int:
         check(not (destination / "doc").exists(), "the documentation was kept")
         check(not (destination / "phrasebooks").exists(), "the phrase books were kept")
 
-        # The CMake packages load every variant file of their component
-        # through a glob, so the variant files stay.
+        # A debug variant file and the libraries only it names leave together:
+        # the package checks that every file it names exists.
         check(
-            (destination / "lib/cmake/Qt6/Qt6CoreTargets-debug.cmake").is_file(),
+            not (destination / "lib/cmake/Qt6EntryPointPrivate/Qt6EntryPointPrivateTargets-debug.cmake").exists(),
+            "a debug variant file was kept",
+        )
+        check(not (destination / "lib/Qt6EntryPointd.lib").exists(), "a debug library was kept")
+        check((destination / "lib/Qt6EntryPoint.lib").is_file(), "the release library of a component was dropped")
+
+        # The CMake packages load every variant file of their component
+        # through a glob, so the release variant files stay.
+        check(
+            (destination / "lib/cmake/Qt6/Qt6CoreTargets-relwithdebinfo.cmake").is_file(),
             "a CMake variant file was dropped, which leaves the release configuration without an imported location",
         )
 
@@ -142,7 +164,7 @@ def main() -> int:
             "lib/QtCore.framework/Versions/Current": "A",
             "lib/QtCore.framework/Headers": "Versions/Current/Headers",
             "lib/QtCore.framework/QtCore": "Versions/Current/QtCore",
-            "lib/libQt6Core.6.dylib": "Qt6Core.6.11.3.dylib",
+            "lib/libQt6Core.6.dylib": "libQt6Core.6.11.3.dylib",
         }
         for relative, target in links.items():
             copied = destination / relative
@@ -169,12 +191,17 @@ def main() -> int:
         check(not (source / "nested").exists(), "a destination inside the source was created")
 
         # Every file the trim drops has a declared reason.
+        debug_variants = trim.debug_variant_files(source)
+        debug_only = trim.debug_artefacts(source)
         source_files = {p for p in source.rglob("*") if p.is_file()}
         for path in source_files:
             relative = path.relative_to(source)
             if (destination / relative).exists():
                 continue
-            check(trim.should_drop(path, source), f"{relative} was dropped without a reason")
+            check(
+                path in debug_variants or trim.should_drop(path, source, debug_only),
+                f"{relative} was dropped without a reason",
+            )
 
     print("PASS: the trim keeps the module definitions, the release libraries and the framework links")
     return 0

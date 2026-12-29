@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -55,6 +56,43 @@ DROP_DIRECTORIES = (
 # The suffixes of the artefacts that come in a debug and a release variant.
 VARIANT_SUFFIXES = (".lib", ".prl", ".exe")
 
+# The CMake package that names the debug variant of a component. It loads
+# every variant file of the component through a glob, so the variant file and
+# the libraries it names have to be removed together.
+DEBUG_VARIANT_FILE = "-debug.cmake"
+
+# The properties that name the files of the debug configuration. A debug
+# variant file also names the files of the release configuration, and those
+# have to stay.
+DEBUG_LOCATION_PATTERN = re.compile(
+    r"(?:IMPORTED_LOCATION_DEBUG|IMPORTED_IMPLIB_DEBUG)\s+\"\$\{_IMPORT_PREFIX\}/(lib/[^\"'\s]+)\""
+)
+
+
+def debug_variant_files(root: Path) -> set[Path]:
+    """Return the CMake files that describe the debug variant of a component."""
+    cmake_root = root / "lib/cmake"
+    if not cmake_root.is_dir():
+        return set()
+    return {path for path in cmake_root.rglob(f"*{DEBUG_VARIANT_FILE}") if path.is_file()}
+
+
+def debug_artefacts(root: Path) -> set[Path]:
+    """Return the libraries that only the debug CMake variants name.
+
+    A debug variant file describes the debug configuration of one component
+    and names the libraries of that configuration. The CMake package checks
+    that every file it names exists, even when only the release configuration
+    is built, so the variant file and the libraries it names have to go
+    together.
+    """
+    artefacts: set[Path] = set()
+    for variant in debug_variant_files(root):
+        text = variant.read_text(encoding="utf-8", errors="replace")
+        for match in DEBUG_LOCATION_PATTERN.finditer(text):
+            artefacts.add(root / match.group(1))
+    return {path for path in artefacts if path.is_file()}
+
 
 def is_debug_artefact(path: Path) -> bool:
     """Whether the file is the debug variant of a release artefact.
@@ -62,8 +100,8 @@ def is_debug_artefact(path: Path) -> bool:
     Qt names the debug variant after the component with a trailing d, so
     Qt6Core.lib and Qt6Cored.lib are the same library in two builds. The
     trailing d alone is not enough to tell them apart: Qt6BundledFreetype.lib
-    ends in d.lib without being a debug variant. The release twin has to
-    exist for the name to count as a debug variant.
+    ends in d.lib without being a debug variant, and so does Qt6Guid.lib. The
+    release twin has to exist for the name to count as a debug variant.
     """
     name = path.name
     for suffix in VARIANT_SUFFIXES:
@@ -77,11 +115,18 @@ def is_debug_artefact(path: Path) -> bool:
     return False
 
 
-def should_drop(path: Path, root: Path) -> bool:
-    """Whether the file has no place in the trimmed tree."""
+def should_drop(path: Path, root: Path, debug_only: set[Path] | None = None) -> bool:
+    """Whether the file has no place in the trimmed tree.
+
+    The debug_only set holds the libraries that only the debug CMake variants
+    name. They leave together with those variants, because the CMake package
+    checks that every file it names exists.
+    """
     relative = path.relative_to(root)
     parts = relative.parts
     if parts and parts[0] in DROP_DIRECTORIES:
+        return True
+    if debug_only and path in debug_only:
         return True
     if parts and parts[0] == "lib":
         if is_debug_artefact(path):
@@ -117,11 +162,15 @@ def main() -> int:
         print(f"[ERROR] unsupported platform: {args.platform}", file=sys.stderr)
         return 1
 
+    # The debug CMake variants and the libraries only they name leave together.
+    debug_variants = debug_variant_files(source)
+    debug_only = debug_artefacts(source)
+
     kept = 0
     dropped = 0
     for path in sorted(source.rglob("*")):
         relative = path.relative_to(source)
-        if should_drop(path, source):
+        if path in debug_variants or should_drop(path, source, debug_only):
             dropped += 1
             continue
         target = destination / relative
