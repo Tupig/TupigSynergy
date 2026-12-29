@@ -7,16 +7,37 @@ if(VCPKG_TARGET_IS_EMSCRIPTEN)
     vcpkg_check_linkage(ONLY_STATIC_LIBRARY)
 endif()
 
-vcpkg_from_github(
+# The upstream port downloads the archive from GitHub, and GitHub's two
+# packaging routes produce different bytes for the same commit: the
+# codeload archive and the API tarball do not match each other, so a machine
+# that has one cannot satisfy the other's checksum. Two machines then fail
+# the same build for different reasons.
+#
+# The archive therefore ships with the repository. Its checksum is recorded
+# in third_party/lock.json and checked here, so the bytes that get built are
+# the bytes that were reviewed.
+set(SOURCES_DIR "${VCPKG_ROOT_DIR}/../sources/openssl")
+set(OPENSSL_ARCHIVE "${SOURCES_DIR}/openssl-openssl-openssl-${VERSION}.tar.gz")
+set(OPENSSL_SHA512 "03367f48b57ab42a6d14ce39707a69b41fcd015487449b5ffeb6c9cd33081e25ac86112acc1bfeb47362805ad58ba79a5f5c8098f24902f87c25346cc2a52c86")
+if(NOT EXISTS "${OPENSSL_ARCHIVE}")
+    message(FATAL_ERROR
+        "The OpenSSL source archive is missing: ${OPENSSL_ARCHIVE}\n"
+        "It ships with the repository under third_party/sources/openssl. "
+        "See third_party/MANIFEST.md for its origin and checksum.")
+endif()
+file(SHA512 "${OPENSSL_ARCHIVE}" OPENSSL_ARCHIVE_SHA512)
+if(NOT OPENSSL_ARCHIVE_SHA512 STREQUAL OPENSSL_SHA512)
+    message(FATAL_ERROR
+        "The OpenSSL source archive does not match its recorded checksum.\n"
+        "  file:     ${OPENSSL_ARCHIVE}\n"
+        "  expected: ${OPENSSL_SHA512}\n"
+        "  actual:   ${OPENSSL_ARCHIVE_SHA512}")
+endif()
+
+vcpkg_extract_source_archive_ex(
     OUT_SOURCE_PATH SOURCE_PATH
-    REPO openssl/openssl
+    ARCHIVE "${OPENSSL_ARCHIVE}"
     REF "openssl-${VERSION}"
-    # 本机到 codeload.github.com 的传输链路不可用（握手成功、传数据卡死）。
-    # 改用 `gh api repos/openssl/openssl/tarball/openssl-3.6.5` 取得的归档：
-    # 内容同为一个 commit（f93be98，VERSION.dat 显示 3.6.5），但 GitHub 两种
-    # 下载方式的打包字节不同，故 SHA512 与上游 portfile 记录值不同。
-    # 未设置该 archived 文件的机器（CI 等）仍应使用上游原值，见下方的回退分支。
-    SHA512 03367f48b57ab42a6d14ce39707a69b41fcd015487449b5ffeb6c9cd33081e25ac86112acc1bfeb47362805ad58ba79a5f5c8098f24902f87c25346cc2a52c86
     PATCHES
         cmake-config.patch
         command-line-length.patch
@@ -28,6 +49,11 @@ vcpkg_from_github(
         unix/move-openssldir.patch
         unix/no-empty-dirs.patch
         unix/no-static-libs-for-shared.patch
+)
+z_vcpkg_add_spdx_resource(
+    NAME "openssl"
+    DOWNLOAD_LOCATION "git+https://github.com/openssl/openssl@openssl-${VERSION}"
+    SHA512 "${OPENSSL_SHA512}"
 )
 
 vcpkg_list(SET CONFIGURE_OPTIONS
