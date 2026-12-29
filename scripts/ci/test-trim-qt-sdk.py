@@ -50,6 +50,12 @@ def build_source(root: Path) -> bool:
     for name in ("Qt6Core.lib", "Qt6Cored.lib", "Qt6BundledFreetype.lib", "Qt6BundledFreetyped.lib"):
         (root / "lib" / name).write_text("library", encoding="utf-8")
 
+    # The versioned library that the link below points at. The link has to
+    # resolve, otherwise the check for a dangling link proves nothing.
+    versioned = root / "lib/libQt6Core.6.11.3.dylib"
+    versioned.write_text("dylib", encoding="utf-8")
+    versioned.chmod(0o755)
+
     # The CMake packages name the variant explicitly, and some release
     # components merely carry the word debug in their name.
     for name in (
@@ -121,12 +127,15 @@ def main() -> int:
         # The debug variants and the unused directories go.
         check(not (destination / "lib/Qt6Cored.lib").exists(), "a debug library was kept")
         check(not (destination / "lib/Qt6BundledFreetyped.lib").exists(), "a debug library was kept")
-        check(
-            not (destination / "lib/cmake/Qt6/Qt6CoreTargets-debug.cmake").exists(),
-            "a debug package was kept",
-        )
         check(not (destination / "doc").exists(), "the documentation was kept")
         check(not (destination / "phrasebooks").exists(), "the phrase books were kept")
+
+        # The CMake packages load every variant file of their component
+        # through a glob, so the variant files stay.
+        check(
+            (destination / "lib/cmake/Qt6/Qt6CoreTargets-debug.cmake").is_file(),
+            "a CMake variant file was dropped, which leaves the release configuration without an imported location",
+        )
 
         # The framework links keep their shape and their targets.
         links = {
@@ -147,6 +156,8 @@ def main() -> int:
         if os.name != "nt":
             mode = (destination / "bin/qmake").stat().st_mode
             check(mode & 0o111, "the executable bit was not kept")
+            mode = (destination / "lib/libQt6Core.6.11.3.dylib").stat().st_mode
+            check(mode & 0o111, "the executable bit of a library was not kept")
 
         # A destination inside the source would be copied into itself.
         nested = subprocess.run(

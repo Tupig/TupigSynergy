@@ -55,11 +55,6 @@ DROP_DIRECTORIES = (
 # The suffixes of the artefacts that come in a debug and a release variant.
 VARIANT_SUFFIXES = (".lib", ".prl", ".exe")
 
-# The CMake packages name the variant of a component explicitly. Matching the
-# word "debug" anywhere in the name would drop release components whose names
-# merely contain it, such as Qt6QDebugMessageServiceFactoryPlugin.
-CMAKE_VARIANT_FILES = ("Targets-debug.cmake", "Targets-relwithdebinfo.cmake")
-
 
 def is_debug_artefact(path: Path) -> bool:
     """Whether the file is the debug variant of a release artefact.
@@ -91,10 +86,10 @@ def should_drop(path: Path, root: Path) -> bool:
     if parts and parts[0] == "lib":
         if is_debug_artefact(path):
             return True
-        # The CMake packages ship one file per component and per build type.
-        if len(parts) > 1 and parts[1] == "cmake":
-            if path.name.endswith(CMAKE_VARIANT_FILES):
-                return True
+        # The CMake packages are left whole. Each one loads every variant file
+        # of its component through a glob, so removing the debug variant would
+        # leave the release configuration without an imported location. The
+        # packages are a few hundred kilobytes in total.
     if len(parts) == 2 and parts[0] == "bin" and parts[1] == "Debug":
         return True
     return False
