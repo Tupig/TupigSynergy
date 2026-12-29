@@ -31,7 +31,7 @@ endif()
 # Set it before project() initializes the Apple compiler. Explicit cache values
 # (including CI artifact floors) win; provider metadata is checked below.
 if(CMAKE_HOST_APPLE)
-  set(CMAKE_OSX_DEPLOYMENT_TARGET "14" CACHE STRING "Requested minimum macOS deployment version")
+  set(CMAKE_OSX_DEPLOYMENT_TARGET "15" CACHE STRING "Requested minimum macOS deployment version")
 endif()
 
 # C++20
@@ -402,6 +402,10 @@ if(UNIX AND NOT APPLE)
 elseif(APPLE)
   option(BUILD_OSX_BUNDLE "Build mac os bundle" ON)
 endif()
+
+# Dependencies that ship with the repository take precedence over the ones a
+# package manager would resolve, so a build needs no network.
+include(cmake/ThirdPartyDependencies.cmake)
 
 # Libraries (vcpkg handles find_package)
 include(cmake/Libraries.cmake)
