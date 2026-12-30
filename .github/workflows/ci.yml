@@ -1268,4 +1268,6 @@ jobs:
           if [ "${{ needs.get-version.outputs.build_macos }}" = true ]; then
             args+=("macos-arm64")
           fi
-          scripts/ci/check-build-logs.sh "${GITHUB_RUN_ID}" "${args[@]}"
+          # 显式用 bash：执行位在不同检出方式下不一定保留，而这一步是把
+          # 关整个运行的门禁，不能因为一个文件模式就让 126 冒出来。
+          bash scripts/ci/check-build-logs.sh "${GITHUB_RUN_ID}" "${args[@]}"
