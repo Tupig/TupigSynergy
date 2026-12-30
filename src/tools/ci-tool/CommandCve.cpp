@@ -36,11 +36,7 @@ namespace {
 int severityOf(std::string_view name)
 {
   static const std::map<std::string, int> order = {
-      {"UNKNOWN", 0},
-      {"LOW", 1},
-      {"MEDIUM", 2},
-      {"HIGH", 3},
-      {"CRITICAL", 4},
+      {"UNKNOWN", 0}, {"LOW", 1}, {"MEDIUM", 2}, {"HIGH", 3}, {"CRITICAL", 4},
   };
   // 未知严重度按 UNKNOWN 处理，与原实现一致。
   const auto found = order.find(toUpper(trim(name)));
@@ -56,17 +52,16 @@ std::vector<const json::Value *> loadEntries(const json::Value &report)
 {
   std::vector<const json::Value *> entries;
   const json::Value *root = vulnerabilities(report);
-  if(!root)
+  if (!root)
     return entries;
   const json::Value *sources = root->find("report");
-  if(!sources || !sources->isArray())
+  if (!sources || !sources->isArray())
     return entries;
-  for(const auto &source : sources->items())
-  {
+  for (const auto &source : sources->items()) {
     const json::Value *list = source.find("entries");
-    if(!list || !list->isArray())
+    if (!list || !list->isArray())
       continue;
-    for(const auto &entry : list->items())
+    for (const auto &entry : list->items())
       entries.push_back(&entry);
   }
   return entries;
@@ -83,10 +78,9 @@ std::string pythonStyleJson(const std::string &compact)
 {
   std::string out;
   out.reserve(compact.size() + 8);
-  for(const char c : compact)
-  {
+  for (const char c : compact) {
     out.push_back(c);
-    if(c == ':' || c == ',')
+    if (c == ':' || c == ',')
       out.push_back(' ');
   }
   return out;
@@ -94,16 +88,14 @@ std::string pythonStyleJson(const std::string &compact)
 
 int runCheckCveReport(const std::vector<std::string> &args)
 {
-  if(args.empty())
-  {
+  if (args.empty()) {
     std::fprintf(stderr, "usage: synergy-ci check-cve-report <report.json> [options]\n");
     return 2;
   }
 
   const fs::path reportPath = args[0];
   std::error_code code;
-  if(!fs::is_regular_file(reportPath, code))
-  {
+  if (!fs::is_regular_file(reportPath, code)) {
     std::fprintf(stderr, "error: report not found: %s\n", reportPath.string().c_str());
     return 1;
   }
@@ -113,135 +105,109 @@ int runCheckCveReport(const std::vector<std::string> &args)
   std::string failSeverity = "critical";
   std::string exceptionsPath;
 
-  for(std::size_t i = 1; i < args.size(); ++i)
-  {
+  for (std::size_t i = 1; i < args.size(); ++i) {
     const std::string &option = args[i];
     const auto value = [&](const char *name) -> std::optional<std::string> {
-      if(i + 1 >= args.size())
-      {
+      if (i + 1 >= args.size()) {
         std::fprintf(stderr, "error: %s needs a value\n", name);
         return std::nullopt;
       }
       return args[++i];
     };
-    if(option == "--expect-any")
-    {
+    if (option == "--expect-any") {
       const auto text = value("--expect-any");
-      if(!text)
+      if (!text)
         return 2;
       hasExpectAny = true;
       std::string item;
-      for(std::size_t k = 0; k <= text->size(); ++k)
-      {
-        if(k == text->size() || (*text)[k] == ',')
-        {
+      for (std::size_t k = 0; k <= text->size(); ++k) {
+        if (k == text->size() || (*text)[k] == ',') {
           const std::string_view trimmed = trim(item);
-          if(!trimmed.empty())
+          if (!trimmed.empty())
             expectAny.emplace_back(trimmed);
           item.clear();
           continue;
         }
         item.push_back((*text)[k]);
       }
-    }
-    else if(option == "--fail-severity")
-    {
+    } else if (option == "--fail-severity") {
       const auto text = value("--fail-severity");
-      if(!text)
+      if (!text)
         return 2;
       failSeverity = toLower(*text);
-    }
-    else if(option == "--exceptions")
-    {
+    } else if (option == "--exceptions") {
       const auto text = value("--exceptions");
-      if(!text)
+      if (!text)
         return 2;
       exceptionsPath = *text;
-    }
-    else
-    {
+    } else {
       std::fprintf(stderr, "error: unknown option %s\n", option.c_str());
       return 2;
     }
   }
 
-  if(failSeverity != "critical" && failSeverity != "high")
-  {
+  if (failSeverity != "critical" && failSeverity != "high") {
     std::fprintf(stderr, "error: --fail-severity must be critical or high\n");
     return 2;
   }
 
   json::Value exceptionsDoc;
   std::vector<const json::Value *> exceptions;
-  if(!exceptionsPath.empty())
-  {
-    if(!fs::is_regular_file(fs::path(exceptionsPath), code))
-    {
+  if (!exceptionsPath.empty()) {
+    if (!fs::is_regular_file(fs::path(exceptionsPath), code)) {
       std::fprintf(stderr, "error: exceptions file not found: %s\n", exceptionsPath.c_str());
       return 2;
     }
     std::string error;
-    if(!json::parseFile(exceptionsPath, exceptionsDoc, error))
-    {
+    if (!json::parseFile(exceptionsPath, exceptionsDoc, error)) {
       std::fprintf(stderr, "error: cannot parse exceptions file: %s\n", error.c_str());
       return 2;
     }
     const json::Value *list = exceptionsDoc.find("exceptions");
-    if(list && list->isArray())
-    {
-      for(const auto &item : list->items())
+    if (list && list->isArray()) {
+      for (const auto &item : list->items())
         exceptions.push_back(&item);
     }
   }
 
   json::Value report;
   std::string parseError;
-  if(!json::parseFile(reportPath.string(), report, parseError))
-  {
+  if (!json::parseFile(reportPath.string(), report, parseError)) {
     std::fprintf(stderr, "error: cannot parse report: %s\n", parseError.c_str());
     return 1;
   }
 
   const auto entries = loadEntries(report);
   std::set<std::string> foundIds;
-  for(const auto *entry : entries)
-  {
+  for (const auto *entry : entries) {
     const std::string id = field(*entry, "cve_number");
-    if(!id.empty())
+    if (!id.empty())
       foundIds.insert(id);
   }
 
-  if(hasExpectAny)
-  {
+  if (hasExpectAny) {
     std::vector<std::string> matched;
-    for(const auto &id : foundIds)
-    {
-      if(std::find(expectAny.begin(), expectAny.end(), id) != expectAny.end())
+    for (const auto &id : foundIds) {
+      if (std::find(expectAny.begin(), expectAny.end(), id) != expectAny.end())
         matched.push_back(id);
     }
     std::sort(matched.begin(), matched.end());
-    if(matched.empty())
-    {
+    if (matched.empty()) {
       std::string listed;
-      for(const auto &item : expectAny)
-      {
-        if(!listed.empty())
+      for (const auto &item : expectAny) {
+        if (!listed.empty())
           listed += ", ";
         listed += item;
       }
       std::fprintf(
-          stderr,
-          "self-test FAILED: none of [%s] found in %s; scan found %zu entries\n",
-          listed.c_str(),
-          reportPath.string().c_str(),
-          entries.size()
+          stderr, "self-test FAILED: none of [%s] found in %s; scan found %zu entries\n", listed.c_str(),
+          reportPath.string().c_str(), entries.size()
       );
       return 1;
     }
     std::string detected;
-    for(const auto &item : matched)
-    {
-      if(!detected.empty())
+    for (const auto &item : matched) {
+      if (!detected.empty())
         detected += ", ";
       detected += item;
     }
@@ -253,19 +219,17 @@ int runCheckCveReport(const std::vector<std::string> &args)
   const json::Value *root = vulnerabilities(report);
   const json::Value *summary = root ? root->find("summary") : nullptr;
   std::printf(
-      "severity summary: %s\n",
-      summary ? pythonStyleJson(summary->dump(0)).c_str() : std::string("{}").c_str()
+      "severity summary: %s\n", summary ? pythonStyleJson(summary->dump(0)).c_str() : std::string("{}").c_str()
   );
 
   const auto matchingException = [&](const json::Value &entry) -> const json::Value * {
     const std::string number = toUpper(field(entry, "cve_number"));
     const std::string product = toLower(field(entry, "product"));
-    for(const auto *item : exceptions)
-    {
-      if(toUpper(item->stringAt("cve")) != number)
+    for (const auto *item : exceptions) {
+      if (toUpper(item->stringAt("cve")) != number)
         continue;
       const std::string wanted = toLower(item->stringAt("product"));
-      if(!wanted.empty() && wanted != product)
+      if (!wanted.empty() && wanted != product)
         continue;
       return item;
     }
@@ -274,25 +238,22 @@ int runCheckCveReport(const std::vector<std::string> &args)
 
   std::vector<const json::Value *> blocking;
   std::vector<std::pair<const json::Value *, const json::Value *>> accepted;
-  for(const auto *entry : entries)
-  {
-    if(severityOf(field(*entry, "severity")) < threshold)
+  for (const auto *entry : entries) {
+    if (severityOf(field(*entry, "severity")) < threshold)
       continue;
     const json::Value *exception = matchingException(*entry);
-    if(!exception)
+    if (!exception)
       blocking.push_back(entry);
     else
       accepted.emplace_back(entry, exception);
   }
 
-  if(!accepted.empty())
-  {
+  if (!accepted.empty()) {
     std::printf("accepted exceptions (%s):\n", exceptionsPath.c_str());
     std::sort(accepted.begin(), accepted.end(), [](const auto &left, const auto &right) {
       return field(*left.first, "cve_number") < field(*right.first, "cve_number");
     });
-    for(const auto &[entry, exception] : accepted)
-    {
+    for (const auto &[entry, exception] : accepted) {
       std::printf(
           "  %s %s %s\n", field(*entry, "cve_number").c_str(), field(*entry, "product").c_str(),
           field(*entry, "version").c_str()
@@ -302,27 +263,23 @@ int runCheckCveReport(const std::vector<std::string> &args)
     }
   }
 
-  if(!blocking.empty())
-  {
+  if (!blocking.empty()) {
     std::printf("findings at or above %s:\n", failSeverity.c_str());
     std::sort(blocking.begin(), blocking.end(), [](const auto *left, const auto *right) {
       const std::string leftId = field(*left, "cve_number");
       const std::string rightId = field(*right, "cve_number");
-      if(leftId != rightId)
+      if (leftId != rightId)
         return leftId < rightId;
       return field(*left, "product") < field(*right, "product");
     });
-    for(const auto *entry : blocking)
-    {
+    for (const auto *entry : blocking) {
       std::printf(
-          "  %s %s %s (severity %s)\n", field(*entry, "cve_number").c_str(),
-          field(*entry, "product").c_str(), field(*entry, "version").c_str(),
-          field(*entry, "severity").c_str()
+          "  %s %s %s (severity %s)\n", field(*entry, "cve_number").c_str(), field(*entry, "product").c_str(),
+          field(*entry, "version").c_str(), field(*entry, "severity").c_str()
       );
     }
     std::fprintf(
-        stderr, "dependency audit failed: %zu finding(s) at or above %s\n", blocking.size(),
-        failSeverity.c_str()
+        stderr, "dependency audit failed: %zu finding(s) at or above %s\n", blocking.size(), failSeverity.c_str()
     );
     return 1;
   }
@@ -331,12 +288,13 @@ int runCheckCveReport(const std::vector<std::string> &args)
   return 0;
 }
 
-}  // namespace
+} // namespace
 
 CommandEntry cveReportEntry()
 {
-  return {"check-cve-report", runCheckCveReport,
-          "Gate a cve-bin-tool report (json2 format) and support a self-test mode."};
+  return {
+      "check-cve-report", runCheckCveReport, "Gate a cve-bin-tool report (json2 format) and support a self-test mode."
+  };
 }
 
-}  // namespace synergy::ci
+} // namespace synergy::ci

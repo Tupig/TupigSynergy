@@ -29,7 +29,7 @@ std::vector<std::string> referencedFiles(const fs::path &variant)
 {
   std::vector<std::string> files;
   const auto content = readFile(variant);
-  if(!content)
+  if (!content)
     return files;
 
   // 只认 _IMPORT_PREFIX 前缀的登记，与 Qt 自己的存在性检查同型。
@@ -41,10 +41,9 @@ std::vector<std::string> referencedFiles(const fs::path &variant)
       R"RX(list\(APPEND\s+_cmake_import_check_files_for_[A-Za-z0-9_:]+\s+"?\$\{_IMPORT_PREFIX\}/([^" )]+))RX"
   );
 
-  for(const auto &line : splitLines(*content))
-  {
+  for (const auto &line : splitLines(*content)) {
     std::smatch match;
-    if(std::regex_search(line, match, checkPattern) || std::regex_search(line, match, locationPattern))
+    if (std::regex_search(line, match, checkPattern) || std::regex_search(line, match, locationPattern))
       files.push_back(match[1].str());
   }
   return files;
@@ -52,8 +51,7 @@ std::vector<std::string> referencedFiles(const fs::path &variant)
 
 int runCheckQtTree(const std::vector<std::string> &args)
 {
-  if(args.empty())
-  {
+  if (args.empty()) {
     std::fprintf(stderr, "usage: synergy-ci check-qt-tree <sdk-dir> [--components <name> ...]\n");
     return 2;
   }
@@ -61,51 +59,43 @@ int runCheckQtTree(const std::vector<std::string> &args)
   std::vector<std::string> components(std::begin(kDefaultComponents), std::end(kDefaultComponents));
   std::string sdkArg;
 
-  for(std::size_t i = 0; i < args.size(); ++i)
-  {
+  for (std::size_t i = 0; i < args.size(); ++i) {
     const std::string &arg = args[i];
-    if(arg == "--components")
-    {
+    if (arg == "--components") {
       components.clear();
-      while(i + 1 < args.size() && !startsWith(args[i + 1], "--"))
+      while (i + 1 < args.size() && !startsWith(args[i + 1], "--"))
         components.push_back(args[++i]);
-      if(components.empty())
-      {
+      if (components.empty()) {
         std::fprintf(stderr, "error: --components needs at least one name\n");
         return 2;
       }
       continue;
     }
-    if(startsWith(arg, "--"))
-    {
+    if (startsWith(arg, "--")) {
       std::fprintf(stderr, "error: unknown option %s\n", arg.c_str());
       return 2;
     }
-    if(!sdkArg.empty())
-    {
+    if (!sdkArg.empty()) {
       std::fprintf(stderr, "error: only one SDK directory is accepted\n");
       return 2;
     }
     sdkArg = arg;
   }
 
-  if(sdkArg.empty())
-  {
+  if (sdkArg.empty()) {
     std::fprintf(stderr, "error: the SDK directory is required\n");
     return 2;
   }
 
   std::error_code code;
   const fs::path sdk = fs::weakly_canonical(sdkArg, code);
-  if(!fs::is_directory(sdk, code))
-  {
+  if (!fs::is_directory(sdk, code)) {
     std::fprintf(stderr, "[ERROR] the tree is missing: %s\n", sdk.string().c_str());
     return 1;
   }
 
   const qt::PackageIndex index = qt::packageIndex(sdk);
-  if(index.empty())
-  {
+  if (index.empty()) {
     std::fprintf(stderr, "[ERROR] the tree has no CMake packages: %s\n", sdk.string().c_str());
     return 1;
   }
@@ -113,28 +103,23 @@ int runCheckQtTree(const std::vector<std::string> &args)
   std::vector<std::string> problems;
 
   // 插件包可能与组件共用目录；按实际索引到的变体路径判断，不假设目录名。
-  for(const auto &[name, files] : index)
-  {
+  for (const auto &[name, files] : index) {
     const std::string wantedVariant = name + "Targets-relwithdebinfo.cmake";
-    for(const auto &variant : files)
-    {
-      if(variant.filename().string() != wantedVariant)
+    for (const auto &variant : files) {
+      if (variant.filename().string() != wantedVariant)
         continue;
       const fs::path release = variant.parent_path() / (name + "Targets-release.cmake");
-      if(!fs::is_regular_file(release, code))
-      {
+      if (!fs::is_regular_file(release, code)) {
         problems.push_back("the release variant file is missing: " + release.string());
         continue;
       }
       const auto text = readFile(release);
-      if(!text)
-      {
+      if (!text) {
         problems.push_back("the release variant file cannot be read: " + release.string());
         continue;
       }
-      if(text->find("IMPORTED_LOCATION_RELEASE") == std::string::npos &&
-         text->find("IMPORTED_IMPLIB_RELEASE") == std::string::npos)
-      {
+      if (text->find("IMPORTED_LOCATION_RELEASE") == std::string::npos &&
+          text->find("IMPORTED_IMPLIB_RELEASE") == std::string::npos) {
         problems.push_back("the release variant file gives no location: " + release.string());
       }
     }
@@ -142,13 +127,10 @@ int runCheckQtTree(const std::vector<std::string> &args)
 
   // 被保留的包点名的每个文件都必须在树里。CMake 包在配置时会自己检查，
   // 这里的检查在构建开始前就说清是哪个文件缺了。
-  for(const auto &[name, files] : index)
-  {
-    for(const auto &variant : files)
-    {
-      for(const auto &relative : referencedFiles(variant))
-      {
-        if(!fs::is_regular_file(sdk / relative, code))
+  for (const auto &[name, files] : index) {
+    for (const auto &variant : files) {
+      for (const auto &relative : referencedFiles(variant)) {
+        if (!fs::is_regular_file(sdk / relative, code))
           problems.push_back(name + " names a file that is not in the tree: " + relative);
       }
     }
@@ -157,16 +139,14 @@ int runCheckQtTree(const std::vector<std::string> &args)
   problems.erase(std::unique(problems.begin(), problems.end()), problems.end());
 
   // 构建请求的组件必须存在。
-  for(const auto &component : components)
-  {
+  for (const auto &component : components) {
     const std::string package = "Qt6" + component;
-    if(index.count(package) == 0)
+    if (index.count(package) == 0)
       problems.push_back("the tree has no component package for " + component);
   }
 
-  if(!problems.empty())
-  {
-    for(const auto &problem : problems)
+  if (!problems.empty()) {
+    for (const auto &problem : problems)
       std::fprintf(stderr, "[ERROR] %s\n", problem.c_str());
     return 1;
   }
@@ -179,12 +159,11 @@ int runCheckQtTree(const std::vector<std::string> &args)
   return 0;
 }
 
-}  // namespace
+} // namespace
 
 CommandEntry qtTreeEntry()
 {
-  return {"check-qt-tree", runCheckQtTree,
-          "Perform limited static checks on an in-repository Qt tree."};
+  return {"check-qt-tree", runCheckQtTree, "Perform limited static checks on an in-repository Qt tree."};
 }
 
-}  // namespace synergy::ci
+} // namespace synergy::ci

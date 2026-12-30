@@ -129,6 +129,16 @@
             "name": "qtsvg-everywhere-src-6.11.3.tar.xz",
             "size": 2341756,
             "sha256": "9bdf6fa4b5a2d91c3eaa2edd12263fdff0ae19d0ac25d3c99946cd4189a07123"
+          },
+          {
+            "name": "qttools-everywhere-src-6.11.3.tar.xz",
+            "size": 10227856,
+            "sha256": "524ca79ee653fa36d4644ce66a5c0825930ee2550ff1d0987e703a66fd6c61ec"
+          },
+          {
+            "name": "qttranslations-everywhere-src-6.11.3.tar.xz",
+            "size": 1744396,
+            "sha256": "499e3067b91e53675eead7a54a3cd771c30939d04d03b4e67f12167484e290f2"
           }
         ]
       }
@@ -136,7 +146,7 @@
   },
   "pendingPlatforms": {
     "policy": "in-repo-only",
-    "note": "本项目构建目标为 Windows x64 与 macOS arm64。Qt 6.10.3 的源码归档已入库（Windows 使用），6.11.3 的归档也已入库供 macOS 使用；macOS 侧的 Qt 与 OpenSSL 展开树尚未入库，CI 会在依赖准备阶段报告缺失。"
+    "note": "本项目构建目标为 Windows x64 与 macOS arm64。Qt 6.10.3 与 6.11.3 的 qtbase/qtsvg 归档、6.11.3 的 qttools/qttranslations 归档均已入库，macOS 的 Qt 由这些归档按需构建而不是入库展开树；macOS 侧的 OpenSSL 展开树尚未入库，CI 会在依赖准备阶段报告缺失。"
   },
   "licenseFiles": [
     "third_party/cmake/cmake-4.4.4-windows-x86_64/doc/cmake/LICENSE.rst",

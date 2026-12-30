@@ -54,4 +54,4 @@ std::string joinArgs(const std::vector<std::string> &args, std::size_t from);
 // 找不到时返回当前工作目录。
 fs::path repositoryRoot();
 
-}  // namespace synergy::ci
+} // namespace synergy::ci

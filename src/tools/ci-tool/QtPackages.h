@@ -63,4 +63,4 @@ std::set<std::string> pluginPackagesOf(const fs::path &root, const std::string &
 // 运行时库文件名 → 拥有它的包。
 std::map<std::string, std::string> runtimeLibraryOwners(const fs::path &root);
 
-}  // namespace synergy::ci::qt
+} // namespace synergy::ci::qt

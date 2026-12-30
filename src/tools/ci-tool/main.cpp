@@ -20,28 +20,25 @@ int main(int argc, char **argv)
 {
   std::vector<std::string> args;
   args.reserve(static_cast<std::size_t>(argc));
-  for(int i = 1; i < argc; ++i)
+  for (int i = 1; i < argc; ++i)
     args.emplace_back(argv[i]);
 
-  if(args.empty() || args.front() == "--help" || args.front() == "-h")
-  {
+  if (args.empty() || args.front() == "--help" || args.front() == "-h") {
     std::printf("usage: synergy-ci <command> [args...]\n\ncommands:\n");
-    for(const auto &entry : synergy::ci::commands())
+    for (const auto &entry : synergy::ci::commands())
       std::printf("  %-30s %s\n", entry.name, entry.summary);
     return args.empty() ? 2 : 0;
   }
 
-  if(args.front() == "--list")
-  {
-    for(const auto &entry : synergy::ci::commands())
+  if (args.front() == "--list") {
+    for (const auto &entry : synergy::ci::commands())
       std::printf("%s\n", entry.name);
     return 0;
   }
 
   const std::string name = args.front();
   const auto run = synergy::ci::findCommand(name);
-  if(!run)
-  {
+  if (!run) {
     std::fprintf(stderr, "error: unknown command %s\n", name.c_str());
     std::fprintf(stderr, "run 'synergy-ci --help' for the list\n");
     return 2;

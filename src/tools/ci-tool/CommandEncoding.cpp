@@ -35,20 +35,17 @@ struct Bom
 
 // 长的在前，否则 UTF-32 会被当成 UTF-16 报出来。
 constexpr Bom kBoms[] = {
-    {{{0xFF, 0xFE, 0x00, 0x00}}, 4, "utf-32-le"},
-    {{{0x00, 0x00, 0xFE, 0xFF}}, 4, "utf-32-be"},
-    {{{0xEF, 0xBB, 0xBF, 0x00}}, 3, "utf-8-bom"},
-    {{{0xFF, 0xFE, 0x00, 0x00}}, 2, "utf-16-le"},
+    {{{0xFF, 0xFE, 0x00, 0x00}}, 4, "utf-32-le"}, {{{0x00, 0x00, 0xFE, 0xFF}}, 4, "utf-32-be"},
+    {{{0xEF, 0xBB, 0xBF, 0x00}}, 3, "utf-8-bom"}, {{{0xFF, 0xFE, 0x00, 0x00}}, 2, "utf-16-le"},
     {{{0xFE, 0xFF, 0x00, 0x00}}, 2, "utf-16-be"},
 };
 
 bool startsWithBytes(std::string_view text, const Bom &bom)
 {
-  if(text.size() < bom.length)
+  if (text.size() < bom.length)
     return false;
-  for(std::size_t i = 0; i < bom.length; ++i)
-  {
-    if(static_cast<unsigned char>(text[i]) != bom.bytes[i])
+  for (std::size_t i = 0; i < bom.length; ++i) {
+    if (static_cast<unsigned char>(text[i]) != bom.bytes[i])
       return false;
   }
   return true;
@@ -58,9 +55,9 @@ std::string canonicalName(std::string_view name)
 {
   std::string folded = toLower(trim(name));
   std::replace(folded.begin(), folded.end(), '_', '-');
-  if(folded == "utf-8-sig" || folded == "utf-8-with-bom")
+  if (folded == "utf-8-sig" || folded == "utf-8-with-bom")
     return "utf-8-bom";
-  if(folded == "us-ascii")
+  if (folded == "us-ascii")
     return "ascii";
   return folded;
 }
@@ -69,39 +66,36 @@ std::string canonicalName(std::string_view name)
 std::string detectEncoding(const fs::path &path)
 {
   const auto content = readFile(path);
-  if(!content)
+  if (!content)
     return "unreadable";
 
-  for(const auto &bom : kBoms)
-  {
-    if(startsWithBytes(*content, bom))
+  for (const auto &bom : kBoms) {
+    if (startsWithBytes(*content, bom))
       return bom.name;
   }
 
   // NUL 字节只在开头一段里判定：二进制文件不必读完。
   const std::size_t sampleSize = std::min<std::size_t>(4096, content->size());
-  if(content->find('\0', 0) < sampleSize)
+  if (content->find('\0', 0) < sampleSize)
     return "binary";
 
-  if(isValidUtf8(*content))
+  if (isValidUtf8(*content))
     return isAscii(*content) ? "ascii" : "utf-8";
 
   // 不是 UTF-8：用长度与零字节区分 UTF-16，再试 GB18030。
-  if(content->size() % 2 == 0 && content->find('\0') != std::string::npos)
-  {
+  if (content->size() % 2 == 0 && content->find('\0') != std::string::npos) {
     // 偶数位为 0 视为 UTF-16-LE，奇数位为 0 视为 UTF-16-BE。
     std::size_t evenZeros = 0;
     std::size_t oddZeros = 0;
-    for(std::size_t i = 0; i < content->size(); i += 2)
-    {
-      if((*content)[i] == '\0')
+    for (std::size_t i = 0; i < content->size(); i += 2) {
+      if ((*content)[i] == '\0')
         ++evenZeros;
-      if(i + 1 < content->size() && (*content)[i + 1] == '\0')
+      if (i + 1 < content->size() && (*content)[i + 1] == '\0')
         ++oddZeros;
     }
-    if(oddZeros > evenZeros)
+    if (oddZeros > evenZeros)
       return "utf-16-le";
-    if(evenZeros > oddZeros)
+    if (evenZeros > oddZeros)
       return "utf-16-be";
   }
   return "unknown";
@@ -109,7 +103,7 @@ std::string detectEncoding(const fs::path &path)
 
 bool isAllowed(const std::string &detected, const std::set<std::string> &allowed)
 {
-  if(allowed.count(detected))
+  if (allowed.count(detected))
     return true;
   return detected == "ascii" && allowed.count("utf-8") > 0;
 }
@@ -117,9 +111,9 @@ bool isAllowed(const std::string &detected, const std::set<std::string> &allowed
 std::string normalizeExtension(std::string_view extension)
 {
   std::string normalized = toLower(extension);
-  if(normalized.empty())
+  if (normalized.empty())
     return normalized;
-  if(normalized.front() != '.')
+  if (normalized.front() != '.')
     normalized.insert(normalized.begin(), '.');
   return normalized;
 }
@@ -138,48 +132,40 @@ bool loadConfig(const fs::path &path, Config &config)
 {
   json::Value data;
   std::string error;
-  if(!json::parseFile(path.string(), data, error))
-  {
+  if (!json::parseFile(path.string(), data, error)) {
     std::fprintf(stderr, "encoding config %s: %s\n", path.string().c_str(), error.c_str());
     return false;
   }
 
   const auto requireList = [&](const char *key) -> bool {
     const json::Value *member = data.find(key);
-    if(!member || !member->isArray() || member->items().empty())
-    {
-      std::fprintf(
-          stderr, "encoding config %s is missing a non-empty %s list\n", path.string().c_str(), key
-      );
+    if (!member || !member->isArray() || member->items().empty()) {
+      std::fprintf(stderr, "encoding config %s is missing a non-empty %s list\n", path.string().c_str(), key);
       return false;
     }
     return true;
   };
-  for(const char *key : {"roots", "extensions", "names", "allowed", "exclude_dirs"})
-  {
-    if(!requireList(key))
+  for (const char *key : {"roots", "extensions", "names", "allowed", "exclude_dirs"}) {
+    if (!requireList(key))
       return false;
   }
 
-  for(const auto &item : data.find("roots")->items())
+  for (const auto &item : data.find("roots")->items())
     config.roots.push_back(item.stringValue());
-  for(const auto &item : data.find("extensions")->items())
+  for (const auto &item : data.find("extensions")->items())
     config.extensions.insert(normalizeExtension(item.stringValue()));
-  for(const auto &item : data.find("names")->items())
+  for (const auto &item : data.find("names")->items())
     config.names.insert(item.stringValue());
-  for(const auto &item : data.find("allowed")->items())
+  for (const auto &item : data.find("allowed")->items())
     config.allowed.push_back(canonicalName(item.stringValue()));
-  for(const auto &item : data.find("exclude_dirs")->items())
+  for (const auto &item : data.find("exclude_dirs")->items())
     config.excludeDirs.insert(item.stringValue());
 
   const std::string mode = data.stringAt("on_violation");
-  if(!mode.empty())
+  if (!mode.empty())
     config.onViolation = mode;
-  if(config.onViolation != "fail" && config.onViolation != "warn")
-  {
-    std::fprintf(
-        stderr, "encoding config %s on_violation must be fail or warn\n", path.string().c_str()
-    );
+  if (config.onViolation != "fail" && config.onViolation != "warn") {
+    std::fprintf(stderr, "encoding config %s on_violation must be fail or warn\n", path.string().c_str());
     return false;
   }
   return true;
@@ -189,38 +175,33 @@ std::vector<fs::path> collectFiles(const fs::path &root, const Config &config)
 {
   std::vector<fs::path> found;
   std::error_code code;
-  for(const auto &relative : config.roots)
-  {
+  for (const auto &relative : config.roots) {
     const fs::path base = root / relative;
-    if(!fs::is_directory(base, code))
-    {
+    if (!fs::is_directory(base, code)) {
       std::printf("encoding SKIP missing=%s\n", relative.c_str());
       continue;
     }
 
     fs::recursive_directory_iterator it(base, fs::directory_options::skip_permission_denied, code);
-    if(code)
+    if (code)
       continue;
     const fs::recursive_directory_iterator end;
-    for(; it != end; it.increment(code))
-    {
-      if(code)
+    for (; it != end; it.increment(code)) {
+      if (code)
         break;
       const fs::directory_entry &entry = *it;
       std::error_code entryCode;
-      if(entry.is_directory(entryCode))
-      {
+      if (entry.is_directory(entryCode)) {
         // 剪枝：跳过目录不进入。
-        if(config.excludeDirs.count(entry.path().filename().string()) > 0)
+        if (config.excludeDirs.count(entry.path().filename().string()) > 0)
           it.disable_recursion_pending();
         continue;
       }
-      if(!entry.is_regular_file(entryCode))
+      if (!entry.is_regular_file(entryCode))
         continue;
       const std::string filename = entry.path().filename().string();
-      if(config.names.count(filename) == 0 &&
-         config.extensions.count(normalizeExtension(entry.path().extension().string())) == 0)
-      {
+      if (config.names.count(filename) == 0 &&
+          config.extensions.count(normalizeExtension(entry.path().extension().string())) == 0) {
         continue;
       }
       found.push_back(entry.path());
@@ -233,9 +214,8 @@ std::vector<fs::path> collectFiles(const fs::path &root, const Config &config)
 std::string joinAllowed(const std::vector<std::string> &allowed)
 {
   std::string text;
-  for(const auto &item : allowed)
-  {
-    if(!text.empty())
+  for (const auto &item : allowed) {
+    if (!text.empty())
       text.push_back(',');
     text += item;
   }
@@ -251,79 +231,60 @@ int runCheckEncoding(const std::vector<std::string> &args)
   bool forceWarn = false;
   bool forceFail = false;
 
-  for(std::size_t i = 0; i < args.size(); ++i)
-  {
+  for (std::size_t i = 0; i < args.size(); ++i) {
     const std::string &arg = args[i];
     const auto value = [&](const char *name) -> std::string {
-      if(i + 1 >= args.size())
-      {
+      if (i + 1 >= args.size()) {
         std::fprintf(stderr, "error: %s needs a value\n", name);
         return {};
       }
       return args[++i];
     };
-    if(arg == "--config")
-    {
+    if (arg == "--config") {
       configPath = value("--config");
-      if(configPath.empty())
+      if (configPath.empty())
         return 2;
-    }
-    else if(arg == "--root")
-    {
+    } else if (arg == "--root") {
       const std::string text = value("--root");
-      if(text.empty())
+      if (text.empty())
         return 2;
       root = text;
-    }
-    else if(arg == "--allow")
-    {
+    } else if (arg == "--allow") {
       allowOverride = value("--allow");
-    }
-    else if(arg == "--exclude")
-    {
+    } else if (arg == "--exclude") {
       excludeExtra = value("--exclude");
-    }
-    else if(arg == "--warn")
-    {
+    } else if (arg == "--warn") {
       forceWarn = true;
-    }
-    else if(arg == "--fail")
-    {
+    } else if (arg == "--fail") {
       forceFail = true;
-    }
-    else
-    {
+    } else {
       std::fprintf(stderr, "error: unknown option %s\n", arg.c_str());
       return 2;
     }
   }
-  if(forceWarn && forceFail)
-  {
+  if (forceWarn && forceFail) {
     std::fprintf(stderr, "error: --warn and --fail are mutually exclusive\n");
     return 2;
   }
 
   std::error_code code;
   root = fs::weakly_canonical(root, code);
-  if(!configPath.empty())
+  if (!configPath.empty())
     configPath = fs::weakly_canonical(configPath, code);
   else
     configPath = root / "scripts" / "ci" / "encoding-check.json";
 
   Config config;
-  if(!loadConfig(configPath, config))
+  if (!loadConfig(configPath, config))
     return 1;
 
-  if(!allowOverride.empty())
-  {
+  if (!allowOverride.empty()) {
     config.allowed.clear();
     std::string item;
-    for(std::size_t i = 0; i <= allowOverride.size(); ++i)
-    {
-      if(i == allowOverride.size() || allowOverride[i] == ',')
-      {
+    for (std::size_t i = 0; i <= allowOverride.size(); ++i) {
+      if (i == allowOverride.size() || allowOverride[i] == ',') {
         const std::string_view trimmed = trim(item);
-        if(!trimmed.empty())
+        if (!trimmed.empty())
           config.allowed.push_back(canonicalName(trimmed));
         item.clear();
         continue;
@@ -331,15 +292,12 @@ int runCheckEncoding(const std::vector<std::string> &args)
       item.push_back(allowOverride[i]);
     }
   }
-  if(!excludeExtra.empty())
-  {
+  if (!excludeExtra.empty()) {
     std::string item;
-    for(std::size_t i = 0; i <= excludeExtra.size(); ++i)
-    {
-      if(i == excludeExtra.size() || excludeExtra[i] == ',')
-      {
+    for (std::size_t i = 0; i <= excludeExtra.size(); ++i) {
+      if (i == excludeExtra.size() || excludeExtra[i] == ',') {
         const std::string_view trimmed = trim(item);
-        if(!trimmed.empty())
+        if (!trimmed.empty())
           config.excludeDirs.insert(std::string(trimmed));
         item.clear();
         continue;
@@ -347,24 +305,22 @@ int runCheckEncoding(const std::vector<std::string> &args)
       item.push_back(excludeExtra[i]);
     }
   }
-  if(forceWarn)
+  if (forceWarn)
     config.onViolation = "warn";
-  else if(forceFail)
+  else if (forceFail)
     config.onViolation = "fail";
 
   const std::set<std::string> allowed(config.allowed.begin(), config.allowed.end());
   const std::vector<fs::path> files = collectFiles(root, config);
-  if(files.empty())
-  {
+  if (files.empty()) {
     std::printf("encoding FAIL no files under %s\n", root.string().c_str());
     return 1;
   }
 
   std::vector<std::pair<std::string, std::string>> violations;
-  for(const auto &path : files)
-  {
+  for (const auto &path : files) {
     const std::string detected = detectEncoding(path);
-    if(isAllowed(detected, allowed))
+    if (isAllowed(detected, allowed))
       continue;
     std::error_code relativeCode;
     const fs::path relative = fs::relative(path, root, relativeCode);
@@ -375,48 +331,36 @@ int runCheckEncoding(const std::vector<std::string> &args)
   const std::string &mode = config.onViolation;
   const std::size_t checked = files.size();
 
-  if(violations.empty())
-  {
+  if (violations.empty()) {
     std::printf(
-        "encoding OK checked=%zu violations=0 allowed=%s mode=%s\n",
-        checked,
-        allowedText.c_str(),
-        mode.c_str()
+        "encoding OK checked=%zu violations=0 allowed=%s mode=%s\n", checked, allowedText.c_str(), mode.c_str()
     );
     return 0;
   }
 
   const char *kind = mode == "warn" ? "WARN" : "FAIL";
   const char *level = mode == "warn" ? "warning" : "error";
-  for(const auto &[relative, detected] : violations)
-  {
+  for (const auto &[relative, detected] : violations) {
     std::printf(
         "encoding %s %s detected=%s allowed=%s\n", kind, relative.c_str(), detected.c_str(), allowedText.c_str()
     );
     std::printf(
-        "::%s file=%s,line=1::detected %s; allowed: %s\n",
-        level,
-        relative.c_str(),
-        detected.c_str(),
+        "::%s file=%s,line=1::detected %s; allowed: %s\n", level, relative.c_str(), detected.c_str(),
         allowedText.c_str()
     );
   }
   std::printf(
-      "encoding %s count=%zu checked=%zu allowed=%s mode=%s\n",
-      kind,
-      violations.size(),
-      checked,
-      allowedText.c_str(),
+      "encoding %s count=%zu checked=%zu allowed=%s mode=%s\n", kind, violations.size(), checked, allowedText.c_str(),
       mode.c_str()
   );
   return mode == "warn" ? 0 : 1;
 }
 
-}  // namespace
+} // namespace
 
 CommandEntry encodingEntry()
 {
   return {"check-encoding", runCheckEncoding, "Check that source files use an allowed character encoding."};
 }
 
-}  // namespace synergy::ci
+} // namespace synergy::ci

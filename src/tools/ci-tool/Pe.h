@@ -27,4 +27,4 @@ bool linksDebugCrt(const std::filesystem::path &path);
 // 调试版 C 运行时的文件名集合（供调用方比对）。
 const std::set<std::string> &debugCrtLibraries();
 
-}  // namespace synergy::ci
+} // namespace synergy::ci

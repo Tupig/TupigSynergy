@@ -28,4 +28,4 @@ const std::vector<CommandEntry> &commands();
 // 查找命令；找不到返回 nullptr。
 Command findCommand(const std::string &name);
 
-}  // namespace synergy::ci
+} // namespace synergy::ci

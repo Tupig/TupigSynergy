@@ -20,26 +20,19 @@ CommandEntry trimQtSdkEntry();
 const std::vector<CommandEntry> &commands()
 {
   static const std::vector<CommandEntry> table = {
-      versionConsistencyEntry(),
-      encodingEntry(),
-      translationsEntry(),
-      addReleaseVariantsEntry(),
-      sbomEntry(),
-      cveReportEntry(),
-      qtTreeEntry(),
-      trimQtSdkEntry(),
+      versionConsistencyEntry(), encodingEntry(), translationsEntry(), addReleaseVariantsEntry(), sbomEntry(),
+      cveReportEntry(),          qtTreeEntry(),   trimQtSdkEntry(),
   };
   return table;
 }
 
 Command findCommand(const std::string &name)
 {
-  for(const auto &entry : commands())
-  {
-    if(name == entry.name)
+  for (const auto &entry : commands()) {
+    if (name == entry.name)
       return entry.run;
   }
   return nullptr;
 }
 
-}  // namespace synergy::ci
+} // namespace synergy::ci

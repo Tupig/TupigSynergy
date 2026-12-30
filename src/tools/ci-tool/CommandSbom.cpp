@@ -41,15 +41,14 @@ const std::regex kPlanLine(
 std::map<std::string, PackageVersion> parsePlan(const std::string &text)
 {
   std::map<std::string, PackageVersion> packages;
-  for(const auto &line : splitLines(text))
-  {
+  for (const auto &line : splitLines(text)) {
     std::smatch match;
-    if(!std::regex_match(line, match, kPlanLine))
+    if (!std::regex_match(line, match, kPlanLine))
       continue;
     const std::string name = toLower(match[1].str());
     // 宿主与目标三元组可能重复列出同一个端口；取第一次出现，
     // 两者都解析自同一 baseline。
-    if(packages.count(name) > 0)
+    if (packages.count(name) > 0)
       continue;
     packages[name] = PackageVersion{match[2].str(), match[3].matched ? match[3].str() : std::string()};
   }
@@ -64,16 +63,15 @@ std::string uuid4()
   std::uniform_int_distribution<unsigned int> byte(0, 255);
 
   unsigned char raw[16];
-  for(auto &item : raw)
+  for (auto &item : raw)
     item = static_cast<unsigned char>(byte(engine));
   raw[6] = static_cast<unsigned char>((raw[6] & 0x0F) | 0x40);
   raw[8] = static_cast<unsigned char>((raw[8] & 0x3F) | 0x80);
 
   static const char *hex = "0123456789abcdef";
   std::string out;
-  for(std::size_t i = 0; i < 16; ++i)
-  {
-    if(i == 4 || i == 6 || i == 8 || i == 10)
+  for (std::size_t i = 0; i < 16; ++i) {
+    if (i == 4 || i == 6 || i == 8 || i == 10)
       out.push_back('-');
     out.push_back(hex[raw[i] >> 4]);
     out.push_back(hex[raw[i] & 0x0F]);
@@ -98,23 +96,18 @@ std::string utcTimestamp()
 json::Value buildSbom(const std::map<std::string, PackageVersion> &packages)
 {
   json::Value components = json::Value::makeArray();
-  for(const auto &[name, info] : packages)
-  {
+  for (const auto &[name, info] : packages) {
     json::Value component = json::Value::makeObject();
     component.set("type", json::Value::makeString("library"));
     component.set("name", json::Value::makeString(name));
     component.set("version", json::Value::makeString(info.version));
-    if(name == "brotli")
-    {
+    if (name == "brotli") {
       // 固定的扫描器会把通用 purl 展开到所有同名厂商，所以改用 cpe。
       component.set("cpe", json::Value::makeString("cpe:2.3:a:google:brotli:" + info.version + ":*:*:*:*:-:*:*"));
-    }
-    else
-    {
+    } else {
       component.set("purl", json::Value::makeString("pkg:generic/" + name + "@" + info.version));
     }
-    if(!info.portVersion.empty())
-    {
+    if (!info.portVersion.empty()) {
       json::Value property = json::Value::makeObject();
       property.set("name", json::Value::makeString("vcpkg:port-version"));
       property.set("value", json::Value::makeString(info.portVersion));
@@ -151,29 +144,25 @@ json::Value buildSbom(const std::map<std::string, PackageVersion> &packages)
 
 int runGenerateSbom(const std::vector<std::string> &args)
 {
-  if(args.size() != 2)
-  {
+  if (args.size() != 2) {
     std::fprintf(stderr, "usage: synergy-ci generate-vcpkg-sbom <dry-run-output> <output-sbom.json>\n");
     return 2;
   }
 
   const auto plan = readFile(args[0]);
-  if(!plan)
-  {
+  if (!plan) {
     std::fprintf(stderr, "error: cannot read %s\n", args[0].c_str());
     return 1;
   }
 
   const auto packages = parsePlan(*plan);
-  if(packages.empty())
-  {
+  if (packages.empty()) {
     std::fprintf(stderr, "error: no packages found in %s\n", args[0].c_str());
     return 1;
   }
 
   const std::string text = buildSbom(packages).dump(2) + "\n";
-  if(!writeFile(args[1], text))
-  {
+  if (!writeFile(args[1], text)) {
     std::fprintf(stderr, "error: cannot write %s\n", args[1].c_str());
     return 1;
   }
@@ -181,12 +170,11 @@ int runGenerateSbom(const std::vector<std::string> &args)
   return 0;
 }
 
-}  // namespace
+} // namespace
 
 CommandEntry sbomEntry()
 {
-  return {"generate-vcpkg-sbom", runGenerateSbom,
-          "Convert a vcpkg install --dry-run plan into a CycloneDX 1.5 SBOM."};
+  return {"generate-vcpkg-sbom", runGenerateSbom, "Convert a vcpkg install --dry-run plan into a CycloneDX 1.5 SBOM."};
 }
 
-}  // namespace synergy::ci
+} // namespace synergy::ci

@@ -241,21 +241,35 @@ runs:
         echo "CXX=${toolset}/bin/g++" >> "$GITHUB_ENV"
         echo "LD_LIBRARY_PATH=${toolset}/lib64" >> "$GITHUB_ENV"
 
-    # Use the platform Qt tree from the repository. Missing platform trees are
-    # a hard failure, not a reason to fall back to an unverified download.
-    # Other build inputs may still come from the runner or the network.
-    - name: Point at the in-repository Qt
-      if: ${{runner.os != 'Linux' }}
+    # Windows uses the in-repository Qt tree: it fits the repository's file
+    # limits, so it ships expanded. Missing trees are a hard failure, not a
+    # reason to fall back to an unverified download.
+    #
+    # macOS builds Qt from the in-repository source archives instead, because
+    # the official SDK carries files above the repository host's per-file
+    # limit and trimming it would leave CMake metadata naming files that are
+    # no longer there. See scripts/ci/build-qt-macos.sh.
+    - name: Point at the in-repository Qt (Windows)
+      if: ${{ runner.os == 'Windows' }}
       shell: bash
       run: |
         set -euo pipefail
-        if [ "${{ runner.os }}" = "Windows" ]; then
-          qt_root="${{ github.workspace }}/third_party/qt/windows-amd64"
-        else
-          qt_root="${{ github.workspace }}/third_party/qt/macos-arm64"
-        fi
+        qt_root="${{ github.workspace }}/third_party/qt/windows-amd64"
         if [ ! -d "${qt_root}/lib/cmake/Qt6" ]; then
           echo "::error::the in-repository Qt tree is missing: ${qt_root}"
+          exit 1
+        fi
+        echo "QT_ROOT_DIR=${qt_root}" >> "$GITHUB_ENV"
+
+    - name: Build Qt from the in-repository archives (macOS)
+      if: ${{ runner.os == 'macOS' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        qt_root="${RUNNER_TEMP}/qt-macos-arm64"
+        scripts/ci/build-qt-macos.sh "${qt_root}"
+        if [ ! -d "${qt_root}/lib/cmake/Qt6" ]; then
+          echo "::error::the Qt build produced no CMake packages: ${qt_root}"
           exit 1
         fi
         echo "QT_ROOT_DIR=${qt_root}" >> "$GITHUB_ENV"

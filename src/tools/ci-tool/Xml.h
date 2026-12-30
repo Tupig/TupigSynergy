@@ -18,7 +18,7 @@ struct Element
 {
   std::string name;
   std::vector<std::pair<std::string, std::string>> attributes;
-  std::string text;               // 直接文本，不含子元素内容
+  std::string text; // 直接文本，不含子元素内容
   std::vector<Element> children;
 
   // 取属性；不存在返回空串。
@@ -36,4 +36,4 @@ struct Element
 
 bool parse(std::string_view text, Element &root, std::string &error);
 
-}  // namespace synergy::xml
+} // namespace synergy::xml

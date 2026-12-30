@@ -39,25 +39,67 @@ public:
   static Value makeArray();
   static Value makeObject();
 
-  Kind kind() const { return m_kind; }
-  bool isNull() const { return m_kind == Kind::Null; }
-  bool isArray() const { return m_kind == Kind::Array; }
-  bool isObject() const { return m_kind == Kind::Object; }
-  bool isString() const { return m_kind == Kind::String; }
-  bool isNumber() const { return m_kind == Kind::Number; }
-  bool isBool() const { return m_kind == Kind::Bool; }
+  Kind kind() const
+  {
+    return m_kind;
+  }
+  bool isNull() const
+  {
+    return m_kind == Kind::Null;
+  }
+  bool isArray() const
+  {
+    return m_kind == Kind::Array;
+  }
+  bool isObject() const
+  {
+    return m_kind == Kind::Object;
+  }
+  bool isString() const
+  {
+    return m_kind == Kind::String;
+  }
+  bool isNumber() const
+  {
+    return m_kind == Kind::Number;
+  }
+  bool isBool() const
+  {
+    return m_kind == Kind::Bool;
+  }
 
-  const std::string &stringValue() const { return m_string; }
-  bool boolValue() const { return m_bool; }
-  double numberValue() const { return m_number; }
+  const std::string &stringValue() const
+  {
+    return m_string;
+  }
+  bool boolValue() const
+  {
+    return m_bool;
+  }
+  double numberValue() const
+  {
+    return m_number;
+  }
 
   // 数组元素；非数组时返回空。
-  const std::vector<Value> &items() const { return m_items; }
-  std::vector<Value> &items() { return m_items; }
+  const std::vector<Value> &items() const
+  {
+    return m_items;
+  }
+  std::vector<Value> &items()
+  {
+    return m_items;
+  }
 
   // 对象成员按插入顺序保存。
-  const std::vector<std::pair<std::string, Value>> &members() const { return m_members; }
-  std::vector<std::pair<std::string, Value>> &members() { return m_members; }
+  const std::vector<std::pair<std::string, Value>> &members() const
+  {
+    return m_members;
+  }
+  std::vector<std::pair<std::string, Value>> &members()
+  {
+    return m_members;
+  }
 
   // 查找对象成员；不存在返回 nullptr。键名区分大小写。
   const Value *find(const std::string &key) const;
@@ -91,4 +133,4 @@ bool parse(const std::string &text, Value &out, std::string &error);
 // 读文件并解析。读取或解析失败时返回 false。
 bool parseFile(const std::string &path, Value &out, std::string &error);
 
-}  // namespace synergy::json
+} // namespace synergy::json
