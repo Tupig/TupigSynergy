@@ -119,8 +119,12 @@ jobs:
         id: get-version
         uses: ./.github/actions/get-version
 
+      # CI 检查工具是 C++ 程序，这里的构建结果供后续步骤复用。
+      - name: Build the CI check tool
+        uses: ./.github/actions/build-ci-tool
+
       - name: Check vcpkg version matches Version.cmake
-        run: python3 scripts/ci/check-version-consistency.py
+        run: '"$SYNERGY_CI_TOOL" check-version-consistency'
 
       - name: Require release notes for formal releases
         if: github.event_name == 'workflow_dispatch' && inputs.package-type == 'release'
@@ -224,13 +228,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
+      - name: Build the CI check tool
+        uses: ./.github/actions/build-ci-tool
+
       - name: Check source encoding
-        run: python3 scripts/ci/check-encoding.py
+        run: '"$SYNERGY_CI_TOOL" check-encoding'
 
       # lupdate only adds new tr() sources as unfinished; without this gate a
       # new dialog would silently ship in English on a Chinese system.
       - name: Check Chinese translations
-        run: python3 scripts/ci/check-translations.py
+        run: '"$SYNERGY_CI_TOOL" check-translations'
 
   codeql:
     name: Analyze C++
@@ -293,11 +300,14 @@ jobs:
           qt-version: 6.10.3
           vcpkg-triplet: x64-windows-release
 
+      - name: Build the CI check tool
+        uses: ./.github/actions/build-ci-tool
+
       # The tree in the repository is what the build links against, so it
       # has to carry every file the CMake packages of it name.
       - name: Check the in-repository Qt tree
         shell: bash
-        run: python3 -I -B scripts/ci/check-qt-tree.py third_party/qt/windows-amd64
+        run: '"$SYNERGY_CI_TOOL" check-qt-tree third_party/qt/windows-amd64'
 
       - name: Pin CMake and CPack for packaging
         shell: cmd
@@ -848,11 +858,14 @@ jobs:
         shell: bash
         run: python3 -I -B scripts/ci/test-trim-qt-sdk.py
 
+      - name: Build the CI check tool
+        uses: ./.github/actions/build-ci-tool
+
       # The tree in the repository is what the build links against, so it
       # has to carry every file the CMake packages of it name.
       - name: Check the in-repository Qt tree
         shell: bash
-        run: python3 -I -B scripts/ci/check-qt-tree.py third_party/qt/macos-arm64
+        run: '"$SYNERGY_CI_TOOL" check-qt-tree third_party/qt/macos-arm64'
 
       - name: Configure
         shell: bash
