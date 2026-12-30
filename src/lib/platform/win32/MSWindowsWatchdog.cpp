@@ -427,6 +427,12 @@ void MSWindowsWatchdog::startProcess()
   );
 }
 
+void MSWindowsWatchdog::setStartFailureCallback(StartFailureCallback callback)
+{
+  std::scoped_lock lock{m_processStateMutex};
+  m_startFailureCallback = std::move(callback);
+}
+
 void MSWindowsWatchdog::setProcessConfig(const std::string_view &command, bool elevate)
 {
   LOG_VERBOSE("locking process state mutex for watchdog config change");
@@ -563,10 +569,19 @@ MSWindowsWatchdog::ProcessState MSWindowsWatchdog::handleStartError(const std::s
 {
   m_startFailures++;
 
+  std::string reason;
   if (!message.empty()) {
     LOG_CRIT("daemon failed to start process, error: %s", message.data());
+    reason = std::string(message);
   } else {
     LOG_CRIT(QT_TRANSLATE_NOOP("EngineLogMessages", "daemon failed to start process, unknown error"));
+    reason = QT_TRANSLATE_NOOP("EngineLogMessages", "daemon failed to start process, unknown error");
+  }
+
+  // 日志只有能翻到日志的人看得见。把原因交给观察者，界面才有机会说清楚
+  // 到底是权限、配置文件还是别的问题。
+  if (m_startFailureCallback) {
+    m_startFailureCallback(reason);
   }
 
   // 连续失败后，指数放慢重试节奏：1 秒、2 秒、4 秒……封顶 60 秒。

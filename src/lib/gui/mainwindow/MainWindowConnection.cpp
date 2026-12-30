@@ -134,6 +134,14 @@ void MainWindow::coreProcessError(CoreProcess::Error error)
                          .arg(mode, breakablePath(Settings::serverConfigFile())));
     }
     showPage(new QMessageBox(QMessageBox::Warning, kAppName, message, QMessageBox::Ok, this));
+  } else if (error == CoreProcess::Error::ServiceStartFailed) {
+    // 后台服务把失败原因报上来了，比通用的「权限不足」有用得多。
+    show();
+    const auto reason = m_coreProcess.serviceStartFailure();
+    showPage(new QMessageBox(
+        QMessageBox::Warning, kAppName, tr("The background service could not start the core.\n\n%1").arg(reason),
+        QMessageBox::Ok, this
+    ));
   }
 }
 

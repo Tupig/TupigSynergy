@@ -9,6 +9,7 @@
 #include "base/Log.h"
 #include "common/Constants.h"
 
+#include <QCoreApplication>
 #include <QLocalSocket>
 #include <QUuid>
 
@@ -22,6 +23,26 @@ DaemonIpcServer::DaemonIpcServer(QObject *parent, const QString &logFilename)
       m_logFilename(logFilename)
 {
   // do nothing
+}
+
+void DaemonIpcServer::reportStartFailure(const QString &launchId, const QString &reason)
+{
+  if (launchId.isEmpty()) {
+    LOG_WARN("daemon start failed without a launch identifier, not reporting");
+    return;
+  }
+
+  // 界面按第一个等号切分报文，所以原因里的等号、换行都必须先压平，
+  // 否则后半截会被当成新的字段或新的报文。
+  auto detail = reason;
+  detail.replace(QLatin1Char('\n'), QLatin1Char(' '));
+  detail.replace(QLatin1Char('\r'), QLatin1Char(' '));
+  if (detail.isEmpty()) {
+    detail = QCoreApplication::translate("EngineLogMessages", "daemon failed to start process, unknown error");
+  }
+
+  LOG_DEBUG("reporting daemon start failure: %s", detail.toUtf8().constData());
+  broadcastCommand(QStringLiteral("startFailed"), launchId + QLatin1Char(' ') + detail);
 }
 
 void DaemonIpcServer::processCommand(QLocalSocket *clientSocket, const QString &command, const QStringList &parts)

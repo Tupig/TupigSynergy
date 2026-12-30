@@ -849,6 +849,10 @@ Do you want to connect to the server?
         <translation>正在向服务发送启动请求（配置文件：%1）</translation>
     </message>
     <message>
+        <source>The service failed to start the core: %1</source>
+        <translation>服务未能启动核心：%1</translation>
+    </message>
+    <message>
         <source>server</source>
         <translation>服务端</translation>
     </message>
@@ -1274,6 +1278,14 @@ Please check if you have sufficient permissions to run %1.</source>
 Additionally, check you are able to %1 the server config file: %2</source>
         <translation>
 另外，请检查您是否能够 %1 服务器配置文件：%2</translation>
+    </message>
+    <message>
+        <source>The background service could not start the core.
+
+%1</source>
+        <translation>后台服务无法启动核心。
+
+%1</translation>
     </message>
     <message>
         <source>%1 - New Client</source>

@@ -45,7 +45,10 @@ public:
   enum class Error
   {
     AddressMissing,
-    StartFailed
+    StartFailed,
+    // 服务把启动失败的原因说清楚了，界面据此给出具体提示，
+    // 不用再让用户去猜权限还是配置。
+    ServiceStartFailed
   };
 
   explicit CoreProcess(const synergy::gui::ServerConfig &serverConfig);
@@ -81,6 +84,15 @@ public:
   ConnectionState connectionState() const
   {
     return m_connectionState;
+  }
+  /**
+   * @brief 服务报告的核心启动失败原因；没有失败时为空。
+   *
+   * 只有收到服务的具名失败报告才有值，超时走的仍是无原因的通用提示。
+   */
+  QString serviceStartFailure() const
+  {
+    return m_serviceStartFailure;
   }
 
   // setters
@@ -165,6 +177,8 @@ private:
   QString m_serviceLaunchId;
   QString m_pendingServiceConfig;
   QString m_pendingServiceStop;
+  //! 服务回推的启动失败原因，供界面显示
+  QString m_serviceStartFailure;
   //! delay before the next automatic retry; doubles on consecutive retries
   int m_retryDelayMs = kRetryDelayMs;
   //! when the current desktop process last reached the started state

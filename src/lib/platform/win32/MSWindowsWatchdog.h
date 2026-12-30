@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -41,6 +42,21 @@ class MSWindowsWatchdog
 public:
   explicit MSWindowsWatchdog(bool foreground, FileLogOutputter &fileLogOutputter);
   ~MSWindowsWatchdog();
+
+  /**
+   * @brief 启动失败时调用的观察者。
+   *
+   * 过去这类失败只写进日志文件，界面无从得知，只能等自己的超时后
+   * 给一句笼统的「无法启动核心」。回调让守护进程能把真实原因回推给界面。
+   *
+   * 回调在 watchdog 的主循环线程上执行，不得阻塞。
+   */
+  using StartFailureCallback = std::function<void(const std::string &reason)>;
+
+  /**
+   * @brief 设置启动失败观察者；传入空回调即取消。
+   */
+  void setStartFailureCallback(StartFailureCallback callback);
 
   /**
    * @brief 启动主循环和输出循环的线程。
@@ -153,4 +169,5 @@ private:
   std::uint64_t m_configGeneration = 0;
   SendSas m_sendSasFunc = nullptr;
   std::mutex m_processStateMutex;
+  StartFailureCallback m_startFailureCallback;
 };

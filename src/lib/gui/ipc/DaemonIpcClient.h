@@ -27,6 +27,7 @@ public:
 Q_SIGNALS:
   void logPathReceived(const QString &logPath);
   void stopAccepted(const QString &launchId);
+  void startFailed(const QString &launchId, const QString &reason);
 
 protected:
   void processCommand(const QString &command, const QStringList &parts) override;
