@@ -6,15 +6,16 @@
   "platforms": {
     "windows-amd64": {
       "cmake": {
-        "treeSha256": "2c534d449fdf14e691f4e404ece64839ce843a7eccc5578fba4b8bbdb928030c",
-        "fileCount": 8817,
+        "treeSha256": "72bba5dff95a0a3864ca9d65429390c1d1c92a967a4f6f379da7d7c121187423",
+        "fileCount": 4185,
         "path": "third_party/cmake/cmake-4.4.4-windows-x86_64",
         "version": "4.4.4",
         "executableFiles": [
           "bin/cmake.exe",
           "bin/cpack.exe",
           "bin/ctest.exe"
-        ]
+        ],
+        "note": "CMake 4.4.4 的命令行工具树，供 CI 固定 cmake/cpack 版本。只保留构建与打包实际调用的 bin/cmake.exe、bin/cpack.exe、bin/ctest.exe 及许可材料；GUI 程序、HTML 文档和 CMake.qch 不在构建路径上，已移除以免把近 90 MiB 无用内容随仓库分发。"
       },
       "zlib": {
         "treeSha256": "eb9a6e00044771a312580b5680f50abb54a4fd200e26e27affc77b8c9f7282bf",

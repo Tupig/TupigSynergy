@@ -59,16 +59,18 @@ error: Not a transient network error, won't retry download
 | 树根 | `third_party/cmake/cmake-4.4.4-windows-x86_64` |
 | 来源 | <https://github.com/Kitware/CMake/releases/tag/v4.4.4> |
 | 许可 | BSD-3-Clause，见 `doc/cmake/LICENSE.rst` |
-| 文件数 | 8,817 |
-| tree-sha256 | `2c534d449fdf14e691f4e404ece64839ce843a7eccc5578fba4b8bbdb928030c` |
+| 文件数 | 4,185 |
+| tree-sha256 | `72bba5dff95a0a3864ca9d65429390c1d1c92a967a4f6f379da7d7c121187423` |
 | 程序入口 | `bin/cmake.exe`、`bin/cpack.exe`、`bin/ctest.exe` |
-| updatedAt | 2026-12-28 |
+| updatedAt | 2026-12-30 |
 
 Windows 打包要求 CPack 4.3 以上。CI 固定用 4.4.4 并按绝对路径调用，避免 PATH
 里选到旧 CPack。本树展开自官方 `cmake-4.4.4-windows-x86_64.zip`。
 
-> **体积提醒**：本树展开后约 **152 MB / 8,817 个文件**，是四个分区里最大的一棵。
-> 这些内容会永久进入仓库历史。
+**已裁掉的部分**：`bin/cmake-gui.exe`（33 MB）、`doc/cmake/html`（48 MB）、
+`doc/cmake/CMake.qch`（9 MB）。三者都不在构建、打包或验证路径上，也没有任何
+脚本引用；保留它们只是把近 90 MB 无用内容随仓库分发。三个命令行程序和
+`doc/cmake/LICENSE.rst` 按其许可义务保留。
 
 ### `third_party/zlib/` — zlib 1.3.2
 

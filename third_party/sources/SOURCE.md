@@ -32,9 +32,10 @@
 
 - 上游：<https://github.com/Kitware/CMake/releases/tag/v4.4.4>
 - 取用文件：`cmake-4.4.4-windows-x86_64.zip`
-- 展开后：8,817 文件 / 约 152 MB
+- 展开后：4,185 文件 / 约 64 MB
+- 裁掉：`bin/cmake-gui.exe`、`doc/cmake/html`、`doc/cmake/CMake.qch`（都不在构建路径上）
 - 许可：BSD-3-Clause，见树内 `doc/cmake/LICENSE.rst`
-- 摘要：`tree-sha256=2c534d449fdf14e691f4e404ece64839ce843a7eccc5578fba4b8bbdb928030c`
+- 摘要：`tree-sha256=72bba5dff95a0a3864ca9d65429390c1d1c92a967a4f6f379da7d7c121187423`
 
 ### zlib 1.3.2 → `third_party/zlib/zlib-1.3.2`
 
