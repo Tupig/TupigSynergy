@@ -560,7 +560,15 @@ int runTrimQtSdk(const std::vector<std::string> &args)
       }
       // 链接的计数走上面统一的那一处，这里不重复加。
     } else if (fs::is_directory(path, linkCode)) {
-      continue; // 目录已按需创建。
+      // 保留的目录要显式创建：空目录不会因为它的内容被复制而出现，而
+      // framework 的 Headers 链接指向的正是这样一个目录，漏建就会悬空。
+      std::error_code mkdirCode;
+      fs::create_directories(target, mkdirCode);
+      if (mkdirCode) {
+        std::fprintf(stderr, "[ERROR] cannot create %s: %s\n", target.string().c_str(), mkdirCode.message().c_str());
+        return 1;
+      }
+      continue;
     } else {
       std::error_code copyCode;
       fs::copy_file(path, target, fs::copy_options::overwrite_existing, copyCode);
