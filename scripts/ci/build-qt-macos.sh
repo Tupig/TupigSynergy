@@ -70,23 +70,34 @@ for module in qtbase qtsvg qttools qttranslations; do
   fi
 done
 
+# Qt 的跨模块构建按「同级目录名就是模块名」去找源码，例如 qttranslations
+# 会去 ../qtbase 找翻译源。我们的目录带版本后缀，所以补一组不带版本名的
+# 符号链接，否则它会把翻译目标整个跳过、产物里没有 qt_*.qm。
+for module in qtbase qtsvg qttools qttranslations; do
+  link="${work}/src/${module}"
+  if [ ! -e "${link}" ]; then
+    ln -s "${module}-everywhere-src-${version}" "${link}"
+  fi
+done
+
 common=(
   -G Ninja
   -DCMAKE_BUILD_TYPE=Release
   -DCMAKE_INSTALL_PREFIX="${prefix}"
   -DCMAKE_OSX_ARCHITECTURES=arm64
   -DCMAKE_OSX_DEPLOYMENT_TARGET="${deployment_target}"
-  # Qt 的构建开关走 QT_BUILD_* / QT_FEATURE_*。测试与示例不构建，
-  # qdoc 显式关掉：它的特性条件依赖 QmlPrivate，而本方案不构建
-  # qtdeclarative，关掉后行为确定而不是靠条件推断。
+  # 测试与示例不构建。
   -DQT_BUILD_TESTS=OFF
   -DQT_BUILD_EXAMPLES=OFF
-  -DQT_FEATURE_qdoc=OFF
 )
+
+# qdoc 的特性只在 qtbase 里定义；在别的子模块上传这个变量会被报成
+# 「unused variable」。所以只给 qtbase 传，其它模块不传。
+qtbase_only=(-DQT_FEATURE_qdoc=OFF)
 
 echo "=== qtbase ==="
 cmake -S "${work}/src/qtbase-everywhere-src-${version}" -B "${work}/build-qtbase" \
-  "${common[@]}"
+  "${common[@]}" "${qtbase_only[@]}"
 cmake --build "${work}/build-qtbase" --parallel "${jobs}"
 cmake --install "${work}/build-qtbase"
 
