@@ -192,9 +192,11 @@ int runTestTrimQtSdk(const std::vector<std::string> &args)
   );
   writePackage(source, "Qt6QDebugMessageServiceFactoryPlugin", {}, {}, {}, {}, "Qt6");
 
-  // 发布与调试两种形态的导入库。
+  // 发布与调试两种形态的导入库。debug 变体的识别要求 release 孪生存在，
+  // 所以 Qt6Cored 与 Qt6BundledFreetyped 各自都要有对应的 release 文件。
   fs::create_directories(source / "lib", code);
-  for (const char *library : {"Qt6Cored.lib", "Qt6BundledFreetype.lib", "Qt6BundledFreetyped.lib"})
+  for (const char *library :
+       {"Qt6Core.lib", "Qt6Cored.lib", "Qt6BundledFreetype.lib", "Qt6BundledFreetyped.lib", "Qt6EntryPoint.lib"})
     writeFile(source / "lib" / library, "lib");
 
   // 运行时：release 版的导入表不含调试 CRT，debug 版含。

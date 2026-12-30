@@ -479,11 +479,10 @@ int runTrimQtSdk(const std::vector<std::string> &args)
       return 1;
     }
     const fs::path path = it->path();
-    fs::path relative = fs::relative(path, source, code);
-    if (code) {
-      code.clear();
-      relative = path.lexically_relative(source);
-    }
+    // 只做词法相对路径：fs::relative 会解析符号链接，于是 framework 的
+    // Versions/Current/… 会被解析成 Versions/A/…，两个不同的源路径落到
+    // 同一个目标上，复制时报「File exists」。
+    fs::path relative = path.lexically_relative(source);
 
     // 整目录丢弃：doc、phrasebooks。
     if (!relative.empty() && relative.begin() != relative.end()) {
@@ -533,7 +532,16 @@ int runTrimQtSdk(const std::vector<std::string> &args)
 
     const fs::path target = destination / relative;
     std::error_code dirCode;
-    fs::create_directories(target.parent_path(), dirCode);
+    // 父目录可能正是刚建好的链接（framework 的 Versions/Current 指向 A），
+    // 此时不能也不该再创建目录。
+    std::error_code linkCheck;
+    if (!fs::is_symlink(target.parent_path(), linkCheck))
+      fs::create_directories(target.parent_path(), dirCode);
+    // 目标已存在说明同一路径被两次映射到（词法相对路径之后不该发生），
+    // 但符号链接本身可能已占位，先移除再重建以免「File exists」。
+    std::error_code existsCode;
+    if (fs::exists(fs::symlink_status(target, existsCode)) || fs::is_symlink(target, existsCode))
+      fs::remove(target, existsCode);
 
     std::error_code linkCode;
     if (fs::is_symlink(path, linkCode)) {
@@ -550,6 +558,7 @@ int runTrimQtSdk(const std::vector<std::string> &args)
         );
         return 1;
       }
+      // 链接的计数走上面统一的那一处，这里不重复加。
     } else if (fs::is_directory(path, linkCode)) {
       continue; // 目录已按需创建。
     } else {
