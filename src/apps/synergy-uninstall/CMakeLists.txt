@@ -12,7 +12,7 @@ target_link_libraries(synergy-uninstall PRIVATE msi shell32 user32)
 target_link_libraries(synergy-install-actions PRIVATE msi advapi32 ole32 shell32 uuid)
 
 # Both installer gates share their access control checks.
-target_include_directories(synergy-install-actions PRIVATE ${CMAKE_SOURCE_DIR}/msi-acl)
+target_include_directories(synergy-install-actions PRIVATE ${CMAKE_SOURCE_DIR}/src/msi-acl)
 target_link_libraries(synergy-install-actions PRIVATE synergy-msi-acl)
 
 # The uninstaller lives in the install root, outside the app's DLL folder.

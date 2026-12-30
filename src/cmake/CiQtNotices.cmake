@@ -4,7 +4,7 @@
 # Only the explicit prebuilt CI provider gets this source-notice supplement.
 # Local manifest builds retain vcpkg's own license provenance.
 function(synergy_configure_ci_qt_notices sdk version)
-  get_filename_component(CI_QT_SOURCE_DIR "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/.." ABSOLUTE)
+  get_filename_component(CI_QT_SOURCE_DIR "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../.." ABSOLUTE)
   set(SYNERGY_CI_QT_NOTICES "${SYNERGY_CI_QT_NOTICES}" CACHE PATH
     "Verified source notices for the selected prebuilt CI Qt SDK")
   set(SYNERGY_CI_QT_NOTICES_SHA256 "${SYNERGY_CI_QT_NOTICES_SHA256}" CACHE STRING

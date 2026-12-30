@@ -29,7 +29,7 @@ TuPig Synergy 协议实现多台计算机间通过 TCP/IP 共享键盘和鼠标�
 | 1.7 | 2021 | 安全输入通知 |
 | 1.8 | 2025 | 语言同步 |
 
-**当前协议**：v1.8（`src/lib/app/protocol/ProtocolTypes.h` 的 `kProtocolMajorVersion` / `kProtocolMinorVersion`）。产品版本是另一件事，来自 `cmake/Version.cmake`（当前 1.21.2）。`synergy-core --version` 会同时打印两者。
+**当前协议**：v1.8（`src/lib/app/protocol/ProtocolTypes.h` 的 `kProtocolMajorVersion` / `kProtocolMinorVersion`）。产品版本是另一件事，来自 `src/cmake/Version.cmake`（当前 1.21.2）。`synergy-core --version` 会同时打印两者。
 
 ---
 

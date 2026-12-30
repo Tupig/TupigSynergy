@@ -196,14 +196,15 @@ macOS 的树里 `lib/` 是 framework 布局，符号链接给出它的形状，�
 ### `third_party/licenses/vcpkg/` — 依赖端口的版权文件
 
 安装包要随附各依赖的版权文件。这些文件放在仓库里，打包因此不依赖
-vcpkg 的 installed 包树；CI 移除包管理器的安装步骤后仍能打出合规的安装包。
+vcpkg 的 installed 包树。材料是否覆盖最终分发包的全部依赖及其许可义务，
+仍需针对实际产物逐项审核，不能仅凭这四份文件认定合规。
 
 | 项 | 值 |
 |---|---|
 | 树根 | `third_party/licenses/vcpkg` |
 | 内容 | `openssl`、`vcpkg-cmake`、`vcpkg-cmake-config`、`vcpkg-cmake-get-vars` 四个端口的 `copyright` |
 | 文件数 | 4 |
-| tree-sha256 | `ebd39f2aafa0b29bc7488eec5d9b86e43efa79ffb1b30ed3fe5fe68ee81ba4ce` |
+| tree-sha256 | `ebd39f2aafa0b29bc7488eec5d9b86e43afa79ffb1b30ed3fe5fe68ee81ba4ce` |
 
 打包脚本优先读这个目录；若 vcpkg 的 installed 树存在且带有同名材料，
 两者都会被收集。
@@ -219,7 +220,7 @@ vcpkg 的 installed 包树；CI 移除包管理器的安装步骤后仍能打出
 | 内容 | WiX 命令行程序、运行库，以及 `extensions/` 下的 UI、Util、Firewall 三个扩展 |
 | 文件数 | 42 |
 | tree-sha256 | 见 `third_party/lock.json` 的 `wix` 分区 |
-| 许可 | MS-RL（见 NuGet 包元数据 `wix.nuspec`） |
+| 许可 | WiX 工具包元数据声明 MS-RL；扩展及所含第三方组件的许可材料仍需逐项核验 |
 
 扩展目录是 `<扩展名>/<版本>/wixext5/`，放在 WiX 程序目录的 `extensions/`
 下。WiX 会在自己的程序目录旁查找扩展，因此这个布局与构建时的工作目录
@@ -227,7 +228,7 @@ vcpkg 的 installed 包树；CI 移除包管理器的安装步骤后仍能打出
 
 **仍需系统上的 .NET 运行时**：入库的是工具本身，不是运行时。
 
-### `third_party/sources/qt/` — Qt 6.10.3 源码归档
+### `third_party/sources/qt/` — Qt 6.10.3 与 6.11.3 源码归档
 
 预编译 Qt 的许可声明必须从**对应版本**的源码中提取：许可证正文在
 `LICENSES/` 下，归属声明在 `src/**/qt_attribution.json`。展开树无法提供
@@ -237,6 +238,8 @@ vcpkg 的 installed 包树；CI 移除包管理器的安装步骤后仍能打出
 |---|---|---|
 | `qtbase-everywhere-src-6.10.3.tar.xz` | 50,509,856 | `383dc907816338f0cba72088a524c07458dfc69ce684ca9132fcc4fe91c24b0b` |
 | `qtsvg-everywhere-src-6.10.3.tar.xz` | 2,614,032 | `b3223fe005f6a4c7f21f34e4ee6ce0094737cff9503ba15bbb171ac18794f76d` |
+| `qtbase-everywhere-src-6.11.3.tar.xz` | 50,715,968 | `46de0710b594945a5d446ae44354daa386141c6903c53781b2ca547bc62f8f8f` |
+| `qtsvg-everywhere-src-6.11.3.tar.xz` | 2,341,756 | `9bdf6fa4b5a2d91c3eaa2edd12263fdff0ae19d0ac25d3c99946cd4189a07123` |
 
 `scripts/ci/collect-qt-notices.py` 先查库内归档；缺失时才按官方地址和三个
 镜像依次尝试，并**以记录的 SHA-256 决定是否接受**，所以镜像不会改变字节。
@@ -260,8 +263,9 @@ python -I -B third_party/tools/tree_sha256.py third_party/<分区>/<树根>
 运行时、GitHub 服务及签名公证也有各自的外部依赖。实际可用性必须通过对应
 平台的干净环境及断网验证确认。
 
-Qt 的许可材料与 WiX 工具集已入库，并已在断网条件下验证许可材料的收集与
-复核都能完成。
+Qt 6.10.3 与 6.11.3 的源码归档及 WiX 工具候选已入库。Windows 侧曾通过
+阻断相关下载函数的收集测试；这不是操作系统级断网验证，也不证明 macOS
+许可材料收集、最终分发包或全部构建流程已经离线。
 
 | 分区 | 内容 | 谁消费它 |
 |---|---|---|
@@ -290,10 +294,10 @@ codeload 的归档与 API 的 tarball 互不匹配，于是记下的校验和对
 永远对不上 —— 同一个构建在两台机器上因不同原因失败，而 portfile 里承诺的
 回退分支从未实现。
 
-现在归档（55 MB，`openssl-openssl-openssl-3.6.5.tar.gz`）随仓库入库于
-`third_party/sources/openssl/`，`cmake/ports/openssl/portfile.cmake` 从那里
-解包并在解包前核对 SHA-512。构建出来的字节于是是被审过的那份，不再取决于
-机器能下到哪一种打包。
+归档（约 55 MB，`openssl-openssl-openssl-3.6.5.tar.gz`）位于
+`third_party/sources/openssl/`。显式启用 `vcpkg-overlay/ports` 时，OpenSSL port
+会从该位置读取归档并在解包前核对 SHA-512；overlay 不会仅因目录存在而自动启用。
+摘要一致只证明输入归档匹配，不能单独证明构建产物一致或已通过许可审查。
 
 判定规则：
 

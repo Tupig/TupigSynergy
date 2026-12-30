@@ -1,6 +1,6 @@
 name: "Get version"
 description: >
-  Computes the build version via cmake/SaveVersion.cmake — runs the same
+  Computes the build version via src/cmake/SaveVersion.cmake — runs the same
   synergy_compute_version() the build uses, so the CI-side version (used in
   package filenames, S3 paths, release titles) matches what binaries report.
 
@@ -21,7 +21,7 @@ runs:
     - id: compute
       shell: bash
       # The project lives at the repository root; the paths below
-      # (cmake/..., build/) are relative to it.
+      # (src/cmake/..., build/) are relative to it.
       working-directory: .
       run: |
         set -euo pipefail
@@ -36,7 +36,7 @@ runs:
             -DVERSION_FILE=build/VERSION \
             -DSYNERGY_VERSION_RELEASE=${SYNERGY_VERSION_RELEASE:-false} \
             -DSYNERGY_VERSION_SNAPSHOT=${SYNERGY_VERSION_SNAPSHOT:-false} \
-            -P cmake/SaveVersion.cmake
+            -P src/cmake/SaveVersion.cmake
         }
 
         compute

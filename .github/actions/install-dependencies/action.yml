@@ -241,8 +241,9 @@ runs:
         echo "CXX=${toolset}/bin/g++" >> "$GITHUB_ENV"
         echo "LD_LIBRARY_PATH=${toolset}/lib64" >> "$GITHUB_ENV"
 
-    # The Qt SDK and the OpenSSL build tree ship with the repository, so the
-    # build needs no download and every machine compiles the same bytes.
+    # Use the platform Qt tree from the repository. Missing platform trees are
+    # a hard failure, not a reason to fall back to an unverified download.
+    # Other build inputs may still come from the runner or the network.
     - name: Point at the in-repository Qt
       if: ${{runner.os != 'Linux' }}
       shell: bash

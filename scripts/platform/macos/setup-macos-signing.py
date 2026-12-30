@@ -18,7 +18,7 @@ PROMPT = "\u8bf7\u8f93\u5165\u5bfc\u51fa\u201c\u8bc1\u4e66.p12\u201d\u65f6\u8bbe
 CANCEL_BUTTON = "\u53d6\u6d88"
 UPLOAD_BUTTON = "\u6821\u9a8c\u5e76\u4e0a\u4f20"
 REPOSITORY = "Tupig/TupigSynergy"
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def run(arguments, data=None):

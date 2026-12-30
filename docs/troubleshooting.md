@@ -287,7 +287,7 @@ sc delete "TuPig Synergy"
 
 **最小 Bug 报告模板：**
 ```markdown
-**OS/版本**: Windows 11 23H2 / TuPig Synergy（见 `cmake/Version.cmake`）
+**OS/版本**: Windows 11 23H2 / TuPig Synergy（见 `src/cmake/Version.cmake`）
 **角色**: 服务端(台式机) ↔ 客户端(笔记本)
 **配置**: [粘贴相关配置节]
 **日志**: [相关日志文件和大概发生时间]

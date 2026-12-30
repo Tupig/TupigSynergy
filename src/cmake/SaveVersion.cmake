@@ -5,7 +5,7 @@
 #   cmake -DVERSION_FILE=build/VERSION \
 #         -DSYNERGY_VERSION_RELEASE=true|false \
 #         -DSYNERGY_VERSION_SNAPSHOT=true|false \
-#         -P cmake/SaveVersion.cmake
+#         -P src/cmake/SaveVersion.cmake
 #
 # Includes Version.cmake (the same one Synergy.cmake includes during the build)
 # and writes the result to VERSION_FILE. Guarantees the CI-side version matches
@@ -17,7 +17,7 @@ if(NOT VERSION_FILE)
   message(FATAL_ERROR "VERSION_FILE not set (pass via -DVERSION_FILE=...)")
 endif()
 
-get_filename_component(_repo_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+get_filename_component(_repo_root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 synergy_compute_version("${_repo_root}" _version _tweak _base)
 message(STATUS "Computed version: ${_version}")
 file(WRITE "${VERSION_FILE}" "${_version}")

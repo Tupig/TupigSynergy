@@ -9,10 +9,9 @@ runs:
       shell: bash
 
     - name: Run format command
-      # deploy/ and msi-acl/ carry installer sources too. The installer
-      # helper DLLs are built from them, so they follow the same style.
+      # deploy/ also carries installer sources, which follow the same style.
       run: |
-        find src/ deploy/ msi-acl/ -regex '.*\.\(cpp\|hpp\|cc\|cxx\|h\|c\|m\|mm\)' -exec clang-format -i {} \;
+        find src/ deploy/ -regex '.*\.\(cpp\|hpp\|cc\|cxx\|h\|c\|m\|mm\)' -exec clang-format -i {} \;
       shell: bash
       working-directory: .
 

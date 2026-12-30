@@ -58,7 +58,7 @@ target_compile_definitions(${target} PRIVATE SYNERGY_EXTRA_HEADER)
 target_include_directories(${target} PRIVATE ${CMAKE_SOURCE_DIR}/src/lib)
 
 # Use a stable output name for desktop and service paths.
-include(${CMAKE_SOURCE_DIR}/cmake/Synergy.cmake)
+include(${CMAKE_SOURCE_DIR}/src/cmake/Synergy.cmake)
 set_output_name(${target})
 if(WIN32)
   target_sources(${target} PRIVATE
@@ -103,7 +103,7 @@ if(WIN32)
   set(QT_DEPENDS_DIR ${CMAKE_BINARY_DIR}/qt-depends)
 
   # windeployqt 仅对共享链接的 Qt 有意义（把 Qt 运行时拷贝到可执行文件旁）。静态 Qt 下
-  # DEPLOYQT 未定义（见 cmake/Libraries.cmake），此处必须跳过，否则会生成以
+  # DEPLOYQT 未定义（见 src/cmake/Libraries.cmake），此处必须跳过，否则会生成以
   # TARGET_FILE 开头的无效命令并导致构建失败。
   if(DEPLOYQT)
     # The TLS plugin needs to know where the OpenSSL libraries are, otherwise

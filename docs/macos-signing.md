@@ -20,8 +20,8 @@ push、定时和自动路径拿不到签名机密。
 在仓库根目录运行（替换为自己的 P12 路径）：
 
 ```sh
-./scripts/setup-macos-signing.sh /path/to/development.p12
-./scripts/setup-macos-signing.sh --gui /path/to/development.p12
+./scripts/platform/macos/setup-macos-signing.sh /path/to/development.p12
+./scripts/platform/macos/setup-macos-signing.sh --gui /path/to/development.p12
 ```
 
 终端模式无回显读取密码；`--gui` 使用隐藏密码的 macOS 对话框，密码不会进入参数、终端

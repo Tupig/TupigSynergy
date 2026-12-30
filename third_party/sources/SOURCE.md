@@ -69,7 +69,7 @@
 
 4. 更新 `../lock.json` 的 `treeSha256`、`fileCount`、`version`。
 5. 更新 `../MANIFEST.md` 对应分区的表格。
-6. 跑校验，全绿后删掉归档原件，再提交。
+6. 跑校验；按上面的例外规则保留 OpenSSL 与 Qt 源码归档，其余归档是否清理须先确认，再提交。
 
 ```bash
 python -I -B third_party/tools/verify_manifest.py
@@ -87,17 +87,16 @@ python -I -B third_party/tools/verify_manifest.py
 
 ## 例外：OpenSSL 源码归档
 
-`vcpkg_from_github` 要求原始归档 + SHA-512 校验，展开树会让它的校验步骤失效。
-所以 OpenSSL 源码归档随仓库入库于 `third_party/sources/openssl/`，由
-`cmake/ports/openssl/portfile.cmake` 从那里解包并在解包前核对 SHA-512。
-
-OpenSSL 3.6.5 归档信息（供自行下载核对）：
+OpenSSL 源码归档随仓库入库于 `third_party/sources/openssl/`。显式启用
+`vcpkg-overlay/ports` 时，其 OpenSSL port 从那里解包并在解包前核对 SHA-512；
+仅有该目录并不会自动启用 overlay。
+以下信息对应当前库内文件，不能与其他打包路径生成的归档混用：
 
 - 文件名：`openssl-openssl-openssl-3.6.5.tar.gz`
-- 大小：55,261,814 字节
-- SHA-512（vcpkg portfile 要求）：
-  `40f0b346a9a5cf4cb37f1ecebdc74750c39a95783710061bfac58964883b0831543ecee0aee9f747ea093781b13c58a543b0b935d222519e3cb19648d77a0276`
-- 上游：<https://github.com/openssl/openssl/archive/openssl-3.6.5.tar.gz>
+- 大小：55,258,376 字节
+- SHA-512：
+  `03367f48b57ab42a6d14ce39707a69b41fcd015487449b5ffeb6c9cd33081e25ac86112acc1bfeb47362805ad58ba79a5f5c8098f24902f87c25346cc2a52c86`
+- 上游项目：<https://github.com/openssl/openssl>
 - 实测：`codeload.github.com` 直连会卡死，用 `ghproxy.net` 镜像可下
   （约 30 KB/s，55 MB 需 30 分钟以上）
 
@@ -107,17 +106,19 @@ OpenSSL 3.6.5 归档信息（供自行下载核对）：
 不完整文件（常见只有 40 MB 左右）会被 vcpkg 拒绝，而 vcpkg 的报错只说
 「curl error 35」，看不出其实是文件不全。
 
-### Qt 6.10.3 源码归档 → `third_party/sources/qt/`
+### Qt 6.10.3 与 6.11.3 源码归档 → `third_party/sources/qt/`
 
 预编译 Qt 的许可声明需要对应版本的源码：`scripts/ci/collect-qt-notices.py`
 从归档里提取 `LICENSES/` 下的许可证正文与 `src/**/qt_attribution.json` 归属
-声明，并核对每个文件的摘要。因此这两个归档随仓库入库，构建与 CI 不需要
-访问 Qt 的下载站点。
+声明，并核对每个文件的摘要。当前收集逻辑使用原始归档并检查固定摘要；
+已入库的版本可使用这些文件，但缺失其他版本或模块时仍可能访问外部站点。
 
 | 文件 | 大小 | SHA-256 |
 |---|---|---|
 | `qtbase-everywhere-src-6.10.3.tar.xz` | 50,509,856 字节 | `383dc907816338f0cba72088a524c07458dfc69ce684ca9132fcc4fe91c24b0b` |
 | `qtsvg-everywhere-src-6.10.3.tar.xz` | 2,614,032 字节 | `b3223fe005f6a4c7f21f34e4ee6ce0094737cff9503ba15bbb171ac18794f76d` |
+| `qtbase-everywhere-src-6.11.3.tar.xz` | 50,715,968 字节 | `46de0710b594945a5d446ae44354daa386141c6903c53781b2ca547bc62f8f8f` |
+| `qtsvg-everywhere-src-6.11.3.tar.xz` | 2,341,756 字节 | `9bdf6fa4b5a2d91c3eaa2edd12263fdff0ae19d0ac25d3c99946cd4189a07123` |
 
 - 上游：`https://download.qt.io/archive/qt/6.10/6.10.3/submodules/<文件名>`
 - 实测：`download.qt.io` 在部分网络下 DNS 解析失败或传输停滞；已验证

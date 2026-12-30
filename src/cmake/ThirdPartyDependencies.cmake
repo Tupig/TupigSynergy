@@ -16,7 +16,7 @@
 
 include_guard(GLOBAL)
 
-set(SYNERGY_THIRD_PARTY_ROOT "${CMAKE_CURRENT_LIST_DIR}/../third_party")
+set(SYNERGY_THIRD_PARTY_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../third_party")
 
 if(WIN32)
   set(SYNERGY_THIRD_PARTY_PLATFORM "windows-amd64")

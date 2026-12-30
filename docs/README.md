@@ -1,6 +1,6 @@
 # 文档索引
 
-这里是项目文档入口。应用翻译放在 `src/translations`，vcpkg 的构建配置放在 `cmake/triplets`，CI 辅助脚本放在 `scripts/ci`。
+这里是项目文档入口。应用翻译放在 `src/translations`，项目定制的 vcpkg 配置放在 `third_party/vcpkg`，CI 辅助脚本放在 `scripts/ci`。
 
 | 指南 | 用途 |
 |---|---|
@@ -13,4 +13,4 @@
 | [界面验证](ui-verification.md) | 当前验证流程与证据边界 |
 | [贡献约定](../.github/CONTRIBUTING.md) | 分支、审查与提交规范 |
 
-版本唯一来源仍为 `cmake/Version.cmake`，文档不复制当前版本数字。
+版本唯一来源仍为 `src/cmake/Version.cmake`，文档不复制当前版本数字。

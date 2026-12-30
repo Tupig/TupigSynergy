@@ -40,7 +40,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Project version
-include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Version.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/src/cmake/Version.cmake)
 
 # Git short SHA.
 #
@@ -110,7 +110,7 @@ set(UPSTREAM_PROJECT_NAME ${CMAKE_PROJECT_NAME})
 set(CMAKE_PROJECT_VERSION_BASE "${CMAKE_PROJECT_VERSION}")
 
 # Branding
-include(${CMAKE_SOURCE_DIR}/cmake/Synergy.cmake)
+include(${CMAKE_SOURCE_DIR}/src/cmake/Synergy.cmake)
 
 message(STATUS "Building ${CMAKE_PROJECT_NAME}-${CMAKE_PROJECT_VERSION}")
 
@@ -218,7 +218,7 @@ if(MSVC)
   if(NOT _vcpkg_crt_linkage)
     # Last resort: vcpkg's naming convention. Its "-static" suffix means both
     # static libraries and a static CRT, which is what every triplet in
-    # cmake/triplets/overlay uses; anything else is dynamic.
+    # third_party/vcpkg/triplets uses; anything else is dynamic.
     if(VCPKG_TARGET_TRIPLET MATCHES "-static$")
       set(_vcpkg_crt_linkage "static")
     else()
@@ -405,20 +405,20 @@ endif()
 
 # Dependencies that ship with the repository take precedence over the ones a
 # package manager would resolve, so a build needs no network.
-include(cmake/ThirdPartyDependencies.cmake)
+include(src/cmake/ThirdPartyDependencies.cmake)
 
 # Libraries (vcpkg handles find_package)
-include(cmake/Libraries.cmake)
+include(src/cmake/Libraries.cmake)
 configure_libs()
 if(APPLE)
-  include(cmake/MacDeployment.cmake)
+  include(src/cmake/MacDeployment.cmake)
   foreach(component IN ITEMS Core Gui Widgets Network Svg DBus)
     synergy_check_macos_target(Qt${QT_VERSION_MAJOR}::${component})
   endforeach()
 endif()
 
 if(BUILD_OSX_BUNDLE AND APPLE_CODESIGN_DEV)
-  include(cmake/MacCodesign.cmake)
+  include(src/cmake/MacCodesign.cmake)
 endif()
 
 # Install paths
@@ -448,7 +448,7 @@ endif()
 # The Windows installer gates share their access control checks, so this
 # library is built before the sources that link it.
 if(WIN32)
-  add_subdirectory(msi-acl)
+  add_subdirectory(src/msi-acl)
 endif()
 
 add_subdirectory(src)

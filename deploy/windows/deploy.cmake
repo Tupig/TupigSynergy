@@ -68,7 +68,7 @@ endforeach()
 if(QT_IS_SHARED)
   find_program(DEPLOYQT NAMES windeployqt HINTS "${WINDOWS_QT_PREFIX}/bin")
 endif()
-include("${PROJECT_SOURCE_DIR}/cmake/CiQtNotices.cmake")
+include("${PROJECT_SOURCE_DIR}/src/cmake/CiQtNotices.cmake")
 synergy_configure_ci_qt_notices("${WINDOWS_QT_PREFIX}" "${Qt${QT_VERSION_MAJOR}_VERSION}")
 # The copyright files of the dependencies the installer ships. They live in
 # the repository so that the packaging step does not depend on an installed
@@ -108,7 +108,7 @@ if(WIX_APP)
     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_compile_definitions(SynergyInstallRoot PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE
     "SYNERGY_WINDOWS_UPGRADE_CODE=L\"{${SYNERGY_WINDOWS_UPGRADE_GUID}}\"")
-  target_include_directories(SynergyInstallRoot PRIVATE "${CMAKE_SOURCE_DIR}/msi-acl")
+  target_include_directories(SynergyInstallRoot PRIVATE "${CMAKE_SOURCE_DIR}/src/msi-acl")
   target_link_libraries(SynergyInstallRoot PRIVATE msi advapi32 synergy-msi-acl)
 
   add_executable(SynergyMsiSequenceExport "${MY_DIR}/SynergyMsiSequenceExport.cpp")
