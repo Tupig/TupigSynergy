@@ -91,23 +91,33 @@ common=(
   -DQT_BUILD_EXAMPLES=OFF
 )
 
-# qdoc 的特性只在 qtbase 里定义；在别的子模块上传这个变量会被报成
-# 「unused variable」。所以只给 qtbase 传，其它模块不传。
-qtbase_only=(-DQT_FEATURE_qdoc=OFF)
-
 echo "=== qtbase ==="
 cmake -S "${work}/src/qtbase-everywhere-src-${version}" -B "${work}/build-qtbase" \
-  "${common[@]}" "${qtbase_only[@]}"
+  "${common[@]}"
 cmake --build "${work}/build-qtbase" --parallel "${jobs}"
 cmake --install "${work}/build-qtbase"
 
-for module in qtsvg qttools qttranslations; do
+for module in qtsvg qttools; do
   echo "=== ${module} ==="
   cmake -S "${work}/src/${module}-everywhere-src-${version}" -B "${work}/build-${module}" \
     "${common[@]}" -DCMAKE_PREFIX_PATH="${prefix}"
   cmake --build "${work}/build-${module}" --parallel "${jobs}"
   cmake --install "${work}/build-${module}"
 done
+
+# qttranslations 的 CMakeLists 里写死了一张模块清单（qtbase、qtdeclarative、
+# qtmultimedia、qtconnectivity、qtlocation、qtwebsockets、qtserialport、
+# qtwebengine），逐个去 ../<模块>/src 找源串。本方案只建四个模块，其余模块
+# 的目录不存在，它每缺一个就 message(WARNING) 一次。那些警告说的正是「这个
+# 仓库没有那个模块」，不是配置错误；要消掉它们只能把整套 Qt 都拉下来。
+#
+# 项目自身只用到 qtbase_<lang>.qm（见 src/translations/CMakeLists.txt），
+# 其余模块的翻译用不到。这一步只为产出 qtbase 的语言包。
+echo "=== qttranslations ==="
+cmake -S "${work}/src/qttranslations-everywhere-src-${version}" -B "${work}/build-qttranslations" \
+  "${common[@]}" -DCMAKE_PREFIX_PATH="${prefix}"
+cmake --build "${work}/build-qttranslations" --parallel "${jobs}"
+cmake --install "${work}/build-qttranslations"
 
 # 源码安装不输出 Qt 的许可正文，而打包步骤要求 SDK 根目录带许可文本。
 # 从同一批已校验的归档里取 qtbase 的 LICENSES/（其余三个模块的许可是它的
