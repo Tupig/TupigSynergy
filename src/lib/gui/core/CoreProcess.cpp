@@ -177,6 +177,17 @@ CoreProcess::CoreProcess(const synergy::gui::ServerConfig &serverConfig)
       setProcessState(ProcessState::Stopped);
     sendPendingServiceCommands();
   });
+  connect(
+      m_daemonIpcClient, &ipc::DaemonIpcClient::startFailed, this,
+      [this](const QString &launchId, const QString &reason) {
+        // 只认当前这次启动的失败。取消请求之后迟到的报告，标识已经换掉或清空。
+        if (launchId.isEmpty() || launchId != m_serviceLaunchId)
+          return;
+        qWarning().noquote() << tr("The service failed to start the core: %1").arg(reason);
+        m_serviceStartFailure = reason;
+        failServiceStart();
+      }
+  );
 
   m_coreIpcTimer.setSingleShot(true);
   connect(&m_coreIpcTimer, &QTimer::timeout, this, &CoreProcess::connectCoreIpc);
@@ -422,6 +433,7 @@ void CoreProcess::startProcessFromDaemon()
 
   m_serviceLaunchId = QUuid::createUuid().toString(QUuid::WithoutBraces);
   m_pendingServiceConfig = configFile;
+  m_serviceStartFailure.clear();
   m_serviceStartTimer.start(kServiceStartTimeoutMs);
   if (m_daemonIpcClient->isConnected()) {
     sendPendingServiceCommands();
@@ -453,8 +465,11 @@ void CoreProcess::retryServiceCancellation()
 
 void CoreProcess::failServiceStart()
 {
+  // 服务的具名报告比超时更具体：它有原因，界面能说清楚问题出在哪。
+  // 原因保留到下一次启动，界面收到信号后仍要能读到它。
+  const auto specific = !m_serviceStartFailure.isEmpty();
   stopProcessFromDaemon();
-  Q_EMIT error(Error::StartFailed);
+  Q_EMIT error(specific ? Error::ServiceStartFailed : Error::StartFailed);
 }
 
 void CoreProcess::stopForegroundProcess()

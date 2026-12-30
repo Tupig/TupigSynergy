@@ -32,6 +32,7 @@
 
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QMetaObject>
 #include <QSettings>
 #include <QUuid>
 
@@ -179,7 +180,7 @@ void DaemonApp::clearSettings()
   Settings::setValue(Settings::Daemon::LogLevel);
 }
 
-void DaemonApp::connectIpcServer(const ipc::DaemonIpcServer *ipcServer) const
+void DaemonApp::connectIpcServer(ipc::DaemonIpcServer *ipcServer)
 {
   // Use direct connection as this object is on it's own thread,
   // and so is on a different event loop to the main Qt loop.
@@ -194,7 +195,32 @@ void DaemonApp::connectIpcServer(const ipc::DaemonIpcServer *ipcServer) const
   connect(
       ipcServer, &ipc::DaemonIpcServer::clearSettingsRequested, this, &DaemonApp::clearSettings, Qt::DirectConnection
   );
+  m_ipcServer = ipcServer;
 }
+
+#if defined(Q_OS_WIN)
+void DaemonApp::forwardStartFailure(const std::string &reason)
+{
+  auto *server = m_ipcServer;
+  if (server == nullptr) {
+    LOG_WARN("daemon start failed before the ipc server was connected, not reporting");
+    return;
+  }
+
+  // 只有当前这次启动的失败才值得回推。请求被取消后迟到的失败已经过期，
+  // 界面按标识对不上就会忽略它。
+  const auto launchId = m_launchId;
+  if (launchId.isEmpty()) {
+    LOG_WARN("daemon start failed without a pending launch, not reporting");
+    return;
+  }
+
+  const auto detail = QString::fromStdString(reason);
+  QMetaObject::invokeMethod(
+      server, [server, launchId, detail] { server->reportStartFailure(launchId, detail); }, Qt::QueuedConnection
+  );
+}
+#endif
 
 void DaemonApp::run(QThread &daemonThread)
 {
@@ -221,6 +247,9 @@ void DaemonApp::run(QThread &daemonThread)
 
 #if defined(Q_OS_WIN)
   m_watchdog = std::make_unique<MSWindowsWatchdog>(m_foreground, *m_fileLogOutputter);
+  // 失败回调在 watchdog 的主循环线程上跑，而套接字归 IPC 服务的主线程所有，
+  // 所以这里排队投递，别在线程里直接写套接字。
+  m_watchdog->setStartFailureCallback([this](const std::string &reason) { forwardStartFailure(reason); });
 
   if (const auto persistedConfig = Settings::value(Settings::Daemon::ConfigFile).toString();
       !persistedConfig.isEmpty()) {

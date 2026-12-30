@@ -36,7 +36,7 @@ public:
   void run(QThread &daemonThread);
   void setForeground();
   void initLogging();
-  void connectIpcServer(const synergy::core::ipc::DaemonIpcServer *ipcServer) const;
+  void connectIpcServer(synergy::core::ipc::DaemonIpcServer *ipcServer);
 
   static QString logFilename();
 
@@ -55,6 +55,7 @@ private:
 
 #if defined(Q_OS_WIN)
   std::unique_ptr<MSWindowsWatchdog> m_watchdog;
+  void forwardStartFailure(const std::string &reason);
 #endif
 
   IEventQueue &m_events;

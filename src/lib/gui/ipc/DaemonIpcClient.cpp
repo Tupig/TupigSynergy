@@ -63,6 +63,15 @@ void DaemonIpcClient::processCommand(const QString &command, const QStringList &
     Q_EMIT logPathReceived(parts.at(1));
   } else if (command == QStringLiteral("stopAccepted")) {
     Q_EMIT stopAccepted(parts.at(1));
+  } else if (command == QStringLiteral("startFailed")) {
+    // 传过来的是 "<launchId> <原因>"，按第一个空格切开。
+    const auto &value = parts.at(1);
+    const auto separator = value.indexOf(QLatin1Char(' '));
+    if (separator <= 0) {
+      Q_EMIT startFailed(value, QString());
+    } else {
+      Q_EMIT startFailed(value.left(separator), value.mid(separator + 1));
+    }
   }
 }
 
