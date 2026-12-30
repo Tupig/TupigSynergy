@@ -241,15 +241,40 @@ runs:
         echo "CXX=${toolset}/bin/g++" >> "$GITHUB_ENV"
         echo "LD_LIBRARY_PATH=${toolset}/lib64" >> "$GITHUB_ENV"
 
-    - name: Install Qt
-      if: ${{runner.os != 'Linux' }}
-      uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4
-      env:
-        AQT_CONFIG: ${{ github.workspace }}/.github/actions/install-dependencies/aqt.ini
-      with:
-        version: ${{inputs.qt-version}}
-        cache: false
-        cache-key-prefix: ${{matrix.target.name}}-${{inputs.qt-version}}
+    # Windows uses the in-repository Qt tree: it fits the repository's file
+    # limits, so it ships expanded. Missing trees are a hard failure, not a
+    # reason to fall back to an unverified download.
+    #
+    # macOS builds Qt from the in-repository source archives instead, because
+    # the official SDK carries files above the repository host's per-file
+    # limit and trimming it would leave CMake metadata naming files that are
+    # no longer there. See scripts/ci/build-qt-macos.sh.
+    - name: Point at the in-repository Qt (Windows)
+      if: ${{ runner.os == 'Windows' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        qt_root="${{ github.workspace }}/third_party/qt/windows-amd64"
+        if [ ! -d "${qt_root}/lib/cmake/Qt6" ]; then
+          echo "::error::the in-repository Qt tree is missing: ${qt_root}"
+          exit 1
+        fi
+        echo "QT_ROOT_DIR=${qt_root}" >> "$GITHUB_ENV"
+
+    - name: Build Qt from the in-repository archives (macOS)
+      if: ${{ runner.os == 'macOS' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        qt_root="${RUNNER_TEMP}/qt-macos-arm64"
+        # Name the interpreter instead of relying on the file's mode: the
+        # executable bit does not survive every checkout on every host.
+        bash scripts/ci/build-qt-macos.sh "${qt_root}"
+        if [ ! -d "${qt_root}/lib/cmake/Qt6" ]; then
+          echo "::error::the Qt build produced no CMake packages: ${qt_root}"
+          exit 1
+        fi
+        echo "QT_ROOT_DIR=${qt_root}" >> "$GITHUB_ENV"
 
     - name: Prepare selected Qt notices on Windows
       if: ${{ runner.os == 'Windows' }}
@@ -263,29 +288,44 @@ runs:
       shell: bash
       run: python3 scripts/ci/collect-qt-notices.py --sdk-root "$QT_ROOT_DIR" --version "${{ inputs.qt-version }}" --cache "${{ runner.temp }}/qt-source-cache" --output "${{ runner.temp }}/qt-notices" --github-output "$GITHUB_OUTPUT"
 
-    - name: Build and cache vcpkg
+    # The OpenSSL build tree ships with the repository too. The vcpkg
+    # toolchain stays in use because it provides the find_package support,
+    # but it installs nothing: the manifest is off and the tree the build
+    # links against comes from third_party.
+    - name: Describe the in-repository vcpkg
       if: ${{ runner.os == 'Windows' }}
       id: vcpkg
-      uses: johnwason/vcpkg-action@04c68c847bf5196ecaa72331ecf51208583916ef # v8
-      with:
-        pkgs: openssl
-        disable-cache: true
-        collect-logs: never
-        extra-args: --classic --host-triplet=${{inputs.vcpkg-triplet}}
-        triplet: ${{inputs.vcpkg-triplet}}
-        token: ${{ github.token }}
-        # Unpinned on purpose (A-23 (#47)): the action tracks vcpkg master so new
-        # ports resolve; our vcpkg.json builtin-baseline still pins library
-        # versions. Revisit if a vcpkg-action release ever ships a breaking input.
-        revision: master
-
-    # 产品与安装包构建不生成 Doxygen 文档，不下载无关安装程序。
-    - name: Install Wix
-      if: ${{ runner.os == 'Windows' }}
-      shell: cmd
+      shell: bash
       run: |
-        dotnet tool install --global wix --version 5.0.2
-        wix extension add --global WixToolset.UI.wixext/5.0.2
-        wix extension add --global WixToolset.Util.wixext/5.0.2
-        wix extension add --global WixToolset.Firewall.wixext/5.0.2
+        set -euo pipefail
+        vcpkg_root="${{ github.workspace }}/third_party/vcpkg"
+        if [ ! -x "${vcpkg_root}/vcpkg.exe" ]; then
+          echo "::error::the in-repository vcpkg tool is missing: ${vcpkg_root}"
+          exit 1
+        fi
+        flags="-DCMAKE_TOOLCHAIN_FILE=${vcpkg_root}/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=${{ inputs.vcpkg-triplet }} -DVCPKG_MANIFEST_MODE=OFF"
+        echo "vcpkg-cmake-config=${flags}" >> "$GITHUB_OUTPUT"
+
+    # The WiX toolset ships with the repository, together with the three
+    # extensions the installer needs. WiX looks for an extension beside its
+    # own program directory, so the extensions live in that directory and the
+    # build finds them without reaching the package feed.
+    - name: Point at the in-repository Wix
+      if: ${{ runner.os == 'Windows' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        wix_root="${{ github.workspace }}/third_party/wix/5.0.2"
+        if [ ! -x "${wix_root}/wix.exe" ]; then
+          echo "::error::the in-repository WiX tool is missing: ${wix_root}"
+          exit 1
+        fi
+        for extension in WixToolset.UI.wixext WixToolset.Util.wixext WixToolset.Firewall.wixext; do
+          if [ ! -f "${wix_root}/extensions/${extension}/5.0.2/wixext5/${extension}.dll" ]; then
+            echo "::error::the in-repository WiX extension is missing: ${extension}"
+            exit 1
+          fi
+        done
+        echo "${wix_root}" >> "$GITHUB_PATH"
+        "${wix_root}/wix.exe" --version
 

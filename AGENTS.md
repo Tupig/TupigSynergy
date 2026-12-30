@@ -49,7 +49,7 @@
 - `src/tools/ci-probes/` —— Windows 安装验收探针。只有 CI 步骤显式指定目标时才编译，
   不进入默认构建，也不进 MSI 载荷。
 - `src/translations/` —— 应用翻译文件。
-- `cmake/` —— CMake 模块（`Synergy.cmake`、`Version.cmake` 等）；`deploy/` —— 打包；
+- `src/cmake/` —— CMake 模块（`Synergy.cmake`、`Version.cmake` 等）；`deploy/` —— 打包；
   `scripts/` —— 用户入口，CI 专用辅助脚本及 SonarQube 等工具配置放 `scripts/ci/`。
 - `extra/` 已不存在 —— 不要恢复；资源放到上述真正拥有它的位置。
 
@@ -57,8 +57,8 @@
 
 - 用户可见入口只有两个：`scripts/setup.bat`（一次性安装宿主工具链）与 `scripts/build.bat` / `scripts/build.sh`
   （分平台构建）。不应再有其他前置步骤。仓库根目录不放入口脚本。
-- `scripts/bootstrap-vcpkg.{bat,sh}` 负责克隆引导仓库内的 vcpkg 到 `vendor/vcpkg`，从 `vcpkg.json`
-  读取固定 baseline，且可重复执行。
+- `scripts/bootstrap-vcpkg.{bat,sh}` 校验仓库内 `third_party/vcpkg` 的工具、端口树与 `.vcpkg-root`
+  是否齐备，并从 `vcpkg.json` 读取固定 baseline；可重复执行，不联网克隆。
 - C++ 工具链（MSVC / clang / gcc）、CMake、Ninja 是宿主前置条件，**不纳入仓库**。本地 macOS manifest
   构建还需要已选为活动开发者目录的完整 Xcode、pkgconf、Autoconf 及 autoconf-archive、Automake 和
   GNU Libtool，供固定端口构建使用。这些属于宿主构建工具；Qt、OpenSSL 及所有应用库依赖仍由 vcpkg 获取。
@@ -133,10 +133,13 @@ manifest 仍是发布构建与所有本地构建的唯一真源。该例外附�
 
 ### 已知环境陷阱
 
-- `vendor/vcpkg` 是浅克隆；CMake 配置前必须确保固定 baseline 提交存在。
-- 删除 `vendor/` 只需重新克隆（约 30 MB）；依赖重建耗时可由仓库外的 vcpkg 二进制缓存弥补。
+- `third_party/vcpkg/.git` 的 HEAD 就是 `vcpkg.json` 的 `builtin-baseline` 提交；vcpkg 解析 baseline
+  时在该目录查 Git 历史。删掉这个 `.git`（或让它落到外层项目仓库）会让配置报
+  `versions/baseline.json ... failed with exit code 128`。
+- `third_party/vcpkg/` 里的 `packages/`、`buildtrees/`、`downloads/`、`installed/` 是包管理器运行时
+  目录，不入库，也不计入 `third_party/lock.json` 的树摘要。
 - **GitHub 链路慢或抖动时**：首次配置需要下载大体积资源（Strawberry Perl 约 290 MB，为 OpenSSL
   所需；随后还有 Qt 6 源码）。链路不稳时传输可能中途停住。vcpkg 会把这些文件缓存于
-  `vendor/vcpkg/downloads/`，已存在的文件会被复用，因此**重新运行构建脚本即可有效续传** —— 不要为了
+  `third_party/vcpkg/downloads/`，已存在的文件会被复用，因此**重新运行构建脚本即可有效续传** —— 不要为了
   “干净重来”而删除该目录。vcpkg 会用记录的 SHA-512 校验每个资源，写入不完整的文件会被拒绝而非误用。
-- `vendor/vcpkg/downloads/` 与 vcpkg 二进制缓存是重复构建成本低的关键，请在两次构建之间保留它们。
+- `third_party/vcpkg/downloads/` 与 vcpkg 二进制缓存是重复构建成本低的关键，请在两次构建之间保留它们。

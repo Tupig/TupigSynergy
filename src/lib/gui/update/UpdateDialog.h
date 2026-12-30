@@ -70,6 +70,8 @@ private:
   qint64 m_sampleTime = 0;
   double m_bytesPerSecond = 0;
   bool m_busy = false;
+  // 下载完成后直接交给系统安装器。只有用户明确表示"稍后再说"时才停手。
+  bool m_installWhenReady = true;
   QPushButton *m_install = nullptr;
   QPushButton *m_release = nullptr;
   QPushButton *m_later = nullptr;

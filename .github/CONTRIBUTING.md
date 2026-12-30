@@ -39,7 +39,7 @@ chore: 其余仓库杂务
   clang-format 20.1.0，并对照合并基线检查 diff。更新的 clang-format（例如 22）
   会把同一文件折行成另一种结果，lint 会失败。本仓库没有 `.pre-commit-config.yaml`。
 - 源码编码：UTF-8，不带 BOM。纯 ASCII 也算通过，因为它是 UTF-8 的子集。
-  编译前 CI 运行 `python3 scripts/ci/check-encoding.py`。白名单、排除目录和
+  编译前 CI 运行 `synergy-ci check-encoding`。白名单、排除目录和
   `on_violation`（`fail` 或 `warn`）写在
   [`scripts/ci/encoding-check.json`](../scripts/ci/encoding-check.json)。
   说明见 [源码编码](../docs/build.md#源码编码)。
@@ -64,6 +64,6 @@ PR 检查清单：
 - [ ] 分支为 `feature/<主题>` 或 `fix/<主题>`，目标为 `main`
 - [ ] 提交遵循 Conventional Commits，标题为中文
 - [ ] 代码通过 `clang-format`
-- [ ] `python3 scripts/ci/check-encoding.py` 通过
+- [ ] `synergy-ci check-encoding` 通过
 - [ ] 本地跑过测试且全部通过
 - [ ] 用户可见行为有变化时同步更新文档与 GitHub Issues

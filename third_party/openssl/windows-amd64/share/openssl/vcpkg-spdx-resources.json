@@ -1,0 +1,19 @@
+{
+  "packages": [
+{
+  "SPDXID" : "SPDXRef-resource-0",
+  "checksums" : 
+  [
+    {
+      "algorithm" : "SHA512",
+      "checksumValue" : "03367f48b57ab42a6d14ce39707a69b41fcd015487449b5ffeb6c9cd33081e25ac86112acc1bfeb47362805ad58ba79a5f5c8098f24902f87c25346cc2a52c86"
+    }
+  ],
+  "copyrightText" : "NOASSERTION",
+  "downloadLocation" : "git+https://github.com/openssl/openssl@openssl-3.6.5",
+  "licenseConcluded" : "NOASSERTION",
+  "licenseDeclared" : "NOASSERTION",
+  "name" : "openssl"
+}
+  ]
+}

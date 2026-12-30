@@ -68,8 +68,13 @@ endforeach()
 if(QT_IS_SHARED)
   find_program(DEPLOYQT NAMES windeployqt HINTS "${WINDOWS_QT_PREFIX}/bin")
 endif()
-include("${PROJECT_SOURCE_DIR}/cmake/CiQtNotices.cmake")
+include("${PROJECT_SOURCE_DIR}/src/cmake/CiQtNotices.cmake")
 synergy_configure_ci_qt_notices("${WINDOWS_QT_PREFIX}" "${Qt${QT_VERSION_MAJOR}_VERSION}")
+# The copyright files of the dependencies the installer ships. They live in
+# the repository so that the packaging step does not depend on an installed
+# package tree. The vcpkg installed tree is used when it holds the same
+# material, which is the case for a local build that installed the ports.
+set(WINDOWS_VCPKG_LICENSES "${PROJECT_SOURCE_DIR}/third_party/licenses/vcpkg")
 set(WINDOWS_VCPKG_SHARE "")
 if(VCPKG_INSTALLED_DIR AND VCPKG_TARGET_TRIPLET)
   set(WINDOWS_VCPKG_SHARE "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share")
@@ -84,8 +89,9 @@ set(OS_STRING "win-${BUILD_ARCHITECTURE}")
 list(APPEND CPACK_GENERATOR "7Z")
 
 # If WiX 4+ is installed make a package. CPack drives the WiX v4 toolchain
-# schema; CI installs wix 5.0.2 which still accepts v4 documents. Keep this
-# in step with .github/actions/install-dependencies/action.yml (A-23 (#47)).
+# schema; the WiX 5.0.2 in the repository still accepts v4 documents. Keep
+# this in step with .github/actions/install-dependencies/action.yml (A-23
+# (#47)), which puts that toolset on PATH.
 find_program(WIX_APP wix)
 if(WIX_APP)
   set(CPACK_WIX_VERSION 4)
@@ -102,7 +108,8 @@ if(WIX_APP)
     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_compile_definitions(SynergyInstallRoot PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE
     "SYNERGY_WINDOWS_UPGRADE_CODE=L\"{${SYNERGY_WINDOWS_UPGRADE_GUID}}\"")
-  target_link_libraries(SynergyInstallRoot PRIVATE msi advapi32)
+  target_include_directories(SynergyInstallRoot PRIVATE "${CMAKE_SOURCE_DIR}/src/msi-acl")
+  target_link_libraries(SynergyInstallRoot PRIVATE msi advapi32 synergy-msi-acl)
 
   add_executable(SynergyMsiSequenceExport "${MY_DIR}/SynergyMsiSequenceExport.cpp")
   set_target_properties(SynergyMsiSequenceExport PROPERTIES

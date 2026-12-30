@@ -27,6 +27,14 @@
 !/third_party/
 !/third_party/**
 
+# vcpkg 在 third_party/vcpkg 下运行时产生的目录是构建产物，不入库：
+# packages/ 是编出来的包，buildtrees/ 是中间文件，downloads/ 是源码缓存，
+# installed/ 是安装视图。工具、端口树、版本基线和三元组才入库。
+/third_party/vcpkg/packages/
+/third_party/vcpkg/buildtrees/
+/third_party/vcpkg/downloads/
+/third_party/vcpkg/installed/
+
 # IDE / editor
 .vscode/
 .vs/

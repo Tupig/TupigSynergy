@@ -7,7 +7,7 @@ REM
 REM  Usage:  scripts\build.bat [release]             (default: release)
 REM
 REM  Only Release is offered. Every vcpkg overlay triplet in this repository sets
-REM  VCPKG_BUILD_TYPE release (see cmake\triplets\overlay), so a Debug build configures
+REM  VCPKG_BUILD_TYPE release (see third_party\vcpkg\triplets), so a Debug build configures
 REM  and compiles but cannot link the dependencies - offering it here would only
 REM  produce a confusing link failure. CMakePresets.json carries a
 REM  windows-msvc-debug preset if you supply your own Debug dependencies.
@@ -140,6 +140,16 @@ if errorlevel 1 (
     exit /b 1
 )
 
+REM --- repository-local dependency trees -------------------------------------
+REM The Qt SDK and the OpenSSL build tree ship inside the repository, so the
+REM build needs no download. The runtime directories of both have to be on
+REM PATH: the deployment tool reads the Qt libraries from there, and the
+REM packaging step copies the OpenSSL libraries from there.
+set "QT_TREE=%REPO_ROOT%\third_party\qt\windows-amd64"
+set "OPENSSL_TREE=%REPO_ROOT%\third_party\openssl\windows-amd64"
+if exist "%QT_TREE%\bin" set "PATH=%QT_TREE%\bin;%PATH%"
+if exist "%OPENSSL_TREE%\bin" set "PATH=%OPENSSL_TREE%\bin;%PATH%"
+
 REM --- bootstrap vcpkg (repository-local) -------------------------------------
 set "EXPECTED_GENERATOR=Visual Studio 17 2022"
 if "!VS_MAJOR!"=="18" set "EXPECTED_GENERATOR=Visual Studio 18 2026"
@@ -152,22 +162,28 @@ if errorlevel 1 (
 
 pushd "%REPO_ROOT%" || exit /b 1
 
-REM A cache from the other Visual Studio generator cannot be reused. Keep
-REM vcpkg_installed so the dependencies are not downloaded again.
+REM Reject incompatible caches without deleting existing build data.
 if exist "%REPO_ROOT%\build\CMakeCache.txt" (
+    findstr /X /L /C:"Z_VCPKG_CHECK_MANIFEST_MODE:INTERNAL=ON" "%REPO_ROOT%\build\CMakeCache.txt" >nul
+    if not errorlevel 1 (
+        echo [ERROR] The existing build directory was configured with vcpkg manifest mode.
+        echo         Configure in a fresh build directory or remove the old cache after backing up needed files.
+        exit /b 1
+    )
     findstr /X /L /C:"CMAKE_GENERATOR:INTERNAL=%EXPECTED_GENERATOR%" "%REPO_ROOT%\build\CMakeCache.txt" >nul
     if errorlevel 1 (
-        echo Removing CMake cache from a different Visual Studio generator.
-        del /q "%REPO_ROOT%\build\CMakeCache.txt"
-        if exist "%REPO_ROOT%\build\CMakeFiles" rmdir /s /q "%REPO_ROOT%\build\CMakeFiles"
-        del /q "%REPO_ROOT%\build\*.sln" 2>nul
+        echo [ERROR] The existing build directory uses a different Visual Studio generator.
+        echo         Configure in a fresh build directory or remove the old cache after backing up needed files.
+        exit /b 1
     )
 )
 
-REM --- configure (drives vcpkg manifest install) ------------------------------
+REM --- configure with the repository's prebuilt dependency trees ---------------
+REM The in-repository vcpkg is an exported tree without a Git baseline history.
+REM Do not invoke manifest installation against the enclosing project repository.
 echo.
 echo === Configure ===
-cmake --preset "%PRESET%"
+cmake --preset "%PRESET%" -DVCPKG_MANIFEST_MODE=OFF -DVCPKG_TARGET_TRIPLET=x64-windows-release
 if errorlevel 1 (
     echo [ERROR] CMake configure failed.
     popd

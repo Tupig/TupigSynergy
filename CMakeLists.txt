@@ -19,11 +19,19 @@ if(POLICY CMP0156)
   cmake_policy(SET CMP0156 NEW)
 endif()
 
+# file(GET_RUNTIME_DEPENDENCIES) and install(RUNTIME_DEPENDENCY_SET) normalize
+# paths before matching a filter. CMake warns while the policy is unset, and
+# the OLD behaviour is deprecated. The filters this project uses match on the
+# file name, so normalizing the separator changes no result.
+if(POLICY CMP0207)
+  cmake_policy(SET CMP0207 NEW)
+endif()
+
 # This is a requested local build floor, not a supported-OS acceptance claim.
 # Set it before project() initializes the Apple compiler. Explicit cache values
 # (including CI artifact floors) win; provider metadata is checked below.
 if(CMAKE_HOST_APPLE)
-  set(CMAKE_OSX_DEPLOYMENT_TARGET "14" CACHE STRING "Requested minimum macOS deployment version")
+  set(CMAKE_OSX_DEPLOYMENT_TARGET "15" CACHE STRING "Requested minimum macOS deployment version")
 endif()
 
 # C++20
@@ -32,7 +40,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Project version
-include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Version.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/src/cmake/Version.cmake)
 
 # Git short SHA.
 #
@@ -102,7 +110,7 @@ set(UPSTREAM_PROJECT_NAME ${CMAKE_PROJECT_NAME})
 set(CMAKE_PROJECT_VERSION_BASE "${CMAKE_PROJECT_VERSION}")
 
 # Branding
-include(${CMAKE_SOURCE_DIR}/cmake/Synergy.cmake)
+include(${CMAKE_SOURCE_DIR}/src/cmake/Synergy.cmake)
 
 message(STATUS "Building ${CMAKE_PROJECT_NAME}-${CMAKE_PROJECT_VERSION}")
 
@@ -210,7 +218,7 @@ if(MSVC)
   if(NOT _vcpkg_crt_linkage)
     # Last resort: vcpkg's naming convention. Its "-static" suffix means both
     # static libraries and a static CRT, which is what every triplet in
-    # cmake/triplets/overlay uses; anything else is dynamic.
+    # third_party/vcpkg/triplets uses; anything else is dynamic.
     if(VCPKG_TARGET_TRIPLET MATCHES "-static$")
       set(_vcpkg_crt_linkage "static")
     else()
@@ -253,7 +261,7 @@ endif()
 
 # MSVC otherwise reads sources as the system ANSI code page (GBK on Chinese
 # Windows), which mangles the UTF-8 comments and string literals the encoding
-# check mandates (scripts/ci/check-encoding.py) and can flip C4819 into an
+# check mandates (synergy-ci check-encoding) and can flip C4819 into an
 # error. /utf-8 pins source and execution charset to UTF-8 for both cl and
 # clang-cl; it applies to every configuration, so it is a plain compile option
 # rather than a per-config flag.
@@ -395,18 +403,22 @@ elseif(APPLE)
   option(BUILD_OSX_BUNDLE "Build mac os bundle" ON)
 endif()
 
+# Dependencies that ship with the repository take precedence over the ones a
+# package manager would resolve, so a build needs no network.
+include(src/cmake/ThirdPartyDependencies.cmake)
+
 # Libraries (vcpkg handles find_package)
-include(cmake/Libraries.cmake)
+include(src/cmake/Libraries.cmake)
 configure_libs()
 if(APPLE)
-  include(cmake/MacDeployment.cmake)
+  include(src/cmake/MacDeployment.cmake)
   foreach(component IN ITEMS Core Gui Widgets Network Svg DBus)
     synergy_check_macos_target(Qt${QT_VERSION_MAJOR}::${component})
   endforeach()
 endif()
 
 if(BUILD_OSX_BUNDLE AND APPLE_CODESIGN_DEV)
-  include(cmake/MacCodesign.cmake)
+  include(src/cmake/MacCodesign.cmake)
 endif()
 
 # Install paths
@@ -431,6 +443,12 @@ option(BUILD_GUI "Build GUI" ON)
 
 if(BUILD_GUI AND NOT QT_VERSION_MAJOR EQUAL 5)
   add_subdirectory(src/translations)
+endif()
+
+# The Windows installer gates share their access control checks, so this
+# library is built before the sources that link it.
+if(WIN32)
+  add_subdirectory(src/msi-acl)
 endif()
 
 add_subdirectory(src)

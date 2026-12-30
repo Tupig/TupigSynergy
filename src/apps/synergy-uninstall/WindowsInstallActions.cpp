@@ -23,6 +23,8 @@
 #include <string>
 #include <vector>
 
+#include "InstallRootAcl.h"
+
 namespace {
 using std::filesystem::path;
 constexpr auto kProductDirectory = L"TuPig Synergy";
@@ -66,117 +68,6 @@ UINT reportInstallFailure(MSIHANDLE install, const wchar_t *message, INSTALLMESS
   return ERROR_INSTALL_FAILURE;
 }
 
-bool isPrivilegedIdentity(PSID sid, PSID trustedInstaller)
-{
-  return sid != nullptr &&
-         (IsWellKnownSid(sid, WinLocalSystemSid) || IsWellKnownSid(sid, WinBuiltinAdministratorsSid) ||
-          (trustedInstaller && EqualSid(sid, trustedInstaller)));
-}
-
-bool trustedDacl(PACL acl, PSID owner, PSID trustedInstaller, DWORD deniedRights, bool checkInheritance)
-{
-  if (!acl || !isPrivilegedIdentity(owner, trustedInstaller)) {
-    return false;
-  }
-  for (DWORD i = 0; i < acl->AceCount; ++i) {
-    void *entry = nullptr;
-    if (!GetAce(acl, i, &entry)) {
-      return false;
-    }
-    const auto *header = static_cast<const ACE_HEADER *>(entry);
-    const bool inheritOnly = (header->AceFlags & INHERIT_ONLY_ACE) != 0;
-    if ((inheritOnly && !checkInheritance) || header->AceType == ACCESS_DENIED_ACE_TYPE) {
-      continue;
-    }
-    if (header->AceType != ACCESS_ALLOWED_ACE_TYPE) {
-      return false;
-    }
-    auto *allow = static_cast<ACCESS_ALLOWED_ACE *>(entry);
-    auto *sid = &allow->SidStart;
-    // A child created below a protected directory is owned by its elevated
-    // creator. The default Program Files ACL includes this inheritance rule.
-    const bool elevatedCreator = inheritOnly && checkInheritance && IsWellKnownSid(sid, WinCreatorOwnerSid);
-    if ((allow->Mask & deniedRights) != 0 && !elevatedCreator && !isPrivilegedIdentity(sid, trustedInstaller)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-bool trustedHandle(HANDLE file, PSID trustedInstaller, bool checkContents, bool checkInheritance = false)
-{
-  BY_HANDLE_FILE_INFORMATION information{};
-  if (!GetFileInformationByHandle(file, &information) ||
-      (information.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-    return false;
-  }
-  const bool directory = (information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-  if (!checkContents && !directory) {
-    return false;
-  }
-
-  PSID owner = nullptr;
-  PACL acl = nullptr;
-  PSECURITY_DESCRIPTOR descriptor = nullptr;
-  const auto status = GetSecurityInfo(
-      file, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr, &acl, nullptr,
-      &descriptor
-  );
-  constexpr DWORD kReplacementRights =
-      DELETE | WRITE_DAC | WRITE_OWNER | FILE_DELETE_CHILD | FILE_WRITE_ATTRIBUTES | GENERIC_ALL | GENERIC_WRITE;
-  constexpr DWORD kContentWriteRights = FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA;
-  const bool trusted =
-      status == ERROR_SUCCESS &&
-      trustedDacl(
-          acl, owner, trustedInstaller, kReplacementRights | (checkContents ? kContentWriteRights : 0), checkInheritance
-      );
-  LocalFree(descriptor);
-  return trusted;
-}
-
-bool trustedNode(const path &location, PSID trustedInstaller, bool checkContents, bool checkInheritance = false)
-{
-  const FileHandle file(CreateFileW(
-      location.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr
-  ));
-  if (file.valid()) {
-    std::array<wchar_t, 32768> finalPath{};
-    const auto finalLength = GetFinalPathNameByHandleW(
-        file.get(), finalPath.data(), static_cast<DWORD>(finalPath.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS
-    );
-    const std::wstring expected = L"\\\\?\\" + location.native();
-    if (!finalLength || finalLength >= finalPath.size() ||
-        CompareStringOrdinal(
-            finalPath.data(), static_cast<int>(finalLength), expected.c_str(), static_cast<int>(expected.size()), TRUE
-        ) != CSTR_EQUAL) {
-      return false;
-    }
-    return trustedHandle(file.get(), trustedInstaller, checkContents, checkInheritance);
-  }
-  const auto error = GetLastError();
-  return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
-}
-
-bool trustedTree(const path &root, PSID trustedInstaller)
-{
-  if (!trustedNode(root, trustedInstaller, true)) {
-    return false;
-  }
-  std::error_code error;
-  if (!std::filesystem::exists(root, error)) {
-    return !error;
-  }
-  auto iterator = std::filesystem::recursive_directory_iterator(root, error);
-  const auto end = std::filesystem::recursive_directory_iterator();
-  for (; !error && iterator != end; iterator.increment(error)) {
-    if (!trustedNode(iterator->path(), trustedInstaller, true)) {
-      return false;
-    }
-  }
-  return !error;
-}
-
 std::optional<path> transactionInstallRoot(MSIHANDLE install)
 {
   std::wstring target(32768, L'\0');
@@ -201,57 +92,10 @@ bool samePath(const path &left, const path &right)
          ) == CSTR_EQUAL;
 }
 
-bool trustedInstallRoot(const path &root, bool allowMissing = false)
-{
-  const path drive = root.root_path();
-  if (!root.is_absolute() || drive.native().size() != 3 || root == drive ||
-      GetDriveTypeW(drive.c_str()) != DRIVE_FIXED) {
-    return false;
-  }
-  DWORD capabilities = 0;
-  if (!GetVolumeInformationW(drive.c_str(), nullptr, 0, nullptr, nullptr, &capabilities, nullptr, 0) ||
-      (capabilities & FILE_PERSISTENT_ACLS) == 0) {
-    return false;
-  }
-
-  PSID trustedInstaller = nullptr;
-  ConvertStringSidToSidW(L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464", &trustedInstaller);
-  // Inspect from the drive root down, so an earlier reparse point cannot
-  // redirect a later inspection.
-  bool valid = trustedNode(drive, trustedInstaller, false);
-  path current = drive;
-  for (const auto &part : root.relative_path()) {
-    if (!valid || part == L"..") {
-      valid = false;
-      break;
-    }
-    const auto child = current / part;
-    const auto attributes = GetFileAttributesW(child.c_str());
-    if (attributes == INVALID_FILE_ATTRIBUTES) {
-      const auto error = GetLastError();
-      // If the child still has to be created, an ordinary user must not be
-      // able to get there first and substitute a junction or directory.
-      valid = allowMissing && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) &&
-              trustedNode(current, trustedInstaller, true, true);
-      break;
-    }
-    current = child;
-    valid = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 && trustedNode(current, trustedInstaller, current == root);
-  }
-
-  for (const auto *directory : {L"bin", L"plugins", L"translations", L"licenses", L"resources"}) {
-    if (valid && !trustedTree(root / directory, trustedInstaller)) {
-      valid = false;
-    }
-  }
-  LocalFree(trustedInstaller);
-  return valid;
-}
-
 bool trustedInstallRoot(MSIHANDLE install)
 {
   const auto root = transactionInstallRoot(install);
-  return root && trustedInstallRoot(*root, true);
+  return root && synergy::msi::trustedInstallRoot(*root, true);
 }
 
 std::wstring installerProperty(MSIHANDLE install, const wchar_t *key)
@@ -430,7 +274,7 @@ bool selectedFiles(MSIHANDLE install, std::set<path> &files, DataRemovalSelectio
     failure = DataRemovalSelectionFailure::VolumeRoot;
     return false;
   }
-  if (!trustedInstallRoot(root)) {
+  if (!synergy::msi::trustedInstallRoot(root)) {
     failure = DataRemovalSelectionFailure::UnprotectedRoot;
     return false;
   }
@@ -851,7 +695,7 @@ bool applyRemoval(const PendingRemoval &removal, RemovalPhase phase, DataRemoval
       failure = DataRemovalFailure::BackupOpen;
       return false;
     }
-    if (!trustedHandle(backupDirectory.get(), nullptr, true)) {
+    if (!synergy::msi::protectedWriteHandle(backupDirectory.get())) {
       failure = DataRemovalFailure::BackupProtection;
       return false;
     }
@@ -894,7 +738,7 @@ bool applyRemoval(const PendingRemoval &removal, RemovalPhase phase, DataRemoval
         continue;
       }
       FILE_DISPOSITION_INFO remove{TRUE};
-      if (!trustedHandle(directory.get(), nullptr, true) ||
+      if (!synergy::msi::protectedWriteHandle(directory.get()) ||
           !SetFileInformationByHandle(directory.get(), FileDispositionInfo, &remove, sizeof(remove))) {
         succeeded = false;
         if (failure == DataRemovalFailure::None) {

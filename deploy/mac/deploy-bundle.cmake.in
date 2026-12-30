@@ -33,6 +33,15 @@ if("@QT_IS_SHARED@")
   if(NOT deploy_result EQUAL 0)
     message(FATAL_ERROR "macdeployqt failed (${deploy_result})")
   endif()
+  # Verify the plugin path in the generated configuration before packaging.
+  set(_qt_conf "${app}/Contents/Resources/qt.conf")
+  if(NOT EXISTS "${_qt_conf}")
+    message(FATAL_ERROR "macdeployqt did not create ${_qt_conf}")
+  endif()
+  file(READ "${_qt_conf}" _qt_conf_content)
+  if(NOT _qt_conf_content MATCHES "(^|[\r\n])[ \t]*Plugins[ \t]*=[ \t]*PlugIns[ \t]*($|[\r\n])")
+    message(FATAL_ERROR "qt.conf does not point plugins at the package-local PlugIns directory")
+  endif()
 endif()
 
 # QLibrary-loaded OpenSSL is not present in the plugin's import table. Stage

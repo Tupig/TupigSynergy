@@ -334,6 +334,10 @@ UpdateDialog::UpdateDialog(const UpdateInfo &info, QWidget *parent, const Downlo
     qCInfo(updateLog).noquote() << tr("Download verified. Ready to install.");
     m_progressText->setText(tr("Download verified. Ready to install."));
     m_install->setText(tr("Install Now"));
+    // 下载完成就交给系统安装器，不必再让用户点一次"立即安装"。
+    // 用户若已点"稍后"（m_installWhenReady 为假），则保留包并等用户回来。
+    if (m_installWhenReady)
+      installDownloaded(path);
   });
   connect(m_downloader, &UpdateDownloader::failed, this, [this](const QString &reason) {
     qCWarning(updateLog).noquote() << tr("Update Failed") << reason;
@@ -368,6 +372,8 @@ void UpdateDialog::reject()
 void UpdateDialog::cancelAndClose()
 {
   m_rateTimer.stop();
+  // 用户明确表示"稍后"，不要再自动拉起安装器。
+  m_installWhenReady = false;
   setProperty("retainWhenFinished", false);
   delete m_downloader;
   m_downloader = nullptr;

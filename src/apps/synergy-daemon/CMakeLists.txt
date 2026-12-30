@@ -34,7 +34,7 @@ if(WIN32 AND NOT BUILD_GUI)
     Qt6::Core)
 
   # Set output name with version
-  include(${CMAKE_SOURCE_DIR}/cmake/Synergy.cmake)
+  include(${CMAKE_SOURCE_DIR}/src/cmake/Synergy.cmake)
   set_output_name(${target} SUFFIX "-daemon")
 
   install(

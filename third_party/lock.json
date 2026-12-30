@@ -2,19 +2,20 @@
   "kind": "expanded-tool-tree",
   "version": "vcpkg-bootstrap-2026-12-28",
   "source": "见各分区 SOURCE.md",
-  "note": "vcpkg 构建期引导依赖的展开树锁定记录。仓库内只存展开树，不存压缩包。treeSha256 用 `python -I -B third_party/tools/tree_sha256.py <目录>` 复算，口径见 MANIFEST.md。",
+  "note": "构建依赖锁定记录。展开树使用 treeSha256；源码归档使用单文件大小和 SHA-256，校验口径见 MANIFEST.md。",
   "platforms": {
     "windows-amd64": {
       "cmake": {
-        "treeSha256": "2c534d449fdf14e691f4e404ece64839ce843a7eccc5578fba4b8bbdb928030c",
-        "fileCount": 8817,
+        "treeSha256": "72bba5dff95a0a3864ca9d65429390c1d1c92a967a4f6f379da7d7c121187423",
+        "fileCount": 4185,
         "path": "third_party/cmake/cmake-4.4.4-windows-x86_64",
         "version": "4.4.4",
         "executableFiles": [
           "bin/cmake.exe",
           "bin/cpack.exe",
           "bin/ctest.exe"
-        ]
+        ],
+        "note": "CMake 4.4.4 的命令行工具树，供 CI 固定 cmake/cpack 版本。只保留构建与打包实际调用的 bin/cmake.exe、bin/cpack.exe、bin/ctest.exe 及许可材料；GUI 程序、HTML 文档和 CMake.qch 不在构建路径上，已移除以免把近 90 MiB 无用内容随仓库分发。"
       },
       "zlib": {
         "treeSha256": "eb9a6e00044771a312580b5680f50abb54a4fd200e26e27affc77b8c9f7282bf",
@@ -31,12 +32,122 @@
         "executableFiles": [
           "7z.exe"
         ]
+      },
+      "vcpkg": {
+        "treeSha256": "ffd00b8dacdd03d7a6c1ce6fe8aa8028fbfcdbb0cbdd7251e4811d5e42d36286",
+        "fileCount": 14458,
+        "path": "third_party/vcpkg",
+        "version": "ef557036aac00ec6ef36c95147beb38319a03145",
+        "executableFiles": [
+          "vcpkg.exe",
+          "vcpkg",
+          "scripts/buildsystems/vcpkg.cmake",
+          "bootstrap-vcpkg.bat",
+          "bootstrap-vcpkg.sh"
+        ],
+        "note": "vcpkg 工具与端口树。version 记 vcpkg.json 的 builtin-baseline，也是树内 .git 的 HEAD；vcpkg 解析 baseline 必须能在这个 .git 里查到该提交。工具版本 2026-10-29-139f2e53438b1529e178f6295bc563f4e0de734f。树内 .vcpkg-root 为空标记，工具链脚本靠它定位根目录。ports/openssl/portfile.cmake 与 triplets 下六个文件是项目定制：前者改读库内源码归档，后者限定 Release。packages、buildtrees、downloads、installed 是包管理器的运行时目录，.git 是版本历史，均不计入摘要，按 excludePrefixes 排除。",
+        "excludePrefixes": [
+          "packages",
+          "buildtrees",
+          "downloads",
+          "installed",
+          ".git"
+        ]
+      },
+      "qt": {
+        "treeSha256": "e1177ea4ed05e8aa4b16d883bb24bd58a6aedf8551ad6c8ebf5e5f255be697c3",
+        "fileCount": 8207,
+        "path": "third_party/qt/windows-amd64",
+        "version": "6.10.3",
+        "note": "Qt SDK 6.10.3 msvc2022_64 的剔减候选树，保留部分 QML 和 Quick 依赖、modules/、构建工具及插件；CMake release 变体由 scripts/ci/add-release-variants.py 生成。剔减闭包、运行时插件、许可证及离线构建尚需进一步验证。",
+        "executableFiles": [
+          "bin/moc.exe",
+          "bin/rcc.exe",
+          "bin/uic.exe",
+          "bin/qmake.exe",
+          "bin/windeployqt.exe"
+        ]
+      },
+      "openssl": {
+        "treeSha256": "ca4bda386072c12c614aeb8bb09d08368c2dda582e9ddc9e13683389dc807d41",
+        "fileCount": 161,
+        "path": "third_party/openssl/windows-amd64",
+        "version": "3.6.5",
+        "note": "vcpkg 以 x64-windows triplet 编出的 OpenSSL，含 include/、lib/、share/ 与 bin/ 的运行时 DLL。",
+        "executableFiles": []
+      },
+      "vcpkgLicenses": {
+        "treeSha256": "ebd39f2aafa0b29bc7488eec5d9b86e43afa79ffb1b30ed3fe5fe68ee81ba4ce",
+        "fileCount": 4,
+        "path": "third_party/licenses/vcpkg",
+        "version": "vcpkg-ef557036",
+        "note": "安装包要随附的各依赖端口版权文件。放在这里而不是依赖 vcpkg 的 installed 树，打包因此不依赖已安装的包树。",
+        "executableFiles": []
+      },
+      "wix": {
+        "treeSha256": "309d5c8d8c28c1b6392b10149f4d75eabc6a46c84321cd4857675999413b62fb",
+        "fileCount": 42,
+        "path": "third_party/wix/5.0.2",
+        "version": "5.0.2",
+        "note": "WiX 工具集的命令行程序、运行库，以及它需要的三个扩展。扩展放在程序目录旁的 extensions/ 下，WiX 会在那里查找，因此与构建时的工作目录无关。许可为 MS-RL（见 NuGet 包元数据）。运行仍需要系统上的 .NET 运行时。",
+        "executableFiles": [
+          "wix.exe"
+        ]
+      },
+      "opensslSourceArchive": {
+        "path": "third_party/sources/openssl",
+        "version": "3.6.5",
+        "note": "OpenSSL 源码归档按 SHA-256 校验；portfile 另以 SHA-512 校验同一文件。",
+        "files": [
+          {
+            "name": "openssl-openssl-openssl-3.6.5.tar.gz",
+            "size": 55258376,
+            "sha256": "c0828bc85c80a7ceaa5a3ac669d25da75bb4c24b992c69abe02437a37b1d10ff"
+          }
+        ]
+      },
+      "qtSourceArchives": {
+        "path": "third_party/sources/qt",
+        "version": "6.10.3",
+        "note": "预编译 Qt 的许可声明材料必须从对应版本的源码中提取，因此这些归档随仓库入库，而不是解压成展开树。摘要口径为单文件 SHA-256，见 MANIFEST.md。",
+        "files": [
+          {
+            "name": "qtbase-everywhere-src-6.10.3.tar.xz",
+            "size": 50509856,
+            "sha256": "383dc907816338f0cba72088a524c07458dfc69ce684ca9132fcc4fe91c24b0b"
+          },
+          {
+            "name": "qtsvg-everywhere-src-6.10.3.tar.xz",
+            "size": 2614032,
+            "sha256": "b3223fe005f6a4c7f21f34e4ee6ce0094737cff9503ba15bbb171ac18794f76d"
+          },
+          {
+            "name": "qtbase-everywhere-src-6.11.3.tar.xz",
+            "size": 50715968,
+            "sha256": "46de0710b594945a5d446ae44354daa386141c6903c53781b2ca547bc62f8f8f"
+          },
+          {
+            "name": "qtsvg-everywhere-src-6.11.3.tar.xz",
+            "size": 2341756,
+            "sha256": "9bdf6fa4b5a2d91c3eaa2edd12263fdff0ae19d0ac25d3c99946cd4189a07123"
+          },
+          {
+            "name": "qttools-everywhere-src-6.11.3.tar.xz",
+            "size": 10227856,
+            "sha256": "524ca79ee653fa36d4644ce66a5c0825930ee2550ff1d0987e703a66fd6c61ec"
+          },
+          {
+            "name": "qttranslations-everywhere-src-6.11.3.tar.xz",
+            "size": 1744396,
+            "sha256": "499e3067b91e53675eead7a54a3cd771c30939d04d03b4e67f12167484e290f2"
+          }
+        ]
       }
     }
   },
   "pendingPlatforms": {
     "policy": "in-repo-only",
-    "note": "本项目构建目标为 Windows x64 与 macOS arm64。macOS 侧依赖由 CI 在 macOS 上获取，本机无法代编，暂不建树。"
+    "note": "本项目构建目标为 Windows x64 与 macOS arm64。Qt 6.10.3 与 6.11.3 的 qtbase/qtsvg 归档、6.11.3 的 qttools/qttranslations 归档均已入库，macOS 的 Qt 由这些归档按需构建而不是入库展开树；macOS 侧的 OpenSSL 展开树尚未入库，CI 会在依赖准备阶段报告缺失。"
   },
   "licenseFiles": [
     "third_party/cmake/cmake-4.4.4-windows-x86_64/doc/cmake/LICENSE.rst",

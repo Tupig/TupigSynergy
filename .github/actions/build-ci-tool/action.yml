@@ -1,0 +1,37 @@
+name: "Build CI tool"
+description: >
+  Builds the C++ CI check tool and exports SYNERGY_CI_TOOL for later steps.
+  The tool replaces the per-check Python scripts: one binary, built once per
+  job, with a subcommand per former script.
+
+outputs:
+  tool:
+    description: "Absolute path to the built synergy-ci executable"
+    value: ${{ steps.build.outputs.tool }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Configure and build
+      id: build
+      shell: bash
+      run: |
+        set -euo pipefail
+        build_dir="${RUNNER_TEMP}/ci-tool-build"
+        cmake -S src/tools/ci-tool/standalone -B "${build_dir}" -DCMAKE_BUILD_TYPE=Release
+        cmake --build "${build_dir}" --config Release
+
+        # 单配置生成器不带配置子目录，多配置生成器会带；两种都接受。
+        for candidate in "${build_dir}/ci-tool/synergy-ci" "${build_dir}/ci-tool/Release/synergy-ci.exe" \
+                         "${build_dir}/ci-tool/Release/synergy-ci" "${build_dir}/ci-tool/Debug/synergy-ci.exe"; do
+          if [ -x "${candidate}" ]; then
+            echo "tool=${candidate}" >> "$GITHUB_OUTPUT"
+            echo "SYNERGY_CI_TOOL=${candidate}" >> "$GITHUB_ENV"
+            echo "built ${candidate}"
+            exit 0
+          fi
+        done
+
+        echo "::error::the CI tool was not produced under ${build_dir}"
+        find "${build_dir}" -name 'synergy-ci*' -type f || true
+        exit 1

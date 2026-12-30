@@ -25,6 +25,6 @@
 - [ ] 分支为 `feature/` 或 `fix/`，目标是 `main`
 - [ ] 提交信息是中文 Conventional Commits
 - [ ] `clang-format` 20.1.0 通过
-- [ ] `python3 scripts/ci/check-encoding.py` 通过
+- [ ] `synergy-ci check-encoding` 通过
 - [ ] 本地测试通过
 - [ ] 行为有变化时已更新文档

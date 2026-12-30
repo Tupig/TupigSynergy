@@ -11,7 +11,7 @@ Windows CI 将已核验的 CMake 4.3.4 Windows amd64 wheel 解包到 runner 临�
 
 ### 固定版本GitHub交付与翻译维护
 
-`cmake/Version.cmake` 是已提交版本的唯一来源，须与 `vcpkg.json` 一致。
+`src/cmake/Version.cmake` 是已提交版本的唯一来源，须与 `vcpkg.json` 一致。
 环境变量及缓存补丁号不能覆盖它。PR保留开发版后缀，手动snapshot保留快照后缀；CI不再推算
 补丁号，也不把生成改动提交回源分支。
 
@@ -31,7 +31,7 @@ GitHub仅构建Windows x64和macOS arm64，不调度Linux或其他架构；绿�
 
 普通构建及 `app_translations` 仅用lrelease编译已审核 `.ts`，在构建目录生成 `.qm`。需要有意更新
 翻译源时，运行 `cmake --build build --target update_translations`，审核所有目录变化并完成中文，
-再执行 `python3 scripts/ci/check-translations.py`。维护目标不加入ALL，英文仍仅复数；普通发布构建
+再执行 `synergy-ci check-translations`。维护目标不加入ALL，英文仍仅复数；普通发布构建
 不会运行lupdate或静默改变源码身份。
 
 ### Ubuntu CI 的 APT 引导
@@ -173,7 +173,7 @@ scripts\build.bat release
 Visual Studio 对应的预设。Visual Studio 2022 使用 `windows-msvc-release`。Visual Studio 2026
 使用 `windows-msvc-2026-release`，因为 vcpkg 用同一套编译器构建依赖，而 VS 2022 的链接器
 解不开较新的静态 STL 符号。
-该预设打开 `SYNERGY_VERSION_RELEASE`，版本字符串是 `cmake/Version.cmake` 里的 `X.Y.Z`
+该预设打开 `SYNERGY_VERSION_RELEASE`，版本字符串是 `src/cmake/Version.cmake` 里的 `X.Y.Z`
 （当前 1.21.2），不是 `X.Y.Z-dev+<sha>`。
 
 产物：
@@ -231,7 +231,7 @@ brew install cmake ninja pkgconf autoconf autoconf-archive automake libtool
 ./scripts/build.sh release
 ```
 
-`./scripts/build.sh` 选择预设 `macos-release`（Ninja，triplet `arm64-osx`），这是 Apple Silicon。历史 `macos-x64`/`mac_x64` 说明属于单独Intel架构记录，现行GitHub不调度、不交付该产物。本地构建默认请求 macOS 14，与 macOS overlay triplet 的依赖构建目标一致；这不是兼容性验收承诺。若选定依赖需要较新系统，可用 `-DCMAKE_OSX_DEPLOYMENT_TARGET=<版本>` 显式调整应用目标。现行macOS arm64 CI产物因提供方归档的要求而明确以macOS15为目标。配置阶段检查选定 Qt/OpenSSL 架构及静态归档成员；打包验证检查每个 Mach-O 架构和 app 的 `LSMinimumSystemVersion`。依赖要求高于请求目标时会拒绝构建，不能将其重新标注为兼容。已有构建缓存会保留显式选定的旧目标；若要转为当前默认，先运行 `cmake --preset macos-release -DCMAKE_OSX_DEPLOYMENT_TARGET=14`，再使用构建入口。triplet 部署目标变化后会重建旧依赖缓存；请保留下载及二进制缓存。
+`./scripts/build.sh` 选择预设 `macos-release`（Ninja，triplet `arm64-osx`），这是 Apple Silicon。历史 `macos-x64`/`mac_x64` 说明属于单独Intel架构记录，现行GitHub不调度、不交付该产物。本地构建默认请求 macOS 15，与 macOS overlay triplet 的依赖构建目标一致；这不是兼容性验收承诺。若选定依赖需要较新系统，可用 `-DCMAKE_OSX_DEPLOYMENT_TARGET=<版本>` 显式调整应用目标。现行macOS arm64 CI产物因提供方归档的要求而明确以macOS15为目标。配置阶段检查选定 Qt/OpenSSL 架构及静态归档成员；打包验证检查每个 Mach-O 架构和 app 的 `LSMinimumSystemVersion`。依赖要求高于请求目标时会拒绝构建，不能将其重新标注为兼容。已有构建缓存会保留显式选定的旧目标；若要转为当前默认，先运行 `cmake --preset macos-release -DCMAKE_OSX_DEPLOYMENT_TARGET=15`，再使用构建入口。triplet 部署目标变化后会重建旧依赖缓存；请保留下载及二进制缓存。
 
 产物：`build/bin/TuPig Synergy.app` 与 `build/bin/synergy-core`。
 
@@ -289,7 +289,7 @@ sudo pacman -S \
 ./scripts/build.sh release
 ```
 
-产物：`build/bin/synergy`（GUI，不带版本号，因为 `.desktop` 的 `Exec=` 按这个名字启动）和 `build/bin/synergy-core`。vcpkg 若因缺少系统库停下，安装它点名的包后再运行脚本。`vendor/vcpkg/downloads/` 里已有的下载会被复用。
+产物：`build/bin/synergy`（GUI，不带版本号，因为 `.desktop` 的 `Exec=` 按这个名字启动）和 `build/bin/synergy-core`。vcpkg 若因缺少系统库停下，安装它点名的包后再运行脚本。`third_party/vcpkg/downloads/` 里已有的下载会被复用。
 
 ---
 
@@ -344,7 +344,7 @@ cmake -S . -B build \
 
 ### 源码编码
 
-CI 作业 `lint-encoding` 在版本计划之后、编译和打包之前运行 `python3 scripts/ci/check-encoding.py`。在检出的仓库里执行同一条命令即可。它按配置的根目录往下走，跳过指定的目录名，并并行检查文件。每个文件分块读取。前 4 KiB 里出现 NUL、且没有 UTF-8/UTF-16/UTF-32 BOM 时，记为 `binary`，不再读这个文件的剩余部分。
+CI 作业 `lint-encoding` 在版本计划之后、编译和打包之前运行 `synergy-ci check-encoding`。在检出的仓库里执行同一条命令即可。它按配置的根目录往下走，跳过指定的目录名，并并行检查文件。每个文件分块读取。前 4 KiB 里出现 NUL、且没有 UTF-8/UTF-16/UTF-32 BOM 时，记为 `binary`，不再读这个文件的剩余部分。
 
 默认白名单是 `utf-8`，即不带 BOM 的 UTF-8。ASCII 文件会被标成 `ascii`，仍然通过，因为 ASCII 属于 UTF-8。要允许 BOM，把 `utf-8-bom` 加进白名单（别名是 `utf-8-sig` 和 `utf-8-with-bom`）。若只允许 ASCII，白名单里就只留 `ascii`。`binary` 和 `unreadable` 不会被接受。
 
@@ -378,7 +378,7 @@ encoding FAIL count=1 checked=669 allowed=utf-8 mode=fail
 | `OpenSSL not found` | 同上。OpenSSL 是 vcpkg 清单依赖，不是要另外指给 CMake 的系统包。 |
 | `X11 libs missing`（X11 库缺失） | 安装 `libx11-dev`、`libxi-dev`、`libxtst-dev` 以及上面 Linux 软件包列表里的其余项。 |
 | `Wayland protocols`（Wayland 协议） | 日志点名时再安装 `libwayland-dev` 与 `wayland-protocols`。 |
-| vcpkg 下载中断 | 重新运行构建脚本。保留 `vendor/vcpkg/downloads/`；不完整文件会因 SHA-512 校验失败而被拒绝。 |
+| vcpkg 下载中断 | 重新运行构建脚本。保留 `third_party/vcpkg/downloads/`；不完整文件会因 SHA-512 校验失败而被拒绝。 |
 | `encoding FAIL ... detected=` | 该文件不在白名单里。另存为不带 BOM 的 UTF-8，或把检测到的编码加进 `allowed`。`utf-8` 已经接受 `ascii`。`detected=binary` 表示文件里有 NUL，需要另存为文本。 |
 | `_FORTIFY_SOURCE` 被重复定义 | 工具链已经定义过（Flatpak 用的是 3）。构建保留那一个定义，不再加第二个。 |
 | 找不到 MSVC CRT 合并模块 | 动态 CRT 的发布构建在没有合并模块时，把 `vcruntime140.dll` 和 `msvcp140.dll` 装到可执行文件旁边。 |
@@ -425,24 +425,26 @@ automatically — no `VCPKG_ROOT`, no global install, no manual environment vari
 | Windows | `scripts\build.bat release` |
 | Linux / macOS | `./scripts/build.sh release` |
 
-The `*-release` presets set `SYNERGY_VERSION_RELEASE=ON`, so the version string is `X.Y.Z` from `cmake/Version.cmake`. Configuring without that preset (or without `-DSYNERGY_VERSION_RELEASE=ON`) produces `X.Y.Z-dev+<sha>`.
+The `*-release` presets set `SYNERGY_VERSION_RELEASE=ON`, so the version string is `X.Y.Z` from `src/cmake/Version.cmake`. Configuring without that preset (or without `-DSYNERGY_VERSION_RELEASE=ON`) produces `X.Y.Z-dev+<sha>`.
 
-这些 `*-release` 预设都会设置 `SYNERGY_VERSION_RELEASE=ON`，版本字符串是 `cmake/Version.cmake` 里的 `X.Y.Z`。不用该预设、也不传 `-DSYNERGY_VERSION_RELEASE=ON` 时，版本是 `X.Y.Z-dev+<sha>`。
+这些 `*-release` 预设都会设置 `SYNERGY_VERSION_RELEASE=ON`，版本字符串是 `src/cmake/Version.cmake` 里的 `X.Y.Z`。不用该预设、也不传 `-DSYNERGY_VERSION_RELEASE=ON` 时，版本是 `X.Y.Z-dev+<sha>`。
 
-Both scripts accept only `release`: every vcpkg overlay triplet in this repository sets
+Both scripts accept only `release`: every vcpkg triplet in this repository sets
 `VCPKG_BUILD_TYPE release`, so a Debug configuration cannot link the dependencies. For
 instrumented builds use the diagnostics presets (`linux-asan-build` / `linux-tsan-build`).
 
-Both scripts call `scripts/bootstrap-vcpkg.{bat,sh}`, which clones the repository-local vcpkg into
-`vendor/vcpkg`, checks out the baseline pinned by `builtin-baseline` in `vcpkg.json`, and bootstraps
-the vcpkg tool. The baseline is the single source of truth and is read from `vcpkg.json`, not
-duplicated in the scripts.
+Both scripts call `scripts/bootstrap-vcpkg.{bat,sh}`, which verifies the in-repository vcpkg tree
+under `third_party/vcpkg` (tool, ports, `.vcpkg-root`) and reads the baseline pinned by
+`builtin-baseline` in `vcpkg.json`. The tree's `.git` HEAD is that baseline commit, which is what
+vcpkg queries when it resolves the baseline. The baseline is the single source of truth and is read
+from `vcpkg.json`, not duplicated in the scripts.
 
-两个脚本都会调用 `scripts/bootstrap-vcpkg.{bat,sh}`：克隆仓库内 vcpkg 到 `vendor/vcpkg`，检出
-`vcpkg.json` 中 `builtin-baseline` 固定的版本，并引导 vcpkg 工具。baseline 是唯一真源，由脚本从
-`vcpkg.json` 读取，不在脚本里复制一份。
+两个脚本都会调用 `scripts/bootstrap-vcpkg.{bat,sh}`：校验 `third_party/vcpkg` 下的工具、端口树与
+`.vcpkg-root`，并读取 `vcpkg.json` 中 `builtin-baseline` 固定的版本。该树内 `.git` 的 HEAD 就是这个
+baseline 提交，vcpkg 解析 baseline 时查的正是它。baseline 是唯一真源，由脚本从 `vcpkg.json` 读取，
+不在脚本里复制一份。
 
-两个脚本都只接受 `release`：本仓库所有 vcpkg overlay triplet 均设置
+两个脚本都只接受 `release`：本仓库所有 vcpkg triplet 均设置
 `VCPKG_BUILD_TYPE release`，Debug 配置无法链接依赖。需要插桩构建请使用诊断预设
 （`linux-asan-build` / `linux-tsan-build`）。
 

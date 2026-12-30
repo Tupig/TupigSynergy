@@ -9,7 +9,9 @@ runs:
       shell: bash
 
     - name: Run format command
-      run: find src/ -regex '.*\.\(cpp\|hpp\|cc\|cxx\|h\|c\|m\|mm\)' -exec clang-format -i {} \;
+      # deploy/ also carries installer sources, which follow the same style.
+      run: |
+        find src/ deploy/ -regex '.*\.\(cpp\|hpp\|cc\|cxx\|h\|c\|m\|mm\)' -exec clang-format -i {} \;
       shell: bash
       working-directory: .
 

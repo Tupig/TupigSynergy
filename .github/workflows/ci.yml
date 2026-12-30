@@ -119,8 +119,12 @@ jobs:
         id: get-version
         uses: ./.github/actions/get-version
 
+      # CI 检查工具是 C++ 程序，这里的构建结果供后续步骤复用。
+      - name: Build the CI check tool
+        uses: ./.github/actions/build-ci-tool
+
       - name: Check vcpkg version matches Version.cmake
-        run: python3 scripts/ci/check-version-consistency.py
+        run: '"$SYNERGY_CI_TOOL" check-version-consistency'
 
       - name: Require release notes for formal releases
         if: github.event_name == 'workflow_dispatch' && inputs.package-type == 'release'
@@ -224,13 +228,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
+      - name: Build the CI check tool
+        uses: ./.github/actions/build-ci-tool
+
       - name: Check source encoding
-        run: python3 scripts/ci/check-encoding.py
+        run: '"$SYNERGY_CI_TOOL" check-encoding'
 
       # lupdate only adds new tr() sources as unfinished; without this gate a
       # new dialog would silently ship in English on a Chinese system.
       - name: Check Chinese translations
-        run: python3 scripts/ci/check-translations.py
+        run: '"$SYNERGY_CI_TOOL" check-translations'
 
   codeql:
     name: Analyze C++
@@ -293,6 +300,15 @@ jobs:
           qt-version: 6.10.3
           vcpkg-triplet: x64-windows-release
 
+      - name: Build the CI check tool
+        uses: ./.github/actions/build-ci-tool
+
+      # The tree in the repository is what the build links against, so it
+      # has to carry every file the CMake packages of it name.
+      - name: Check the in-repository Qt tree
+        shell: bash
+        run: '"$SYNERGY_CI_TOOL" check-qt-tree third_party/qt/windows-amd64'
+
       - name: Pin CMake and CPack for packaging
         shell: cmd
         run: scripts\ci\prepare-windows-cmake.bat
@@ -308,11 +324,11 @@ jobs:
           test -x "$SYNERGY_CI_CPACK"
           "$SYNERGY_CI_CMAKE" --version
           "$SYNERGY_CI_CPACK" --version
-          python3 - "$SYNERGY_CI_CMAKE" "cmake version 4.3.4" <<'PYTHON'
+          python3 - "$SYNERGY_CI_CMAKE" "cmake version 4.4.4" <<'PYTHON'
           import subprocess, sys
           raise SystemExit(subprocess.check_output([sys.argv[1], '--version'], text=True).splitlines()[0] != sys.argv[2])
           PYTHON
-          python3 - "$SYNERGY_CI_CPACK" "cpack version 4.3.4" <<'PYTHON'
+          python3 - "$SYNERGY_CI_CPACK" "cpack version 4.4.4" <<'PYTHON'
           import subprocess, sys
           raise SystemExit(subprocess.check_output([sys.argv[1], '--version'], text=True).splitlines()[0] != sys.argv[2])
           PYTHON
@@ -375,7 +391,7 @@ jobs:
           # Development builds retain standalone helpers and test probes. The
           # extracted-package audit below owns the MSI's two-image contract.
           echo 'Development executables (not a package inventory):'
-          find "$bin" -maxdepth 1 -type f -name '*.exe' -print | sort || true
+          find "$bin" -maxdepth 1 -type f -name '*.exe' -print | sort
           if [ ! -f "$exe" ]; then
             echo "::error::expected unified Windows entry at $exe"
             exit 1
@@ -440,11 +456,11 @@ jobs:
           set -euo pipefail
           "$SYNERGY_CI_CMAKE" --version
           "$SYNERGY_CI_CPACK" --version
-          python3 - "$SYNERGY_CI_CMAKE" "cmake version 4.3.4" <<'PYTHON'
+          python3 - "$SYNERGY_CI_CMAKE" "cmake version 4.4.4" <<'PYTHON'
           import subprocess, sys
           raise SystemExit(subprocess.check_output([sys.argv[1], '--version'], text=True).splitlines()[0] != sys.argv[2])
           PYTHON
-          python3 - "$SYNERGY_CI_CPACK" "cpack version 4.3.4" <<'PYTHON'
+          python3 - "$SYNERGY_CI_CPACK" "cpack version 4.4.4" <<'PYTHON'
           import subprocess, sys
           raise SystemExit(subprocess.check_output([sys.argv[1], '--version'], text=True).splitlines()[0] != sys.argv[2])
           PYTHON
@@ -602,6 +618,21 @@ jobs:
         timeout-minutes: 8
         run: scripts\ci\verify-msi-install-layout.bat --upgrade-no-argument build "%ProgramFiles%\TuPig Synergy MSI No Argument Upgrade Test" "%RUNNER_TEMP%\synergy-msi-no-argument-upgrade-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi"
 
+      - name: Verify Windows MSI upgrade from a permissive install root
+        if: ${{ !cancelled() && steps.windows_legacy_msi.outcome == 'success' }}
+        shell: cmd
+        timeout-minutes: 8
+        run: scripts\ci\verify-msi-install-layout.bat --upgrade-inherited-acl build "%ProgramFiles%\TuPig Synergy MSI Permissive Volume\TuPig Synergy" "%RUNNER_TEMP%\synergy-msi-inherited-acl-evidence" "%RUNNER_TEMP%\synergy-legacy-msi\synergy_2.1.23_windows_x64.msi"
+
+      - name: Upload Windows MSI permissive install root evidence
+        if: ${{ always() && !cancelled() && steps.windows_legacy_msi.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-msi-permissive-install-root-evidence
+          path: ${{ runner.temp }}/synergy-msi-inherited-acl-evidence/**
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Verify the Chinese Windows MSI occupancy list
         if: ${{ github.event_name == 'workflow_dispatch' && inputs['package-type'] == 'snapshot' && inputs['verify-msi-occupancy'] && steps.windows_legacy_msi.outcome == 'success' }}
         id: windows_occupancy_trial
@@ -751,7 +782,9 @@ jobs:
     if: ${{ needs.get-version.outputs.build_macos == 'true' }}
     name: macos-arm64
     runs-on: macos-15
-    timeout-minutes: 60
+    # Qt 由本作业从源码构建（四个子模块），比下载预编译包多花时间；
+    # 预算按 Qt 构建加项目自身编译两侧算。
+    timeout-minutes: 120
 
     outputs:
       signing-mode: ${{ steps.signing-kind.outputs.mode }}
@@ -821,12 +854,28 @@ jobs:
         with:
           qt-version: 6.11.3
 
+      - name: Build the CI check tool
+        uses: ./.github/actions/build-ci-tool
+
+      # The trimming rules decide what of a Qt SDK a build needs. Its checks
+      # about symbolic links only run where links can be created, so this
+      # step belongs on macOS; the tool fails rather than skipping there.
+      - name: Check the Qt SDK trimming
+        shell: bash
+        run: '"$SYNERGY_CI_TOOL" test-trim-qt-sdk'
+
+      # The built tree is what the build links against, so it has to carry
+      # every file the CMake packages of it name.
+      - name: Check the built Qt tree
+        shell: bash
+        run: '"$SYNERGY_CI_TOOL" check-qt-tree "$QT_ROOT_DIR"'
+
       - name: Configure
         shell: bash
         run: |
           set -euo pipefail
           openssl_root=$(brew --prefix openssl@3)
-          ${{ env.CMAKE_CONFIGURE }} -DCMAKE_OSX_ARCHITECTURES="arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DSYNERGY_VERSION_RELEASE=${{ env.SYNERGY_VERSION_RELEASE }} -DSYNERGY_VERSION_SNAPSHOT=${{ env.SYNERGY_VERSION_SNAPSHOT }} -DAPPLE_CODESIGN_ID="$MAC_CODESIGN_ID" -DOPENSSL_ROOT_DIR="$openssl_root" -DSYNERGY_CI_QT_NOTICES="${{ steps.get-deps.outputs.qt-notice-root }}" -DSYNERGY_CI_QT_NOTICES_SHA256="${{ steps.get-deps.outputs.qt-notice-sha256 }}"
+          ${{ env.CMAKE_CONFIGURE }} -DCMAKE_OSX_ARCHITECTURES="arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DSYNERGY_VERSION_RELEASE=${{ env.SYNERGY_VERSION_RELEASE }} -DSYNERGY_VERSION_SNAPSHOT=${{ env.SYNERGY_VERSION_SNAPSHOT }} -DAPPLE_CODESIGN_ID="$MAC_CODESIGN_ID" -DOPENSSL_ROOT_DIR="$openssl_root" -DSYNERGY_CI_QT_NOTICES="${{ steps.get-deps.outputs.qt-notice-root }}" -DSYNERGY_CI_QT_NOTICES_SHA256="${{ steps.get-deps.outputs.qt-notice-sha256 }}"
 
       - name: Build
         shell: bash
@@ -1137,8 +1186,16 @@ jobs:
         github-release,
       ]
     if: always()
+    # The log gate reads the logs of the other jobs.
+    permissions:
+      actions: read
+      contents: read
 
     steps:
+      # The log gate below runs a script from the repository.
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
       # Reconstruct the selected route; a skipped required job is always a failure.
       - name: Check all jobs passed or were intentionally skipped
         env:
@@ -1191,3 +1248,26 @@ jobs:
           require_result "$expected_macos" "${{ needs.build-macos.result }}" || exit 1
           require_result "$expected_release" "${{ needs.github-release.result }}" || exit 1
           printf '\342\234\205 CI passed\n' > "$GITHUB_STEP_SUMMARY"
+
+      # A green job only says the step returned zero. A compiler warning, a
+      # CMake policy notice or a package manager complaint still reaches the
+      # log, and a reader who trusts "green" then misses it. The gate reads
+      # the logs of the jobs that ran and refuses the run when any of them
+      # reports something that should have been fixed.
+      - name: Refuse a job that logged a warning or an error
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          args=("get-version" "lint-clang" "lint-encoding" "Analyze C++")
+          if [ "${{ needs.get-version.outputs.build_windows }}" = true ]; then
+            args+=("windows-2022-x64")
+          fi
+          if [ "${{ needs.get-version.outputs.build_macos }}" = true ]; then
+            args+=("macos-arm64")
+          fi
+          # 显式用 bash：执行位在不同检出方式下不一定保留，而这一步是把
+          # 关整个运行的门禁，不能因为一个文件模式就让 126 冒出来。
+          bash scripts/ci/check-build-logs.sh "${GITHUB_RUN_ID}" "${args[@]}"

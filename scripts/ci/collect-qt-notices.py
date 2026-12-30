@@ -10,6 +10,7 @@ import os
 from pathlib import Path, PurePosixPath
 import posixpath
 import re
+import shutil
 import tarfile
 import urllib.request
 
@@ -41,6 +42,22 @@ def source_url(version, module):
     series = '.'.join(version.split('.')[:2])
     return ('https://download.qt.io/archive/qt/' + series + '/' + version +
             '/submodules/' + module + '-everywhere-src-' + version + '.tar.xz')
+
+
+def source_mirror_urls(version, module):
+    """Return the mirror addresses of a Qt source archive.
+
+    The official host is not reachable from every network, and a build must
+    not depend on that. A mirror is only usable when the archive it serves
+    matches the recorded SHA-256, so a mirror can never change the bytes of
+    the source that the notices are derived from.
+    """
+    series = '.'.join(version.split('.')[:2])
+    name = module + '-everywhere-src-' + version + '.tar.xz'
+    path = 'archive/qt/' + series + '/' + version + '/submodules/' + name
+    return ['https://mirrors.aliyun.com/qt/' + path,
+            'https://mirror.nju.edu.cn/qt/' + path,
+            'https://mirrors.tuna.tsinghua.edu.cn/qt/' + path]
 
 
 def contained_file(root, relative):
@@ -165,6 +182,56 @@ def collect_source_notices(archive, expected_hash, module, version, output):
     return copied
 
 
+def fetch_archive(urls, archive, expected_hash, label):
+    """Fetch an archive from the first address that serves the right bytes.
+
+    The recorded digest decides which bytes are acceptable, so a mirror can
+    stand in for the official host without changing the result. Every
+    candidate is tried, and the download that fails leaves no partial file
+    behind that a later run would mistake for a complete archive.
+    """
+    partial = archive.with_suffix(archive.suffix + '.partial')
+    failures = []
+    for url in urls:
+        try:
+            if partial.exists():
+                partial.unlink()
+            with urllib.request.urlopen(url, timeout=120) as response, partial.open('wb') as stream:
+                while True:
+                    block = response.read(1024 * 1024)
+                    if not block:
+                        break
+                    stream.write(block)
+        except Exception as error:  # a mirror may be unreachable
+            if partial.exists():
+                partial.unlink()
+            failures.append(url + ' (' + type(error).__name__ + ')')
+            continue
+        if digest_file(partial) == expected_hash:
+            partial.replace(archive)
+            return url
+        partial.unlink()
+        failures.append(url + ' (SHA256 mismatch)')
+    raise ValueError('Could not obtain the Qt source archive for ' + label +
+                     '; tried: ' + ', '.join(failures))
+
+
+def in_repository_archives(version, module):
+    """Return the in-repository archive of a Qt source module, if it exists.
+
+    The repository ships the source archives of the modules it builds
+    against, so the notices can be produced without reaching the network.
+    The digest of the archive decides whether it is the expected one.
+    """
+    name = module + '-everywhere-src-' + version + '.tar.xz'
+    path = Path(__file__).resolve().parents[2] / 'third_party' / 'sources' / 'qt' / name
+    if not path.is_file():
+        return None
+    if digest_file(path) != SOURCE_SHA256[(version, module)]:
+        raise ValueError('In-repository Qt source archive SHA256 mismatch: ' + module)
+    return path
+
+
 def collect(sdk, version, cache, output):
     identity = inspect_sdk(sdk, version)
     cache, output = Path(cache), Path(output)
@@ -177,17 +244,13 @@ def collect(sdk, version, cache, output):
         url = source_url(version, module)
         archive = cache / url.rsplit('/', 1)[1]
         expected_hash = SOURCE_SHA256[(version, module)]
-        if not archive.exists():
-            partial = archive.with_suffix(archive.suffix + '.partial')
-            with urllib.request.urlopen(url, timeout=120) as response, partial.open('wb') as stream:
-                while True:
-                    block = response.read(1024 * 1024)
-                    if not block:
-                        break
-                    stream.write(block)
-            if digest_file(partial) != expected_hash:
-                raise ValueError('Downloaded Qt source SHA256 mismatch: ' + module)
-            partial.replace(archive)
+        shipped = in_repository_archives(version, module)
+        if shipped is not None:
+            if not archive.exists():
+                shutil.copyfile(shipped, archive)
+        elif not archive.exists():
+            urls = [url] + source_mirror_urls(version, module)
+            fetch_archive(urls, archive, expected_hash, module)
         source_files = collect_source_notices(archive, expected_hash, module, version, output)
         files.update(source_files)
         sources.append({'module': module, 'source_url': url, 'authority_url': url + '.mirrorlist',
