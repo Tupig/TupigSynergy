@@ -76,21 +76,24 @@ common=(
   -DCMAKE_INSTALL_PREFIX="${prefix}"
   -DCMAKE_OSX_ARCHITECTURES=arm64
   -DCMAKE_OSX_DEPLOYMENT_TARGET="${deployment_target}"
+  # Qt 的构建开关走 QT_BUILD_* / QT_FEATURE_*。测试与示例不构建，
+  # qdoc 显式关掉：它的特性条件依赖 QmlPrivate，而本方案不构建
+  # qtdeclarative，关掉后行为确定而不是靠条件推断。
   -DQT_BUILD_TESTS=OFF
   -DQT_BUILD_EXAMPLES=OFF
-  -DFEATURE_docs=OFF
+  -DQT_FEATURE_qdoc=OFF
 )
 
 echo "=== qtbase ==="
 cmake -S "${work}/src/qtbase-everywhere-src-${version}" -B "${work}/build-qtbase" \
-  "${common[@]}" -DQT_FEATURE_qdoc=OFF
+  "${common[@]}"
 cmake --build "${work}/build-qtbase" --parallel "${jobs}"
 cmake --install "${work}/build-qtbase"
 
 for module in qtsvg qttools qttranslations; do
   echo "=== ${module} ==="
   cmake -S "${work}/src/${module}-everywhere-src-${version}" -B "${work}/build-${module}" \
-    "${common[@]}" -DCMAKE_PREFIX_PATH="${prefix}" -DQT_FEATURE_qdoc=OFF
+    "${common[@]}" -DCMAKE_PREFIX_PATH="${prefix}"
   cmake --build "${work}/build-${module}" --parallel "${jobs}"
   cmake --install "${work}/build-${module}"
 done
