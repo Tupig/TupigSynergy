@@ -24,6 +24,7 @@ add_executable(synergy-ci
   CommandCve.cpp
   CommandQtTree.cpp
   CommandTrimQtSdk.cpp
+  CommandTestTrim.cpp
   main.cpp
 )
 

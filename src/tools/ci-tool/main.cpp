@@ -16,8 +16,22 @@
 #include <string>
 #include <vector>
 
+namespace synergy::ci {
+namespace {
+std::string g_selfPath;
+} // namespace
+
+std::string selfPath()
+{
+  return g_selfPath;
+}
+} // namespace synergy::ci
+
 int main(int argc, char **argv)
 {
+  if (argc > 0 && argv[0] != nullptr)
+    synergy::ci::g_selfPath = argv[0];
+
   std::vector<std::string> args;
   args.reserve(static_cast<std::size_t>(argc));
   for (int i = 1; i < argc; ++i)

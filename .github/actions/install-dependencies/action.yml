@@ -267,7 +267,9 @@ runs:
       run: |
         set -euo pipefail
         qt_root="${RUNNER_TEMP}/qt-macos-arm64"
-        scripts/ci/build-qt-macos.sh "${qt_root}"
+        # Name the interpreter instead of relying on the file's mode: the
+        # executable bit does not survive every checkout on every host.
+        bash scripts/ci/build-qt-macos.sh "${qt_root}"
         if [ ! -d "${qt_root}/lib/cmake/Qt6" ]; then
           echo "::error::the Qt build produced no CMake packages: ${qt_root}"
           exit 1

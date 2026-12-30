@@ -16,12 +16,13 @@ CommandEntry sbomEntry();
 CommandEntry cveReportEntry();
 CommandEntry qtTreeEntry();
 CommandEntry trimQtSdkEntry();
+CommandEntry testTrimQtSdkEntry();
 
 const std::vector<CommandEntry> &commands()
 {
   static const std::vector<CommandEntry> table = {
       versionConsistencyEntry(), encodingEntry(), translationsEntry(), addReleaseVariantsEntry(), sbomEntry(),
-      cveReportEntry(),          qtTreeEntry(),   trimQtSdkEntry(),
+      cveReportEntry(),          qtTreeEntry(),   trimQtSdkEntry(),    testTrimQtSdkEntry(),
   };
   return table;
 }

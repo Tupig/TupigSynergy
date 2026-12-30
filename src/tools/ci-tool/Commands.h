@@ -28,4 +28,7 @@ const std::vector<CommandEntry> &commands();
 // 查找命令；找不到返回 nullptr。
 Command findCommand(const std::string &name);
 
+// 本可执行文件的路径。自测要用它再启动一次自己来跑剔减。
+std::string selfPath();
+
 } // namespace synergy::ci
