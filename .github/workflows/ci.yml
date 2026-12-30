@@ -854,14 +854,15 @@ jobs:
         with:
           qt-version: 6.11.3
 
-      # The trimming script decides what of the Qt SDK enters the repository.
-      # Its checks about symbolic links only run where links can be created.
-      - name: Check the Qt SDK trimming
-        shell: bash
-        run: python3 -I -B scripts/ci/test-trim-qt-sdk.py
-
       - name: Build the CI check tool
         uses: ./.github/actions/build-ci-tool
+
+      # The trimming rules decide what of a Qt SDK a build needs. Its checks
+      # about symbolic links only run where links can be created, so this
+      # step belongs on macOS; the tool fails rather than skipping there.
+      - name: Check the Qt SDK trimming
+        shell: bash
+        run: '"$SYNERGY_CI_TOOL" test-trim-qt-sdk'
 
       # The built tree is what the build links against, so it has to carry
       # every file the CMake packages of it name.

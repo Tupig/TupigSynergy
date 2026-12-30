@@ -31,7 +31,7 @@ GitHub仅构建Windows x64和macOS arm64，不调度Linux或其他架构；绿�
 
 普通构建及 `app_translations` 仅用lrelease编译已审核 `.ts`，在构建目录生成 `.qm`。需要有意更新
 翻译源时，运行 `cmake --build build --target update_translations`，审核所有目录变化并完成中文，
-再执行 `python3 scripts/ci/check-translations.py`。维护目标不加入ALL，英文仍仅复数；普通发布构建
+再执行 `synergy-ci check-translations`。维护目标不加入ALL，英文仍仅复数；普通发布构建
 不会运行lupdate或静默改变源码身份。
 
 ### Ubuntu CI 的 APT 引导
@@ -344,7 +344,7 @@ cmake -S . -B build \
 
 ### 源码编码
 
-CI 作业 `lint-encoding` 在版本计划之后、编译和打包之前运行 `python3 scripts/ci/check-encoding.py`。在检出的仓库里执行同一条命令即可。它按配置的根目录往下走，跳过指定的目录名，并并行检查文件。每个文件分块读取。前 4 KiB 里出现 NUL、且没有 UTF-8/UTF-16/UTF-32 BOM 时，记为 `binary`，不再读这个文件的剩余部分。
+CI 作业 `lint-encoding` 在版本计划之后、编译和打包之前运行 `synergy-ci check-encoding`。在检出的仓库里执行同一条命令即可。它按配置的根目录往下走，跳过指定的目录名，并并行检查文件。每个文件分块读取。前 4 KiB 里出现 NUL、且没有 UTF-8/UTF-16/UTF-32 BOM 时，记为 `binary`，不再读这个文件的剩余部分。
 
 默认白名单是 `utf-8`，即不带 BOM 的 UTF-8。ASCII 文件会被标成 `ascii`，仍然通过，因为 ASCII 属于 UTF-8。要允许 BOM，把 `utf-8-bom` 加进白名单（别名是 `utf-8-sig` 和 `utf-8-with-bom`）。若只允许 ASCII，白名单里就只留 `ascii`。`binary` 和 `unreadable` 不会被接受。
 

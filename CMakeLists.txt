@@ -261,7 +261,7 @@ endif()
 
 # MSVC otherwise reads sources as the system ANSI code page (GBK on Chinese
 # Windows), which mangles the UTF-8 comments and string literals the encoding
-# check mandates (scripts/ci/check-encoding.py) and can flip C4819 into an
+# check mandates (synergy-ci check-encoding) and can flip C4819 into an
 # error. /utf-8 pins source and execution charset to UTF-8 for both cl and
 # clang-cl; it applies to every configuration, so it is a plain compile option
 # rather than a per-config flag.
