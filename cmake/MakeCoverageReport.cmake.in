@@ -61,7 +61,11 @@ foreach(obj IN LISTS TEST_OBJECTS)
   list(APPEND OBJECT_ARGS -object "${obj}")
 endforeach()
 
-string(REPLACE ";" "|" IGNORE_PIPE "@SYNERGY_COVERAGE_IGNORE_REGEX@")
+# 用 list(JOIN) 而不是 string(REPLACE)："|" 拼串时 CMake 会按字符串处理，
+# 正则里的 \. 之类的转义序列会触发 "Invalid escape sequence" 警告，把日志门禁
+# 弄挂。list(JOIN) 只做连接，不看内容。
+set(IGNORE_LIST "@SYNERGY_COVERAGE_IGNORE_REGEX@")
+list(JOIN IGNORE_LIST "|" IGNORE_PIPE)
 
 # 逐文件行覆盖率摘要。--show-branches=count 需要更多空间，这里只要行数据。
 execute_process(
