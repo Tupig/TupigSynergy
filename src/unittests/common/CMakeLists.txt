@@ -7,3 +7,10 @@ synergy_add_test(
   SOURCE IpcTokenTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/common"
 )
+
+synergy_add_test(
+  NAME RelativePathTests
+  DEPENDS common
+  SOURCE RelativePathTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/common"
+)
