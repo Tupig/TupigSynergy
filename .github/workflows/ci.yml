@@ -334,7 +334,7 @@ jobs:
           [[ "${vcpkg_flags[0]}" == -DCMAKE_TOOLCHAIN_FILE=?* ]]
           [[ "${vcpkg_flags[1]}" == -DVCPKG_TARGET_TRIPLET=?* ]]
           test "${vcpkg_flags[2]}" = "-DVCPKG_MANIFEST_MODE=OFF"
-          "$SYNERGY_CI_CMAKE" $flags -G Ninja "${vcpkg_flags[@]}" -DSYNERGY_VERSION_RELEASE=${{ env.SYNERGY_VERSION_RELEASE }} -DSYNERGY_VERSION_SNAPSHOT=${{ env.SYNERGY_VERSION_SNAPSHOT }} -DSYNERGY_CI_QT_NOTICES="${{ steps.get-deps.outputs.qt-notice-root }}" -DSYNERGY_CI_QT_NOTICES_SHA256="${{ steps.get-deps.outputs.qt-notice-sha256 }}"
+          "$SYNERGY_CI_CMAKE" $flags -G Ninja "${vcpkg_flags[@]}" -DBUILD_TESTS=ON -DSYNERGY_VERSION_RELEASE=${{ env.SYNERGY_VERSION_RELEASE }} -DSYNERGY_VERSION_SNAPSHOT=${{ env.SYNERGY_VERSION_SNAPSHOT }} -DSYNERGY_CI_QT_NOTICES="${{ steps.get-deps.outputs.qt-notice-root }}" -DSYNERGY_CI_QT_NOTICES_SHA256="${{ steps.get-deps.outputs.qt-notice-sha256 }}"
           python3 - "$SYNERGY_CI_CPACK" build/build.ninja <<'PYTHON'
           import re
           import sys
@@ -375,6 +375,32 @@ jobs:
         shell: bash
         run: |
           "$SYNERGY_CI_CMAKE" --build build --config Release -j8
+
+      # 测试复用上面这份构建产物，不重新编译一遍。
+      - name: Run unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$SYNERGY_CI_CTEST" --test-dir build --output-on-failure -C Release
+
+      # 用例失败时把每份结果文件贴出来。Windows 上标准输出有时抓不到，
+      # 结果文件是唯一可靠的失败线索。
+      - name: Publish unit test results
+        if: failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          results=build/src/unittests/test-results
+          if [ ! -d "$results" ]; then
+            echo "No per-test result files were produced."
+            exit 0
+          fi
+          shopt -s nullglob
+          for file in "$results"/*.txt; do
+            echo "::group::$(basename "$file")"
+            cat "$file"
+            echo "::endgroup::"
+          done
 
       - name: Require unified Windows entry
         id: app-exe
@@ -870,11 +896,36 @@ jobs:
         run: |
           set -euo pipefail
           openssl_root=$(brew --prefix openssl@3)
-          ${{ env.CMAKE_CONFIGURE }} -DCMAKE_OSX_ARCHITECTURES="arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DSYNERGY_VERSION_RELEASE=${{ env.SYNERGY_VERSION_RELEASE }} -DSYNERGY_VERSION_SNAPSHOT=${{ env.SYNERGY_VERSION_SNAPSHOT }} -DAPPLE_CODESIGN_ID="$MAC_CODESIGN_ID" -DOPENSSL_ROOT_DIR="$openssl_root" -DSYNERGY_CI_QT_NOTICES="${{ steps.get-deps.outputs.qt-notice-root }}" -DSYNERGY_CI_QT_NOTICES_SHA256="${{ steps.get-deps.outputs.qt-notice-sha256 }}"
+          ${{ env.CMAKE_CONFIGURE }} -DBUILD_TESTS=ON -DCMAKE_OSX_ARCHITECTURES="arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DSYNERGY_VERSION_RELEASE=${{ env.SYNERGY_VERSION_RELEASE }} -DSYNERGY_VERSION_SNAPSHOT=${{ env.SYNERGY_VERSION_SNAPSHOT }} -DAPPLE_CODESIGN_ID="$MAC_CODESIGN_ID" -DOPENSSL_ROOT_DIR="$openssl_root" -DSYNERGY_CI_QT_NOTICES="${{ steps.get-deps.outputs.qt-notice-root }}" -DSYNERGY_CI_QT_NOTICES_SHA256="${{ steps.get-deps.outputs.qt-notice-sha256 }}"
 
       - name: Build
         shell: bash
         run: cmake --build build --config Release -j8
+
+      # 测试复用上面这份构建产物，不重新编译一遍。
+      - name: Run unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir build --output-on-failure -C Release
+
+      # 用例失败时把每份结果文件贴出来，失败线索就在里面。
+      - name: Publish unit test results
+        if: failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          results=build/src/unittests/test-results
+          if [ ! -d "$results" ]; then
+            echo "No per-test result files were produced."
+            exit 0
+          fi
+          shopt -s nullglob
+          for file in "$results"/*.txt; do
+            echo "::group::$(basename "$file")"
+            cat "$file"
+            echo "::endgroup::"
+          done
 
       # Stage: sign and notarize, only when APPLE_CODESIGN_ID is set.
       # Create an ephemeral keychain just for this run and import the Developer
