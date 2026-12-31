@@ -68,15 +68,31 @@ void InstallRootAclTests::initTestCase()
 {
   // 安装根的祖先必须由可信主体拥有，否则检查会正确地拒绝它。
   //
-  // QTemporaryDir 建出来的目录属主是当前用户，所以不能用它：那会让每一级
-  // 祖先都变成不可信，测的就不是被测逻辑了。
+  // 这对测试位置有硬要求：safeDestination 从卷根往下逐级检查，
+  // 每一级祖先都要么属主可信，要么整条链都是继承来的写权限。
   //
-  // Windows 上新建目录的属主是创建者，不继承父目录，所以放在哪儿都一样。
-  // 办法是自己把属主设成 Administrators——这是安装器在真实场景里依赖的
-  // 前提：Program Files 由 TrustedInstaller 或 Administrators 拥有。
-  m_base = QDir(QDir::tempPath()).filePath(QStringLiteral("TuPigInstallRootAclTests"));
-  QDir(m_base).removeRecursively();
-  QVERIFY(QDir().mkpath(m_base));
+  // 常见的临时目录不行：%TEMP% 通常在 C:\Users\<名字>\AppData\Local\Temp 下，
+  // 那一整串的属主都是当前用户——普通用户，trustedPrincipal 不认。测试放在
+  // 那里必然被拒，测的就不是被测逻辑了。
+  //
+  // 真实安装的路径是 C:\Program Files\TuPig Synergy：卷根由 TrustedInstaller
+  // 拥有，Program Files 由它拥有。测试照这个形状来。
+  //
+  // 优先用 C:\Windows\Temp：祖先链 C:\ → C:\Windows → C:\Windows\Temp 的
+  // 属主分别是 TrustedInstaller、TrustedInstaller、SYSTEM，全是可信主体，
+  // 而普通用户在它下面能建目录。卷根的直接子目录也对，但那里要管理员权限。
+  m_base = QStringLiteral("C:/Windows/Temp/TuPigInstallRootAclTests");
+  if (!QDir().mkpath(m_base)) {
+    // 退到卷根的直接子目录。那需要管理员权限，建不出来就说明这台机器
+    // 权限不足，需要可信祖先的用例各自跳过。
+    const auto volume = QDir(QDir::tempPath()).rootPath();
+    m_base = QDir(volume).filePath(QStringLiteral("TuPigInstallRootAclTests"));
+    QDir(m_base).removeRecursively();
+    if (!QDir().mkpath(m_base)) {
+      m_haveTrustedBase = false;
+      return;
+    }
+  }
   m_haveTrustedBase = makeTrusted(m_base);
 }
 
