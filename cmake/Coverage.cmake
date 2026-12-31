@@ -29,7 +29,13 @@ set(SYNERGY_COVERAGE_MODULE_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
 option(ENABLE_COVERAGE "Instrument the build and produce a source-line coverage report" OFF)
 
+# 关闭时只定义一个空实现，不能直接 return()：顶层 CMakeLists 无条件调用
+# synergy_finalize_coverage()，函数没定义会报 Unknown CMake command，把
+# 所有非覆盖率的构建一起弄挂。
 if(NOT ENABLE_COVERAGE)
+  function(synergy_finalize_coverage)
+    # 覆盖率关闭时什么也不做。
+  endfunction()
   return()
 endif()
 
@@ -55,11 +61,19 @@ endif()
 #   -Wunused-function       MSVC 只在特定情况下报未使用的静态函数。
 #   -Wbraced-scalar-init    给标量加花括号的初始化，如 {kKeyNone}。代码库里
 #                           大量按键映射表都这么写，MSVC 接受。
+#   -Wcast-function-type-mismatch
+#                           GetProcAddress 拿到的 FARPROC 转成具体函数指针。
+#                           Windows 上这是取可选 API 的标准写法，MSVC 不报。
 #
-# 这些属于「代码风格或死代码」，是独立的清理问题，不该拦住覆盖率统计。
-# 这里只影响覆盖率构建，正常构建仍是 MSVC、仍按原来的警告档位。
+# 这些属于「代码风格、死代码或平台惯例」，是独立的清理问题，不该拦住覆盖率
+# 统计。这里只影响覆盖率构建，正常构建仍是 MSVC、仍按原来的警告档位。
 if(WIN32)
-  add_compile_options(-Wno-unused-private-field -Wno-unused-function -Wno-braced-scalar-init)
+  add_compile_options(
+    -Wno-unused-private-field
+    -Wno-unused-function
+    -Wno-braced-scalar-init
+    -Wno-cast-function-type-mismatch
+  )
 endif()
 
 # 插桩点会被优化掉，统计出来的行号也会与源码对不上，所以覆盖率构建固定不优化。
