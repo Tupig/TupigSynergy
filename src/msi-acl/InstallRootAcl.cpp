@@ -174,23 +174,16 @@ bool emptyDirectory(const std::wstring &path)
 // A denied entry never grants anything. An entry that only applies to children
 // grants nothing on the object that carries it, so it is judged against the
 // rights that its children would receive.
-bool aceOnly(HANDLE handle, DWORD prohibited, DWORD inheritedProhibited, bool forNewChild, AccessPolicy policy)
+bool aceOnly(PACL acl, DWORD prohibited, DWORD inheritedProhibited, bool forNewChild, AccessPolicy policy)
 {
-  PACL acl = nullptr;
-  if (GetSecurityInfo(handle, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &acl, nullptr, nullptr) !=
-      ERROR_SUCCESS)
-    return false;
-
   if (!acl || !IsValidAcl(acl))
     return false;
 
   bool safe = true;
-  bool aceSafe = true;
   for (DWORD index = 0; index < acl->AceCount; ++index) {
     void *entry = nullptr;
     if (!GetAce(acl, index, &entry)) {
       safe = false;
-      aceSafe = false;
       break;
     }
     const auto *header = static_cast<const ACE_HEADER *>(entry);
@@ -201,7 +194,6 @@ bool aceOnly(HANDLE handle, DWORD prohibited, DWORD inheritedProhibited, bool fo
       continue;
     if (header->AceType != ACCESS_ALLOWED_ACE_TYPE) {
       safe = false;
-      aceSafe = false;
       break;
     }
     auto *ace = static_cast<ACCESS_ALLOWED_ACE *>(entry);
@@ -222,7 +214,6 @@ bool aceOnly(HANDLE handle, DWORD prohibited, DWORD inheritedProhibited, bool fo
       // is what an attacker adds to seize the directory.
       if (policy == AccessPolicy::Strict || !(header->AceFlags & INHERITED_ACE)) {
         safe = false;
-        aceSafe = false;
       }
     }
   }
@@ -236,12 +227,17 @@ bool aceOnly(HANDLE handle, DWORD prohibited, DWORD inheritedProhibited, bool fo
 bool protectedHandle(HANDLE handle, DWORD prohibited, DWORD inheritedProhibited, bool forNewChild, AccessPolicy policy)
 {
   PSID owner = nullptr;
-  if (GetSecurityInfo(handle, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, nullptr, nullptr, nullptr, nullptr) !=
-      ERROR_SUCCESS)
+  PACL acl = nullptr;
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (GetSecurityInfo(
+          handle, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr, &acl,
+          nullptr, &descriptor
+      ) != ERROR_SUCCESS)
     return false;
 
   const bool ownerOk = trustedPrincipal(owner);
-  const bool acesOk = aceOnly(handle, prohibited, inheritedProhibited, forNewChild, policy);
+  const bool acesOk = aceOnly(acl, prohibited, inheritedProhibited, forNewChild, policy);
+  LocalFree(descriptor);
   if (diagnostics() && !(ownerOk && acesOk))
     std::wprintf(
         L"    [acl] owner=%s ace=%s policy=%d\n", ownerOk ? L"trusted" : L"UNTRUSTED", acesOk ? L"ok" : L"DENIED",
@@ -295,7 +291,15 @@ bool grantedRightsAreAcceptable(
     HANDLE handle, DWORD prohibited, DWORD inheritedProhibited, bool forNewChild, AccessPolicy policy
 )
 {
-  return aceOnly(handle, prohibited, inheritedProhibited, forNewChild, policy);
+  PACL acl = nullptr;
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (GetSecurityInfo(
+          handle, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &acl, nullptr, &descriptor
+      ) != ERROR_SUCCESS)
+    return false;
+  const bool result = aceOnly(acl, prohibited, inheritedProhibited, forNewChild, policy);
+  LocalFree(descriptor);
+  return result;
 }
 
 bool protectedWriteHandle(HANDLE handle, AccessPolicy policy)
