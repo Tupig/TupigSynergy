@@ -1,4 +1,22 @@
 # SPDX-FileCopyrightText: (C) 2026 TuPig Synergy Contributors
 # SPDX-License-Identifier: MIT
 
-# 基础类型（字符串、字节序、异常）的测试放这里。目前还没有用例。
+if(WIN32)
+  set(stopwatch_extra_libs version)
+endif()
+
+synergy_add_test(
+  NAME BaseExceptionTests
+  DEPENDS base
+  LIBS arch ${stopwatch_extra_libs}
+  SOURCE BaseExceptionTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/base"
+)
+
+synergy_add_test(
+  NAME StopwatchTests
+  DEPENDS base
+  LIBS arch ${stopwatch_extra_libs}
+  SOURCE StopwatchTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/base"
+)
