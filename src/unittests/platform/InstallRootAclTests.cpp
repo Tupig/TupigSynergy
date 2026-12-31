@@ -96,9 +96,9 @@ void InstallRootAclTests::initTestCase()
       return;
     }
   }
-  qInfo("测试根目录: %s", qPrintable(m_base));
+  qWarning("测试根目录: %s", qPrintable(m_base));
   m_haveTrustedBase = makeTrusted(m_base);
-  qInfo("属主改为可信主体: %s", m_haveTrustedBase ? "成功" : "失败");
+  qWarning("属主改为可信主体: %s", m_haveTrustedBase ? "成功" : "失败");
   reportAncestors(m_base);
 }
 
@@ -111,7 +111,7 @@ void InstallRootAclTests::reportAncestors(const QString &root)
   // 从完整路径开始，一级一级往上走到卷根。
   // 不要用 QDir::rootPath() 当起点：它只给驱动器根，中间各级就漏了。
   auto current = QDir::cleanPath(root);
-  qInfo("=== 安装根路径的各级属主 ===");
+  qWarning("=== 安装根路径的各级属主 ===");
   for (;;) {
     const auto info = QFileInfo(current);
     auto owner = QStringLiteral("(读不到)");
@@ -135,7 +135,7 @@ void InstallRootAclTests::reportAncestors(const QString &root)
       }
       CloseHandle(handle);
     }
-    qInfo("  %s 属主=%s 可信=%s", qPrintable(current), qPrintable(owner), trusted ? "是" : "否");
+    qWarning("  %s 属主=%s 可信=%s", qPrintable(current), qPrintable(owner), trusted ? "是" : "否");
 
     const auto separator = current.lastIndexOf('/');
     if (separator <= 0)
