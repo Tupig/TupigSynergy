@@ -168,30 +168,25 @@ bool emptyDirectory(const std::wstring &path)
   return empty;
 }
 
-// Whether the given node grants the listed rights only to trusted principals.
+// Whether the access control list grants the listed rights only to trusted
+// principals.
 //
 // A denied entry never grants anything. An entry that only applies to children
 // grants nothing on the object that carries it, so it is judged against the
 // rights that its children would receive.
-bool protectedHandle(HANDLE handle, DWORD prohibited, DWORD inheritedProhibited, bool forNewChild, AccessPolicy policy)
+bool aceOnly(HANDLE handle, DWORD prohibited, DWORD inheritedProhibited, bool forNewChild, AccessPolicy policy)
 {
-  PSID owner = nullptr;
   PACL acl = nullptr;
-  PSECURITY_DESCRIPTOR descriptor = nullptr;
-  if (GetSecurityInfo(
-          handle, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr, &acl,
-          nullptr, &descriptor
-      ) != ERROR_SUCCESS)
+  if (GetSecurityInfo(handle, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &acl, nullptr, nullptr) !=
+      ERROR_SUCCESS)
     return false;
 
-  // The owner and the access control list are judged separately, so a
-  // diagnosis can tell which of the two turned a folder down.
-  bool safe = trustedPrincipal(owner);
-  const bool aclValid = acl && IsValidAcl(acl);
-  if (!aclValid)
-    safe = false;
+  if (!acl || !IsValidAcl(acl))
+    return false;
+
+  bool safe = true;
   bool aceSafe = true;
-  for (DWORD index = 0; aclValid && index < acl->AceCount; ++index) {
+  for (DWORD index = 0; index < acl->AceCount; ++index) {
     void *entry = nullptr;
     if (!GetAce(acl, index, &entry)) {
       safe = false;
@@ -231,13 +226,28 @@ bool protectedHandle(HANDLE handle, DWORD prohibited, DWORD inheritedProhibited,
       }
     }
   }
-  LocalFree(descriptor);
-  if (diagnostics() && !safe)
-    std::wprintf(
-        L"    [acl] owner=%s ace=%s policy=%d\n", trustedPrincipal(owner) ? L"trusted" : L"UNTRUSTED",
-        aceSafe ? L"ok" : L"DENIED", static_cast<int>(policy)
-    );
   return safe;
+}
+
+// Whether the given node grants the listed rights only to trusted principals.
+//
+// The owner and the access control list are judged separately, so a diagnosis
+// can tell which of the two turned a folder down.
+bool protectedHandle(HANDLE handle, DWORD prohibited, DWORD inheritedProhibited, bool forNewChild, AccessPolicy policy)
+{
+  PSID owner = nullptr;
+  if (GetSecurityInfo(handle, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, nullptr, nullptr, nullptr, nullptr) !=
+      ERROR_SUCCESS)
+    return false;
+
+  const bool ownerOk = trustedPrincipal(owner);
+  const bool acesOk = aceOnly(handle, prohibited, inheritedProhibited, forNewChild, policy);
+  if (diagnostics() && !(ownerOk && acesOk))
+    std::wprintf(
+        L"    [acl] owner=%s ace=%s policy=%d\n", ownerOk ? L"trusted" : L"UNTRUSTED", acesOk ? L"ok" : L"DENIED",
+        static_cast<int>(policy)
+    );
+  return ownerOk && acesOk;
 }
 
 // Whether the payload subtree grants the listed rights only to trusted
@@ -279,6 +289,13 @@ bool protectedDirectory(
 )
 {
   return protectedHandle(handle, prohibited, inheritedProhibited, forNewChild, policy);
+}
+
+bool grantedRightsAreAcceptable(
+    HANDLE handle, DWORD prohibited, DWORD inheritedProhibited, bool forNewChild, AccessPolicy policy
+)
+{
+  return aceOnly(handle, prohibited, inheritedProhibited, forNewChild, policy);
 }
 
 bool protectedWriteHandle(HANDLE handle, AccessPolicy policy)

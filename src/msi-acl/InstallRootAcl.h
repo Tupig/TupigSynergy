@@ -57,6 +57,20 @@ bool protectedDirectory(
     AccessPolicy policy = AccessPolicy::Strict
 );
 
+//! Whether the access control list alone grants the listed rights only to
+//! trusted principals.
+/*!
+Unlike protectedDirectory, this does not look at the owner. The two are
+judged separately in production so a diagnosis can tell which one turned a
+folder down; separating them also lets the access control list rules be
+exercised without administrative rights, since a test cannot make itself the
+owner of a directory.
+*/
+bool grantedRightsAreAcceptable(
+    HANDLE handle, DWORD prohibited, DWORD inheritedProhibited = 0, bool forNewChild = false,
+    AccessPolicy policy = AccessPolicy::Strict
+);
+
 // Whether the installer may write into the given handle.
 //
 // The handle has to name a plain directory, its owner has to be trusted, and
