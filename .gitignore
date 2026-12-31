@@ -65,7 +65,13 @@ __pycache__/
 .env.local
 
 # AI session files
-/.claude/
+# 会话产物、临时脚本和本地验证资料都不入库。
+/.claude/*
+# 但技能要入库：它是团队共享的工作规范，跟构建产物无关。
+# 上游来源与本地改动记在 .claude/skills/SOURCES.md。
+!/.claude/skills/
+!/.claude/rules/
+!/.claude/CLAUDE.md
 /.omo/
 opencode.jsonc
 
