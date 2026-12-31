@@ -234,6 +234,93 @@ jobs:
       - name: Check Chinese translations
         run: '"$SYNERGY_CI_TOOL" check-translations'
 
+  # 源码行覆盖率。独立作业：覆盖率构建要用 clang-cl 和 -O0，和发布构建的
+  # 编译参数不一致，混进主构建会削弱发布产物的验证。
+  coverage-windows:
+    needs: [get-version, lint-clang]
+    if: needs.get-version.outputs.skip_unchanged != 'true'
+    runs-on: windows-2022
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup VC++ environment
+        uses: TheMrMilchmann/setup-msvc-dev@368ef7d1ee4d1171b31d4a7f67f4d954f903f5a9 # v4.1.0
+        with:
+          arch: amd64
+
+      - name: Install dependencies
+        id: get-deps
+        uses: ./.github/actions/install-dependencies
+        with:
+          qt-version: 6.10.3
+          vcpkg-triplet: x64-windows-release
+
+      - name: Configure with coverage
+        shell: bash
+        env:
+          SYNERGY_CI_VCPKG_CONFIG: ${{ steps.get-deps.outputs.vcpkg-cmake-config }}
+        run: |
+          set -euo pipefail
+          IFS=$' \t' read -r -a vcpkg_flags <<< "$SYNERGY_CI_VCPKG_CONFIG"
+          # Ninja 不认 -T ClangCL，直接指定 clang-cl 路径。
+          # VS 自带的 LLVM 在 VC/Tools/Llvm/x64/bin 下。
+          llvm_bin=$(dirname "$(which clang-cl)")
+          echo "clang-cl: ${llvm_bin}"
+          cmake -Bbuild -G Ninja \
+            -DCMAKE_C_COMPILER="${llvm_bin}/clang-cl.exe" \
+            -DCMAKE_CXX_COMPILER="${llvm_bin}/clang-cl.exe" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTS=ON \
+            -DENABLE_COVERAGE=ON \
+            "${vcpkg_flags[@]}" \
+            -DCMAKE_PREFIX_PATH="${QT_ROOT_DIR}"
+
+      - name: Build
+        shell: bash
+        run: cmake --build build --config Release -j8
+
+      - name: Run tests
+        shell: bash
+        run: ctest --test-dir build --output-on-failure -C Release
+
+      - name: Generate coverage report
+        shell: bash
+        run: cmake --build build --target coverage-report
+
+      # 覆盖率数字直接写进作业摘要，PR 页面上一眼看得到。
+      - name: Summarize coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          report=build/coverage/coverage.txt
+          if [ ! -f "$report" ]; then
+            echo "::error::no coverage report was produced"
+            exit 1
+          fi
+          {
+            echo "## 源码行覆盖率"
+            echo ""
+            echo '```'
+            grep -E "^TOTAL" "$report" || true
+            echo '```'
+            echo ""
+            echo "明细见作业工件 coverage-report-windows。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-report-windows
+          path: |
+            build/coverage/coverage.txt
+            build/coverage/coverage.lcov
+          if-no-files-found: error
+
   codeql:
     name: Analyze C++
     runs-on: ubuntu-latest
@@ -1226,6 +1313,7 @@ jobs:
         get-version,
         lint-clang,
         lint-encoding,
+        coverage-windows,
         codeql,
         build-windows,
         build-macos,
@@ -1284,6 +1372,7 @@ jobs:
           test "${{ needs.get-version.result }}" = success || exit 1
           test "${{ needs.lint-clang.result }}" = success || exit 1
           test "${{ needs.lint-encoding.result }}" = success || exit 1
+          test "${{ needs.coverage-windows.result }}" = success || exit 1
           test "${{ needs.codeql.result }}" = success || exit 1
           require_result() {
             local selected="$1" result="$2" expected=skipped
@@ -1307,7 +1396,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          args=("get-version" "lint-clang" "lint-encoding" "Analyze C++")
+          args=("get-version" "lint-clang" "lint-encoding" "coverage-windows" "Analyze C++")
           if [ "${{ needs.get-version.outputs.build_windows }}" = true ]; then
             args+=("windows-2022-x64")
           fi

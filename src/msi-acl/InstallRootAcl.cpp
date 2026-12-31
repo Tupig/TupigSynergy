@@ -152,30 +152,6 @@ private:
   FileHandle m_file;
 };
 
-std::optional<std::wstring> normalizedRoot(std::wstring root)
-{
-  std::replace(root.begin(), root.end(), L'/', L'\\');
-  if (root.size() < 4 || root.size() >= kPathLimit - 4 || root[1] != L':' || root[2] != L'\\' ||
-      !((root[0] >= L'A' && root[0] <= L'Z') || (root[0] >= L'a' && root[0] <= L'z')))
-    return std::nullopt;
-  if (root.back() == L'\\')
-    root.pop_back();
-  for (size_t start = 3; start < root.size();) {
-    const auto end = root.find(L'\\', start);
-    const auto part = std::wstring_view(root).substr(start, end == std::wstring::npos ? end : end - start);
-    if (part.empty() || part.back() == L'.' || part.back() == L' ' ||
-        part.find_first_of(L"<>:\"|?*") != std::wstring_view::npos ||
-        std::any_of(part.begin(), part.end(), [](wchar_t c) { return c < 32; }))
-      return std::nullopt;
-    if (end == std::wstring::npos)
-      break;
-    start = end + 1;
-    if (start == root.size())
-      return std::nullopt;
-  }
-  return root;
-}
-
 bool emptyDirectory(const std::wstring &path)
 {
   WIN32_FIND_DATAW entry{};

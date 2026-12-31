@@ -86,6 +86,22 @@ function(synergy_add_test)
   )
   set_tests_properties(${T_NAME} PROPERTIES TIMEOUT ${T_TIMEOUT})
 
+  # 覆盖率构建要知道有哪些测试可执行文件：llvm-cov 必须拿到每一份插桩映像，
+  # 才能把计数器映射回源码行。这里登记，Coverage.cmake 在配置末尾读取。
+  if(ENABLE_COVERAGE)
+    set_property(GLOBAL APPEND PROPERTY SYNERGY_COVERAGE_TESTS "${T_NAME}")
+
+    # 必须写进测试自己的环境：cmake 里 set(ENV{...}) 只影响 cmake 自身进程，
+    # ctest 拉起的测试进程读不到，插桩库会退回工作目录写 default.profraw，
+    # 多个测试就会互相覆盖成一份。
+    #
+    # 用 *_APPEND 而不是直接设置：下面 macOS、Windows 插件路径、Unix 平台插件
+    # 也各写一条 ENVIRONMENT，直接设置会互相覆盖，最后一条赢。
+    set_property(TEST ${T_NAME} APPEND PROPERTY
+      ENVIRONMENT "LLVM_PROFILE_FILE=${SYNERGY_COVERAGE_PROFILE_FILE}"
+    )
+  endif()
+
   # 测试可执行文件落在各自子目录里，而 Qt 和 OpenSSL 的运行时 DLL 在主输出
   # 目录。Windows 的加载器只查 exe 所在目录、当前目录和 PATH，所以不把主
   # 输出目录加进 PATH 的话，从项目根跑 ctest 会报「找不到 Qt6Core.dll」。
@@ -99,7 +115,7 @@ function(synergy_add_test)
 
   # macOS 上让 Qt 在后台原生渲染，不把测试可执行文件提升成带 Dock 图标的应用。
   if(APPLE)
-    set_tests_properties(${T_NAME} PROPERTIES
+    set_property(TEST ${T_NAME} APPEND PROPERTY
       ENVIRONMENT "QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1"
     )
   endif()
@@ -114,7 +130,7 @@ function(synergy_add_test)
       "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/Qt6/plugins/platforms"
     )
     if(EXISTS "${_qt_platforms}")
-      set_tests_properties(${T_NAME} PROPERTIES
+      set_property(TEST ${T_NAME} APPEND PROPERTY
         ENVIRONMENT "QT_QPA_PLATFORM_PLUGIN_PATH=${_qt_platforms}"
       )
     endif()
@@ -122,7 +138,7 @@ function(synergy_add_test)
 
   # Unix 上（特别是无显示器的 CI）用 minimal 平台插件，不需要 X/Wayland。
   if(UNIX AND NOT APPLE)
-    set_tests_properties(${T_NAME} PROPERTIES
+    set_property(TEST ${T_NAME} APPEND PROPERTY
       ENVIRONMENT "QT_QPA_PLATFORM=minimal"
     )
   endif()
