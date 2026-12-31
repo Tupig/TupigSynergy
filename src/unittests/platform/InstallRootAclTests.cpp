@@ -56,9 +56,6 @@ private:
   //! 返回 false 表示这台机器不允许改权限，用例跳过。
   static bool grantWriteToAuthenticatedUsers(const QString &directory, DWORD rights);
 
-  //! 把目录属主设成 Administrators，让它成为可信祖先。
-  static bool makeTrusted(const QString &directory);
-
   //! 把路径每一级的属主打进日志。
   static void reportAncestors(const QString &root);
 
@@ -69,128 +66,40 @@ private:
 
 void InstallRootAclTests::initTestCase()
 {
-  // 安装根的祖先必须由可信主体拥有，否则检查会正确地拒绝它。
-  //
-  // 这对测试位置有硬要求：safeDestination 从卷根往下逐级检查，
-  // 每一级祖先都要么属主可信，要么整条链都是继承来的写权限。
+  // safeDestination 从卷根往下逐级检查祖先：每一级要么属主可信，要么整条链
+  // 都是继承来的写权限。
   //
   // 常见的临时目录不行：%TEMP% 通常在 C:\Users\<名字>\AppData\Local\Temp 下，
-  // 那一整串的属主都是当前用户——普通用户，trustedPrincipal 不认。测试放在
-  // 那里必然被拒，测的就不是被测逻辑了。
+  // 那一串的属主都是当前用户（普通用户，trustedPrincipal 不认），放在那里必然
+  // 被拒，测的就不是被测逻辑了。
   //
-  // 真实安装的路径是 C:\Program Files\TuPig Synergy：卷根由 TrustedInstaller
-  // 拥有，Program Files 由它拥有。测试照这个形状来。
+  // C:\Windows\Temp 也不行：它的 ACL 显式给了 Everyone 完全控制，那是显式
+  // 授予而不是继承来的，按策略要拒绝。
   //
-  // 优先用 C:\Windows\Temp：祖先链 C:\ → C:\Windows → C:\Windows\Temp 的
-  // 属主分别是 TrustedInstaller、TrustedInstaller、SYSTEM，全是可信主体，
-  // 而普通用户在它下面能建目录。卷根的直接子目录也对，但那里要管理员权限。
-  m_base = QStringLiteral("C:/Windows/Temp/TuPigInstallRootAclTests");
+  // C:\Program Files 才是真实安装的形状：属主是 TrustedInstaller，ACL 里
+  // 普通用户只有只读。建目录需要管理员权限，所以这台机器建不出来时，需要
+  // 可信祖先的用例各自跳过。
+  m_base = QStringLiteral("C:/Program Files/TuPigInstallRootAclTests");
+  QDir(m_base).removeRecursively();
   if (!QDir().mkpath(m_base)) {
-    // 退到卷根的直接子目录。那需要管理员权限，建不出来就说明这台机器
-    // 权限不足，需要可信祖先的用例各自跳过。
-    const auto volume = QDir(QDir::tempPath()).rootPath();
-    m_base = QDir(volume).filePath(QStringLiteral("TuPigInstallRootAclTests"));
+    m_haveTrustedBase = false;
+    m_base = QDir(QDir::tempPath()).filePath(QStringLiteral("TuPigInstallRootAclTests"));
     QDir(m_base).removeRecursively();
-    if (!QDir().mkpath(m_base)) {
-      m_haveTrustedBase = false;
-      return;
-    }
+    QDir().mkpath(m_base);
+    return;
   }
-  qWarning("测试根目录: %s", qPrintable(m_base));
-  m_haveTrustedBase = makeTrusted(m_base);
-  qWarning("属主改为可信主体: %s", m_haveTrustedBase ? "成功" : "失败");
-  reportAncestors(m_base);
-}
-
-//! 把路径每一级的属主和信任状态打进日志。
-//!
-//! safeDestination 从卷根往下逐级检查，被拒时只说"不行"，不说卡在哪一级。
-//! 这里把中间状态摊开，失败时日志里能直接看到原因。
-void InstallRootAclTests::reportAncestors(const QString &root)
-{
-  // 从完整路径开始，一级一级往上走到卷根。
-  // 不要用 QDir::rootPath() 当起点：它只给驱动器根，中间各级就漏了。
-  auto current = QDir::cleanPath(root);
-  qWarning("=== 安装根路径的各级属主 ===");
-  for (;;) {
-    const auto info = QFileInfo(current);
-    auto owner = QStringLiteral("(读不到)");
-    bool trusted = false;
-    HANDLE handle = CreateFileW(
-        reinterpret_cast<LPCWSTR>(current.utf16()), READ_CONTROL, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr
-    );
-    if (handle != INVALID_HANDLE_VALUE) {
-      PSID ownerSid = nullptr;
-      if (GetSecurityInfo(
-              handle, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &ownerSid, nullptr, nullptr, nullptr, nullptr
-          ) == ERROR_SUCCESS &&
-          ownerSid) {
-        LPWSTR sidText = nullptr;
-        if (ConvertSidToStringSidW(ownerSid, &sidText)) {
-          owner = QString::fromWCharArray(sidText);
-          LocalFree(sidText);
-        }
-        trusted = synergy::msi::trustedPrincipal(ownerSid);
-      }
-      CloseHandle(handle);
-    }
-    qWarning("  %s 属主=%s 可信=%s", qPrintable(current), qPrintable(owner), trusted ? "是" : "否");
-
-    const auto separator = current.lastIndexOf('/');
-    if (separator <= 0)
-      break;
-    current = current.left(separator);
-    if (current.endsWith(QLatin1String(":/")))
-      break;
-  }
+  m_haveTrustedBase = true;
 }
 
 void InstallRootAclTests::cleanupTestCase()
 {
-  QDir(m_base).removeRecursively();
-}
-
-//! 把目录的属主设成 Administrators。
-//!
-//! 返回 false 表示这台机器不允许改属主（需要管理员权限），需要可信祖先的
-//! 用例各自跳过。
-bool InstallRootAclTests::makeTrusted(const QString &directory)
-{
-  // 用 icacls 而不是 SetNamedSecurityInfoW：前者走的是文件系统自己的属主
-  // 设置路径，只需要对该目录有 WRITE_OWNER 权限；后者要求
-  // SeTakeOwnershipPrivilege，管理员在受限环境下也可能拿不到。
-  //
-  // *S-1-5-32-544 是 BUILTIN\Administrators 的 SID。用 SID 而不是名字，
-  // 免得受系统语言影响——中文 Windows 上组名是「管理员」。
-  const auto path = directory.toStdWString();
-  STARTUPINFOW startup{};
-  startup.cb = sizeof(startup);
-  startup.dwFlags = STARTF_USESHOWWINDOW;
-  startup.wShowWindow = SW_HIDE;
-
-  std::wstring command =
-      QStringLiteral("icacls.exe \"%1\" /setowner *S-1-5-32-544").arg(QString::fromStdWString(path)).toStdWString();
-  std::wstring mutableCommand = command;
-  mutableCommand.push_back(L'\0');
-
-  PROCESS_INFORMATION info{};
-  if (!CreateProcessW(
-          nullptr, mutableCommand.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &info
-      )) {
-    qWarning("改属主失败，无法启动 icacls：%lu", GetLastError());
-    return false;
+  // 只删测试建的目录，不动 C:\Windows\Temp 本身。
+  for (const auto &name :
+       {QStringLiteral("TuPigAclTest-Fresh-Missing"), QStringLiteral("TuPigAclTest-Fresh-Existing"),
+        QStringLiteral("TuPigAclTest-LooseParent"), QStringLiteral("TuPigAclTest-Upgrade-Present"),
+        QStringLiteral("TuPigAclTest-Upgrade-Absent")}) {
+    QDir(QDir(m_base).filePath(name)).removeRecursively();
   }
-  WaitForSingleObject(info.hProcess, 10000);
-  DWORD exitCode = 1;
-  GetExitCodeProcess(info.hProcess, &exitCode);
-  CloseHandle(info.hThread);
-  CloseHandle(info.hProcess);
-  if (exitCode != 0) {
-    qWarning("icacls 改属主失败，退出码 %lu", exitCode);
-    return false;
-  }
-  return true;
 }
 
 bool InstallRootAclTests::grantWriteToAuthenticatedUsers(const QString &directory, DWORD rights)
@@ -238,7 +147,7 @@ void InstallRootAclTests::freshInstallAcceptsMissingRoot()
 {
   if (!m_haveTrustedBase)
     QSKIP("the ancestor of the install root is not owned by a trusted principal here");
-  const auto root = QDir(m_base).filePath(QStringLiteral("Fresh/missing"));
+  const auto root = QDir(m_base).filePath(QStringLiteral("TuPigAclTest-Fresh-Missing"));
   QVERIFY(safeDestination(root.toStdWString(), false));
 }
 
@@ -247,7 +156,7 @@ void InstallRootAclTests::freshInstallAcceptsEmptyExistingRoot()
 {
   if (!m_haveTrustedBase)
     QSKIP("the ancestor of the install root is not owned by a trusted principal here");
-  const auto root = QDir(m_base).filePath(QStringLiteral("Fresh/existing"));
+  const auto root = QDir(m_base).filePath(QStringLiteral("TuPigAclTest-Fresh-Existing"));
   QVERIFY(QDir().mkpath(root));
   QVERIFY(safeDestination(root.toStdWString(), false));
 }
@@ -260,7 +169,7 @@ void InstallRootAclTests::freshInstallAcceptsRootOnLooseParent()
 {
   if (!m_haveTrustedBase)
     QSKIP("the ancestor of the install root is not owned by a trusted principal here");
-  const auto parent = QDir(m_base).filePath(QStringLiteral("LooseParent"));
+  const auto parent = QDir(m_base).filePath(QStringLiteral("TuPigAclTest-LooseParent"));
   QVERIFY(QDir().mkpath(parent));
 
   if (!grantWriteToAuthenticatedUsers(parent, FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_WRITE_DATA))
@@ -275,7 +184,7 @@ void InstallRootAclTests::upgradeAcceptsExistingRoot()
 {
   if (!m_haveTrustedBase)
     QSKIP("the ancestor of the install root is not owned by a trusted principal here");
-  const auto root = QDir(m_base).filePath(QStringLiteral("Upgrade/present"));
+  const auto root = QDir(m_base).filePath(QStringLiteral("TuPigAclTest-Upgrade-Present"));
   QVERIFY(QDir().mkpath(root));
   QVERIFY(safeDestination(root.toStdWString(), true));
 }
@@ -283,7 +192,7 @@ void InstallRootAclTests::upgradeAcceptsExistingRoot()
 //! 升级：安装根不存在。升级必须复用旧目录，不能凭空造一个。
 void InstallRootAclTests::upgradeRejectsMissingRoot()
 {
-  const auto root = QDir(m_base).filePath(QStringLiteral("Upgrade/absent"));
+  const auto root = QDir(m_base).filePath(QStringLiteral("TuPigAclTest-Upgrade-Absent"));
   QVERIFY(!safeDestination(root.toStdWString(), true));
 }
 
