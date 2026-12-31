@@ -72,7 +72,8 @@ bool CoreArgParser::parse()
     if (path == Settings::windowsServiceConfigFile())
       pinnedInput.emplace(path);
     if (!pinnedInput || !pinnedInput->isValid()) {
-      qCritical().noquote() << QCoreApplication::translate("EngineLogMessages", "Cannot open the managed Windows service configuration.");
+      qCritical().noquote(
+      ) << QCoreApplication::translate("EngineLogMessages", "Cannot open the managed Windows service configuration.");
       ;
       return false;
     }

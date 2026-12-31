@@ -203,7 +203,8 @@ CoreProcess::CoreProcess(const synergy::gui::ServerConfig &serverConfig)
     if (m_processState == ProcessState::RetryPending) {
       start();
     } else {
-      qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "retry cancelled, process state is not retry pending");
+      qDebug().noquote(
+      ) << QCoreApplication::translate("EngineLogMessages", "retry cancelled, process state is not retry pending");
       ;
     }
   });
@@ -303,7 +304,8 @@ void CoreProcess::onProcessFinished(int exitCode, QProcess::ExitStatus exitStatu
     if (std::chrono::steady_clock::now() - m_startedAt >= kStableUptime) {
       m_retryDelayMs = kRetryDelayMs;
     }
-    qDebug().noquote() << QCoreApplication::translate("EngineLogFormats", "desktop process was running, retrying in %1 ms")
+    qDebug().noquote(
+    ) << QCoreApplication::translate("EngineLogFormats", "desktop process was running, retrying in %1 ms")
              .arg(m_retryDelayMs);
     setProcessState(RetryPending);
     m_retryTimer.setSingleShot(true);
@@ -484,7 +486,8 @@ void CoreProcess::stopForegroundProcess()
   }
 
   if (!m_process || m_process->state() == QProcess::NotRunning) {
-    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "process is not running, skipping terminate");
+    qDebug().noquote(
+    ) << QCoreApplication::translate("EngineLogMessages", "process is not running, skipping terminate");
     ;
     setProcessState(ProcessState::Stopped);
     return;
@@ -864,10 +867,8 @@ void CoreProcess::setProcessState(ProcessState state)
     return;
   }
 
-  qDebug(
-      qUtf8Printable(QCoreApplication::translate("EngineLogFormats", "core process state changed: %s -> %s")), //
-      qPrintable(processStateToString(m_processState)), qPrintable(processStateToString(state))
-  );
+  qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "core process state changed: %1 -> %2")
+                            .arg(processStateToString(m_processState), processStateToString(state));
   m_processState = state;
   Q_EMIT processStateChanged(state);
 }

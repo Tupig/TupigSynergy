@@ -88,7 +88,8 @@ void FileTail::setWatchedFile(const QString &filePath)
       m_lastPos = file.size();
       m_tailAnchor = tailAnchor(file, m_lastPos);
     } else {
-      qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "failed to open file for tail:") << m_filePath;
+      qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "failed to open file for tail:")
+                           << m_filePath;
     }
     m_watcher->addPath(m_filePath);
   }
@@ -180,11 +181,13 @@ void FileTail::handlePathChanged(const QString &path)
   // Close the read handle after every notification so the service can rotate it.
   QFile file(m_filePath);
   if (!file.open(QIODevice::ReadOnly)) {
-    qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "failed to reopen tailed file:") << m_filePath;
+    qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "failed to reopen tailed file:")
+                         << m_filePath;
     return;
   }
   if (!seekToCursor(file, !watched)) {
-    qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "failed to seek in tailed file:") << m_filePath;
+    qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "failed to seek in tailed file:")
+                         << m_filePath;
     return;
   }
   readCompleteLines(file);

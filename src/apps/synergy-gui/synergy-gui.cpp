@@ -27,9 +27,9 @@
 #include "app/hooks/gui_hook.h"
 #endif
 
-#include <QCoreApplication>
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QCoreApplication>
 #include <QDebug>
 #include <QDesktopServices>
 #if !defined(Q_OS_MACOS)

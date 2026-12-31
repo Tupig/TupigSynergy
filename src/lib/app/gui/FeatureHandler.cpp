@@ -27,11 +27,11 @@
 #include "common/I18N.h"
 #include "common/Settings.h"
 
-#include <QCoreApplication>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDate>
 #include <QDebug>
 #include <QDialog>
@@ -72,7 +72,8 @@ void FeatureHandler::handleAppStart()
 void FeatureHandler::addTestMenu()
 {
   if (m_mainWindow == nullptr) {
-    qWarning().noquote() << QCoreApplication::translate("EngineLogMessages", "cannot add test menu, main window not set");
+    qWarning().noquote(
+    ) << QCoreApplication::translate("EngineLogMessages", "cannot add test menu, main window not set");
     ;
     return;
   }
@@ -82,8 +83,8 @@ void FeatureHandler::addTestMenu()
 
   auto fatalAction = new QAction(QObject::tr("Trigger fatal error"), m_mainWindow);
   QObject::connect(fatalAction, &QAction::triggered, [] {
-    qFatal().noquote() << QCoreApplication::translate("EngineLogMessages", "test fatal error");
-    ;
+    const auto message = QCoreApplication::translate("EngineLogMessages", "test fatal error").toUtf8();
+    qFatal("%s", message.constData());
   });
   testMenu->addAction(fatalAction);
 
@@ -234,7 +235,8 @@ void FeatureHandler::addScopeTab(QDialog *parent) const
 {
   auto *tabWidget = parent->findChild<QTabWidget *>();
   if (tabWidget == nullptr) {
-    qWarning().noquote() << QCoreApplication::translate("EngineLogMessages", "scope tab: no QTabWidget in settings dialog, skipping");
+    qWarning().noquote(
+    ) << QCoreApplication::translate("EngineLogMessages", "scope tab: no QTabWidget in settings dialog, skipping");
     ;
     return;
   }

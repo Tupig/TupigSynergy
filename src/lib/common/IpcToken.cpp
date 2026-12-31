@@ -164,7 +164,8 @@ bool writeIpcToken(const QString &serverName, const QString &token)
   // local users cannot replace or tamper with its contents; the token file
   // itself is restricted explicitly below and remains protected either way
   if (!restrictSystemDirectoryPermissions(dir)) {
-    qWarning().noquote() << QCoreApplication::translate("EngineLogFormats", "failed to restrict the system directory: %1").arg(dir);
+    qWarning().noquote(
+    ) << QCoreApplication::translate("EngineLogFormats", "failed to restrict the system directory: %1").arg(dir);
   }
 
   const auto bytes = token.toUtf8();
@@ -232,7 +233,8 @@ bool restrictSystemDirectoryPermissions(const QString &path, bool interactiveRea
   const auto sddl = systemDirSddl(interactiveRead);
   PSECURITY_DESCRIPTOR descriptor = nullptr;
   if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &descriptor, nullptr)) {
-    qWarning().noquote() << QCoreApplication::translate("EngineLogFormats", "failed to build the security descriptor for %1").arg(path);
+    qWarning().noquote(
+    ) << QCoreApplication::translate("EngineLogFormats", "failed to build the security descriptor for %1").arg(path);
     return false;
   }
 
@@ -241,7 +243,8 @@ bool restrictSystemDirectoryPermissions(const QString &path, bool interactiveRea
   PACL dacl = nullptr;
   if (!GetSecurityDescriptorDacl(descriptor, &present, &dacl, &defaulted) || !present || dacl == nullptr) {
     LocalFree(descriptor);
-    qWarning().noquote() << QCoreApplication::translate("EngineLogFormats", "system directory security descriptor has no DACL: %1")
+    qWarning().noquote(
+    ) << QCoreApplication::translate("EngineLogFormats", "system directory security descriptor has no DACL: %1")
              .arg(path);
     return false;
   }

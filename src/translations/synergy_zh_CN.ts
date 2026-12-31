@@ -3062,6 +3062,10 @@ Package: %3</source>
 <context>
     <name>GuiLogMessages</name>
     <message>
+        <source>core process state changed: %1 -&gt; %2</source>
+        <translation>核心进程状态已更改：%1 -&gt; %2</translation>
+    </message>
+    <message>
         <source>Loading server configuration</source>
         <translation>正在读取服务端配置</translation>
     </message>

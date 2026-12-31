@@ -97,7 +97,8 @@ void clearSettings(bool enableRestart)
   // the IPC token, service config, and TLS material for every user.
   qInfo().noquote() << QCoreApplication::translate("GuiLogMessages", "removing settings file: %1").arg(settingsFile);
   if (QFile::exists(settingsFile) && !QFile::remove(settingsFile))
-    qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "cannot remove settings file: %1").arg(settingsFile);
+    qWarning().noquote(
+    ) << QCoreApplication::translate("GuiLogMessages", "cannot remove settings file: %1").arg(settingsFile);
 
   // When the settings file is in the user scope (all platforms except
   // installed Windows), the TLS material sits in an app-owned directory next
@@ -107,7 +108,8 @@ void clearSettings(bool enableRestart)
     if (QDir(tlsDir).exists()) {
       qInfo().noquote() << QCoreApplication::translate("GuiLogMessages", "removing tls directory: %1").arg(tlsDir);
       if (!QDir(tlsDir).removeRecursively())
-        qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "cannot remove tls directory: %1").arg(tlsDir);
+        qWarning().noquote(
+        ) << QCoreApplication::translate("GuiLogMessages", "cannot remove tls directory: %1").arg(tlsDir);
     }
   }
 
@@ -116,14 +118,16 @@ void clearSettings(bool enableRestart)
     if (QDir().mkpath(profilePath)) {
       QFile file(settingsFile);
       if (!file.open(QIODevice::WriteOnly))
-        qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "cannot recreate portable settings file: %1")
+        qWarning().noquote(
+        ) << QCoreApplication::translate("GuiLogMessages", "cannot recreate portable settings file: %1")
                  .arg(settingsFile);
       else {
         file.write(" ", 1);
         file.close();
       }
     } else {
-      qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "cannot recreate portable settings directory: %1")
+      qWarning().noquote(
+      ) << QCoreApplication::translate("GuiLogMessages", "cannot recreate portable settings directory: %1")
                .arg(profilePath);
     }
   }
