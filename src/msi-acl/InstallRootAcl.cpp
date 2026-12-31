@@ -323,9 +323,7 @@ bool safeDestination(const std::wstring &root, bool existingProduct)
       // control list from the volume root, and that must not stop a fresh
       // install there any more than it stops an upgrade.
       return !existingProduct && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) && !parents.empty() &&
-             protectedDirectory(
-                 parents.back().get(), writeTree, writeTree, true, AccessPolicy::InheritedGrantsOnly
-             );
+             protectedDirectory(parents.back().get(), writeTree, writeTree, true, AccessPolicy::InheritedGrantsOnly);
     }
     BY_HANDLE_FILE_INFORMATION info{};
     std::array<wchar_t, kPathLimit> canonical;
