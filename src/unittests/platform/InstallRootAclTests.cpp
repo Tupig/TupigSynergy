@@ -59,6 +59,9 @@ private:
   //! 把目录属主设成 Administrators，让它成为可信祖先。
   static bool makeTrusted(const QString &directory);
 
+  //! 把路径每一级的属主打进日志。
+  static void reportAncestors(const QString &root);
+
   QString m_base;
   //! 祖先是否由可信主体拥有。没有时需要它的用例各自跳过。
   bool m_haveTrustedBase = false;
@@ -93,7 +96,54 @@ void InstallRootAclTests::initTestCase()
       return;
     }
   }
+  qInfo("测试根目录: %s", qPrintable(m_base));
   m_haveTrustedBase = makeTrusted(m_base);
+  qInfo("属主改为可信主体: %s", m_haveTrustedBase ? "成功" : "失败");
+  reportAncestors(m_base);
+}
+
+//! 把路径每一级的属主和信任状态打进日志。
+//!
+//! safeDestination 从卷根往下逐级检查，被拒时只说"不行"，不说卡在哪一级。
+//! 这里把中间状态摊开，失败时日志里能直接看到原因。
+void InstallRootAclTests::reportAncestors(const QString &root)
+{
+  // 从完整路径开始，一级一级往上走到卷根。
+  // 不要用 QDir::rootPath() 当起点：它只给驱动器根，中间各级就漏了。
+  auto current = QDir::cleanPath(root);
+  qInfo("=== 安装根路径的各级属主 ===");
+  for (;;) {
+    const auto info = QFileInfo(current);
+    auto owner = QStringLiteral("(读不到)");
+    bool trusted = false;
+    HANDLE handle = CreateFileW(
+        reinterpret_cast<LPCWSTR>(current.utf16()), READ_CONTROL, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr
+    );
+    if (handle != INVALID_HANDLE_VALUE) {
+      PSID ownerSid = nullptr;
+      if (GetSecurityInfo(
+              handle, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &ownerSid, nullptr, nullptr, nullptr, nullptr
+          ) == ERROR_SUCCESS &&
+          ownerSid) {
+        LPWSTR sidText = nullptr;
+        if (ConvertSidToStringSidW(ownerSid, &sidText)) {
+          owner = QString::fromWCharArray(sidText);
+          LocalFree(sidText);
+        }
+        trusted = synergy::msi::trustedPrincipal(ownerSid);
+      }
+      CloseHandle(handle);
+    }
+    qInfo("  %s 属主=%s 可信=%s", qPrintable(current), qPrintable(owner), trusted ? "是" : "否");
+
+    const auto separator = current.lastIndexOf('/');
+    if (separator <= 0)
+      break;
+    current = current.left(separator);
+    if (current.endsWith(QLatin1String(":/")))
+      break;
+  }
 }
 
 void InstallRootAclTests::cleanupTestCase()
@@ -107,20 +157,40 @@ void InstallRootAclTests::cleanupTestCase()
 //! 用例各自跳过。
 bool InstallRootAclTests::makeTrusted(const QString &directory)
 {
-  SID_IDENTIFIER_AUTHORITY authority = SECURITY_NT_AUTHORITY;
-  PSID administrators = nullptr;
-  if (!AllocateAndInitializeSid(
-          &authority, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS, 0, 0, 0, 0, 0, 0, &administrators
-      ))
-    return false;
+  // 用 icacls 而不是 SetNamedSecurityInfoW：前者走的是文件系统自己的属主
+  // 设置路径，只需要对该目录有 WRITE_OWNER 权限；后者要求
+  // SeTakeOwnershipPrivilege，管理员在受限环境下也可能拿不到。
+  //
+  // *S-1-5-32-544 是 BUILTIN\Administrators 的 SID。用 SID 而不是名字，
+  // 免得受系统语言影响——中文 Windows 上组名是「管理员」。
+  const auto path = directory.toStdWString();
+  STARTUPINFOW startup{};
+  startup.cb = sizeof(startup);
+  startup.dwFlags = STARTF_USESHOWWINDOW;
+  startup.wShowWindow = SW_HIDE;
 
-  const auto path = std::wstring(directory.toStdWString());
-  const auto result = SetNamedSecurityInfoW(
-      const_cast<LPWSTR>(path.c_str()), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, administrators, nullptr, nullptr,
-      nullptr
-  );
-  FreeSid(administrators);
-  return result == ERROR_SUCCESS;
+  std::wstring command =
+      QStringLiteral("icacls.exe \"%1\" /setowner *S-1-5-32-544").arg(QString::fromStdWString(path)).toStdWString();
+  std::wstring mutableCommand = command;
+  mutableCommand.push_back(L'\0');
+
+  PROCESS_INFORMATION info{};
+  if (!CreateProcessW(
+          nullptr, mutableCommand.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &info
+      )) {
+    qWarning("改属主失败，无法启动 icacls：%lu", GetLastError());
+    return false;
+  }
+  WaitForSingleObject(info.hProcess, 10000);
+  DWORD exitCode = 1;
+  GetExitCodeProcess(info.hProcess, &exitCode);
+  CloseHandle(info.hThread);
+  CloseHandle(info.hProcess);
+  if (exitCode != 0) {
+    qWarning("icacls 改属主失败，退出码 %lu", exitCode);
+    return false;
+  }
+  return true;
 }
 
 bool InstallRootAclTests::grantWriteToAuthenticatedUsers(const QString &directory, DWORD rights)
