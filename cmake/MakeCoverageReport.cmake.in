@@ -1,0 +1,118 @@
+# SPDX-FileCopyrightText: (C) 2026 TuPig Synergy Contributors
+# SPDX-License-Identifier: MIT
+#
+# 合并原始 profile 并用 llvm-cov 出覆盖率报告。
+# 由 cmake/Coverage.cmake 配置出来，用 `cmake -P` 执行。
+
+set(PROFDATA_TOOL "@SYNERGY_LLVM_PROFDATA@")
+set(COV_TOOL "@SYNERGY_LLVM_COV@")
+set(PROFILE_DIR "@SYNERGY_COVERAGE_PROFILE_DIR@")
+set(OUTPUT_DIR "@CMAKE_BINARY_DIR@/coverage")
+set(MERGED_PROF "${OUTPUT_DIR}/coverage.profdata")
+
+file(GLOB PROFRAW_FILES "${PROFILE_DIR}/*.profraw")
+
+if(NOT PROFRAW_FILES)
+  message(FATAL_ERROR
+    "没有找到任何 .profraw 文件（${PROFILE_DIR}）。\n"
+    "先跑测试产生覆盖率数据：ctest --test-dir <build> --output-on-failure\n"
+    "注意 LLVM_PROFILE_FILE 要指向这个目录，配置阶段已经设好环境变量。")
+endif()
+
+list(LENGTH PROFRAW_FILES PROFRAW_COUNT)
+message(STATUS "合并 ${PROFRAW_COUNT} 份原始 profile")
+
+# 合并成单个 profdata。--sparse 用于并行跑出来的大量 profile，能省内存。
+execute_process(
+  COMMAND "${PROFDATA_TOOL}" merge -sparse ${PROFRAW_FILES} -o "${MERGED_PROF}"
+  RESULT_VARIABLE merge_result
+  ERROR_VARIABLE merge_error
+)
+if(NOT merge_result EQUAL 0)
+  message(FATAL_ERROR "llvm-profdata merge 失败：\n${merge_error}")
+endif()
+if(NOT EXISTS "${MERGED_PROF}")
+  message(FATAL_ERROR "llvm-profdata 没有产出 ${MERGED_PROF}")
+endif()
+
+# 每个测试可执行文件都带一份插桩映像，llvm-cov 需要把它们全部列出，
+# 才能把计数器映射回源码行。少列一个，那个测试覆盖过的行就统计不到。
+set(OBJECTS_FILE "${OUTPUT_DIR}/objects.rsp")
+file(REMOVE "${OBJECTS_FILE}")
+
+foreach(test_target @SYNERGY_COVERAGE_TEST_EXECUTABLES@)
+  if(EXISTS "${test_target}")
+    file(APPEND "${OBJECTS_FILE}" "${test_target}\n")
+  endif()
+endforeach()
+
+if(NOT EXISTS "${OBJECTS_FILE}")
+  message(FATAL_ERROR "没有任何测试可执行文件，无法生成报告。")
+endif()
+
+file(STRINGS "${OBJECTS_FILE}" TEST_OBJECTS)
+list(LENGTH TEST_OBJECTS TEST_OBJECT_COUNT)
+message(STATUS "统计 ${TEST_OBJECT_COUNT} 个测试可执行文件")
+
+# llvm-cov 的多对象写法是重复 -object，不能把路径并列放在后面：
+# 并列时它只读第一个对象，其余静默忽略，报告会少掉大部分数据。
+set(OBJECT_ARGS "")
+foreach(obj IN LISTS TEST_OBJECTS)
+  list(APPEND OBJECT_ARGS -object "${obj}")
+endforeach()
+
+# 忽略规则直接写在这里，不从 CMakeLists 传字符串过来。
+#
+# 不能用 set(IGNORE_LIST "...") 传：CMake 的 set() 会解析引号里的内容，正则里
+# 的 \. 会被当成非法的转义序列，报 "Invalid escape sequence" 警告，日志门禁
+# 就会把它当成失败。list(JOIN) 也一样——它接的是已经解析过的列表。
+#
+# 这里用一个不带反斜杠的写法绕开：正则里用 [.] 代替 \. 表示字面点号，
+# 用 [/] 代替 [\\/]。llvm-cov 的 -ignore-filename-regex 是 POSIX 正则，
+# 字符类写法等价。
+set(IGNORE_LIST
+  ".*[/]third_party[/].*"
+  ".*[/]unittests[/].*"
+  ".*[/]autogen[/].*"
+  ".*[/]_autogen[/].*"
+  ".*[/]moc_.*[.](cpp|h)$"
+  ".*[/]Microsoft Visual Studio[/].*"
+  ".*[/]Windows Kits[/].*"
+  ".*[/]Xcode[.]app[/].*"
+  ".*[/]usr[/]include[/].*"
+)
+list(JOIN IGNORE_LIST "|" IGNORE_PIPE)
+
+# 逐文件行覆盖率摘要。--show-branches=count 需要更多空间，这里只要行数据。
+execute_process(
+  COMMAND "${COV_TOOL}" report ${OBJECT_ARGS}
+    "-instr-profile=${MERGED_PROF}"
+    "-ignore-filename-regex=${IGNORE_PIPE}"
+  OUTPUT_FILE "${OUTPUT_DIR}/coverage.txt"
+  RESULT_VARIABLE report_result
+  ERROR_VARIABLE report_error
+)
+if(NOT report_result EQUAL 0)
+  message(FATAL_ERROR "llvm-cov report 失败：\n${report_error}")
+endif()
+
+# LCOV 格式给覆盖率服务和编辑器插件用。
+execute_process(
+  COMMAND "${COV_TOOL}" export ${OBJECT_ARGS}
+    "-instr-profile=${MERGED_PROF}"
+    "-ignore-filename-regex=${IGNORE_PIPE}"
+    "-format=lcov"
+  OUTPUT_FILE "${OUTPUT_DIR}/coverage.lcov"
+  RESULT_VARIABLE export_result
+  ERROR_VARIABLE export_error
+)
+if(NOT export_result EQUAL 0)
+  message(FATAL_ERROR "llvm-cov export 失败：\n${export_error}")
+endif()
+
+# 把总计单独摘出来，CI 里直接读这一行就够了。
+file(STRINGS "${OUTPUT_DIR}/coverage.txt" TOTAL_LINE REGEX "^TOTAL")
+message(STATUS "覆盖率报告已生成：${OUTPUT_DIR}")
+if(TOTAL_LINE)
+  message(STATUS "总计：${TOTAL_LINE}")
+endif()

@@ -457,7 +457,14 @@ if(BUILD_TESTS)
   enable_testing()
 endif()
 
+# 覆盖率的编译插桩要在 add_subdirectory(src) 之前生效，否则源码已经按
+# 非插桩方式编完了。报告目标依赖的测试目标要在 src 之后才存在，所以在
+# 末尾再用 synergy_finalize_coverage() 收尾。
+include(cmake/Coverage.cmake)
+
 add_subdirectory(src)
+
+synergy_finalize_coverage()
 
 # Deploy catalogues on every build so incremental translation edits are copied.
 # Bundles keep data in Resources; MacOS is reserved for executable code and
