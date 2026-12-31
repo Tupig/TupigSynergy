@@ -59,7 +59,7 @@ I18N::I18N(QObject *parent) : QObject{parent}
   }
 
   if (m_appTrPath.isEmpty()) {
-    qInfo() << "no app translations found";
+    qInfo() << QT_TRANSLATE_NOOP("EngineLogMessages", "no app translations found");
   }
 
   const auto qt = QStringLiteral("qt");
@@ -89,7 +89,7 @@ I18N::I18N(QObject *parent) : QObject{parent}
   }
 
   if (m_qtTrPath.isEmpty()) {
-    qInfo() << "no qt translations found";
+    qInfo() << QT_TRANSLATE_NOOP("EngineLogMessages", "no qt translations found");
   }
 
   detectLanguages();

@@ -4332,6 +4332,210 @@ Package: %3</source>
         <source>failed to connect to server: Timed out waiting for the server greeting</source>
         <translation>连接服务端失败：等待服务端回应超时</translation>
     </message>
+    <message>
+        <source>Cannot open the managed Windows service configuration.</source>
+        <translation>无法打开受管理的 Windows 服务配置。</translation>
+    </message>
+    <message>
+        <source>Use --help for more information.</source>
+        <translation>使用 --help 查看更多信息。</translation>
+    </message>
+    <message>
+        <source>cannot add test menu, main window not set</source>
+        <translation>无法添加测试菜单，尚未设置主窗口</translation>
+    </message>
+    <message>
+        <source>test fatal error</source>
+        <translation>测试致命错误</translation>
+    </message>
+    <message>
+        <source>test critical error</source>
+        <translation>测试严重错误</translation>
+    </message>
+    <message>
+        <source>scope tab: no QTabWidget in settings dialog, skipping</source>
+        <translation>作用域选项卡：设置对话框中没有 QTabWidget，跳过</translation>
+    </message>
+    <message>
+        <source>settings migration: scope %s, migrated %d keys, dropped %d obsolete</source>
+        <translation>设置迁移：范围 %s，已迁移 %d 个键，丢弃 %d 个过时的键</translation>
+    </message>
+    <message>
+        <source>settings migration: %s legacy shares storage with new file, skipping clear</source>
+        <translation>设置迁移：%s 旧设置与新文件共用存储，跳过清除</translation>
+    </message>
+    <message>
+        <source>settings migration: %s legacy not writable, leaving legacy keys in place</source>
+        <translation>设置迁移：%s 旧设置不可写，保留旧键</translation>
+    </message>
+    <message>
+        <source>settings migration: cleared %s legacy storage at %s</source>
+        <translation>设置迁移：已清除 %s 旧存储，位置：%s</translation>
+    </message>
+    <message>
+        <source>settings migration: user-scope legacy backed up to</source>
+        <translation>设置迁移：用户范围的旧设置已备份到</translation>
+    </message>
+    <message>
+        <source>settings migration: system-scope legacy backed up to</source>
+        <translation>设置迁移：系统范围的旧设置已备份到</translation>
+    </message>
+    <message>
+        <source>settings file already set, skipping</source>
+        <translation>设置文件已设置，跳过</translation>
+    </message>
+    <message>
+        <source>settings file changed:</source>
+        <translation>设置文件已更改：</translation>
+    </message>
+    <message>
+        <source>state file already set, skipping</source>
+        <translation>状态文件已设置，跳过</translation>
+    </message>
+    <message>
+        <source>state file changed:</source>
+        <translation>状态文件已更改：</translation>
+    </message>
+    <message>
+        <source>checking for portable settings file at:</source>
+        <translation>正在检查便携版设置文件：</translation>
+    </message>
+    <message>
+        <source>initial settings file:</source>
+        <translation>初始设置文件：</translation>
+    </message>
+    <message>
+        <source>exiting current process</source>
+        <translation>正在退出当前进程</translation>
+    </message>
+    <message>
+        <source>clearing settings</source>
+        <translation>正在清除设置</translation>
+    </message>
+    <message>
+        <source>restarting</source>
+        <translation>正在重启</translation>
+    </message>
+    <message>
+        <source>skipping restart</source>
+        <translation>跳过重启</translation>
+    </message>
+    <message>
+        <source>generating tls certificate, all clients must trust the new fingerprint</source>
+        <translation>正在生成 TLS 证书，所有客户端都必须信任新的指纹</translation>
+    </message>
+    <message>
+        <source>tls certificate generated</source>
+        <translation>TLS 证书已生成</translation>
+    </message>
+    <message>
+        <source>retry cancelled, process state is not retry pending</source>
+        <translation>已取消重试，进程状态不是等待重试</translation>
+    </message>
+    <message>
+        <source>desktop process exited normally</source>
+        <translation>桌面进程正常退出</translation>
+    </message>
+    <message>
+        <source>setting daemon log level:</source>
+        <translation>正在设置守护进程日志级别：</translation>
+    </message>
+    <message>
+        <source>process is not running, skipping terminate</source>
+        <translation>进程未运行，跳过终止</translation>
+    </message>
+    <message>
+        <source>process is running or starting, closing</source>
+        <translation>进程正在运行或启动，正在关闭</translation>
+    </message>
+    <message>
+        <source>connected to core ipc server</source>
+        <translation>已连接到核心 IPC 服务器</translation>
+    </message>
+    <message>
+        <source>core ipc server shut down cleanly</source>
+        <translation>核心 IPC 服务器已正常关闭</translation>
+    </message>
+    <message>
+        <source>osx notification was not shown</source>
+        <translation>未显示 macOS 通知</translation>
+    </message>
+    <message>
+        <source>log level:</source>
+        <translation>日志级别：</translation>
+    </message>
+    <message>
+        <source>restarting core process</source>
+        <translation>正在重启核心进程</translation>
+    </message>
+    <message>
+        <source>process mode changed to %1, stopping %2 process</source>
+        <translation>进程模式已更改为 %1，正在停止 %2 进程</translation>
+    </message>
+    <message>
+        <source>daemon log path:</source>
+        <translation>守护进程日志路径：</translation>
+    </message>
+    <message>
+        <source>no core settings to clear in desktop mode</source>
+        <translation>桌面模式下没有需要清除的核心设置</translation>
+    </message>
+    <message>
+        <source>reset to default values</source>
+        <translation>重置为默认值</translation>
+    </message>
+    <message>
+        <source>%1 ipc client not in unconnected state, disconnecting</source>
+        <translation>%1 IPC 客户端不是未连接状态，正在断开连接</translation>
+    </message>
+    <message>
+        <source>%1 ipc client connecting to server: %2</source>
+        <translation>%1 IPC 客户端正在连接服务器：%2</translation>
+    </message>
+    <message>
+        <source>%1 ipc client retrying connection, attempt: %2</source>
+        <translation>%1 IPC 客户端正在重试连接，次数：%2</translation>
+    </message>
+    <message>
+        <source>%1 ipc client disconnecting from server</source>
+        <translation>%1 IPC 客户端正在断开与服务器的连接</translation>
+    </message>
+    <message>
+        <source>%1 ipc client disconnected from server</source>
+        <translation>%1 IPC 客户端已断开与服务器的连接</translation>
+    </message>
+    <message>
+        <source>%1 ipc client message: %2</source>
+        <translation>%1 IPC 客户端消息：%2</translation>
+    </message>
+    <message>
+        <source>%1 ipc server is shutting down</source>
+        <translation>%1 IPC 服务器正在关闭</translation>
+    </message>
+    <message>
+        <source>%1 ipc client connected</source>
+        <translation>%1 IPC 客户端已连接</translation>
+    </message>
+    <message>
+        <source>%1 ipc client sent message: %2</source>
+        <translation>%1 IPC 客户端已发送消息：%2</translation>
+    </message>
+    <message>
+        <source>initial language: </source>
+        <translation>初始语言：</translation>
+    </message>
+    <message>
+        <source>version</source>
+        <translation>版本</translation>
+    </message>
+    <message>
+        <source>no app translations found</source>
+        <translation>未找到应用翻译文件</translation>
+    </message>
+    <message>
+        <source>no qt translations found</source>
+        <translation>未找到 Qt 翻译文件</translation>
+    </message>
 </context>
 <context>
     <name>EngineLogFormats</name>
@@ -5396,6 +5600,34 @@ Package: %3</source>
     <message>
         <source>connection %zu: timed out</source>
         <translation>连接 %zu：超时</translation>
+    </message>
+    <message>
+        <source>failed to restrict the system directory: %s</source>
+        <translation>无法限制系统目录的权限：%s</translation>
+    </message>
+    <message>
+        <source>failed to build the security descriptor for %s</source>
+        <translation>无法为 %s 创建安全描述符</translation>
+    </message>
+    <message>
+        <source>system directory security descriptor has no DACL: %s</source>
+        <translation>系统目录的安全描述符没有 DACL：%s</translation>
+    </message>
+    <message>
+        <source>failed to restrict the system directory (error %lu): %s</source>
+        <translation>无法限制系统目录的权限（错误 %lu）：%s</translation>
+    </message>
+    <message>
+        <source>desktop process was running, retrying in %d ms</source>
+        <translation>桌面进程曾在运行，将在 %d 毫秒后重试</translation>
+    </message>
+    <message>
+        <source>core process state changed: %s -&gt; %s</source>
+        <translation>核心进程状态已更改：%s -&gt; %s</translation>
+    </message>
+    <message>
+        <source>%1 ipc client sent hello with version: %2</source>
+        <translation>%1 ipc 客户端已发送 hello，版本：%2</translation>
     </message>
 </context>
 </TS>

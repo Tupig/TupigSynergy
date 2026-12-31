@@ -105,8 +105,7 @@ QByteArray certFingerprint(const QString &certPath)
 bool generateCertificateAt(const QString &certPath, int keyLength)
 {
   qDebug(
-      "generating tls certificate, "
-      "all clients must trust the new fingerprint"
+      qUtf8Printable(QCoreApplication::translate("EngineLogMessages", "generating tls certificate, all clients must trust the new fingerprint"))
   );
 
   QFileInfo info(certPath);
@@ -131,7 +130,7 @@ bool generateCertificateAt(const QString &certPath, int keyLength)
                           << e.what();
     return false;
   }
-  qDebug("tls certificate generated");
+  qDebug(qUtf8Printable(QCoreApplication::translate("EngineLogMessages", "tls certificate generated")));
   return true;
 }
 

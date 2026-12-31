@@ -71,7 +71,7 @@ void FeatureHandler::handleAppStart()
 void FeatureHandler::addTestMenu()
 {
   if (m_mainWindow == nullptr) {
-    qWarning("cannot add test menu, main window not set");
+    qWarning(QT_TRANSLATE_NOOP("EngineLogMessages", "cannot add test menu, main window not set"));
     return;
   }
 
@@ -79,11 +79,11 @@ void FeatureHandler::addTestMenu()
   m_mainWindow->menuBar()->addMenu(testMenu);
 
   auto fatalAction = new QAction(QObject::tr("Trigger fatal error"), m_mainWindow);
-  QObject::connect(fatalAction, &QAction::triggered, [] { qFatal("test fatal error"); });
+  QObject::connect(fatalAction, &QAction::triggered, [] { qFatal(QT_TRANSLATE_NOOP("EngineLogMessages", "test fatal error")); });
   testMenu->addAction(fatalAction);
 
   auto criticalAction = new QAction(QObject::tr("Trigger critical error"), m_mainWindow);
-  QObject::connect(criticalAction, &QAction::triggered, [] { qCritical("test critical error"); });
+  QObject::connect(criticalAction, &QAction::triggered, [] { qCritical(QT_TRANSLATE_NOOP("EngineLogMessages", "test critical error")); });
   testMenu->addAction(criticalAction);
 }
 
@@ -226,7 +226,7 @@ void FeatureHandler::addScopeTab(QDialog *parent) const
 {
   auto *tabWidget = parent->findChild<QTabWidget *>();
   if (tabWidget == nullptr) {
-    qWarning("scope tab: no QTabWidget in settings dialog, skipping");
+    qWarning(QT_TRANSLATE_NOOP("EngineLogMessages", "scope tab: no QTabWidget in settings dialog, skipping"));
     return;
   }
 

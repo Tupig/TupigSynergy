@@ -120,7 +120,9 @@ static int runGui(int argc, char *argv[])
 #endif
 
   // Ensure the I18N object is made before strings
-  QTextStream(stdout) << "initial language: " << I18N::currentLanguage() << '\n';
+  const auto initialLanguage = I18N::currentLanguage();
+  QTextStream(stdout) << QCoreApplication::translate("EngineLogMessages", "initial language: ")
+                      << initialLanguage << '\n';
 #ifdef SYNERGY_STARTUP_PROBE
   synergy::testing::startupProbePhase("i18n-ready");
 #endif
@@ -138,7 +140,7 @@ static int runGui(int argc, char *argv[])
   parser.parse(QCoreApplication::arguments());
 
   if (!parser.errorText().isEmpty()) {
-    qCritical().noquote() << parser.errorText() << "\nUse --help for more information.";
+    qCritical().noquote() << parser.errorText() << "\n" << QCoreApplication::translate("EngineLogMessages", "Use --help for more information.");
     return s_exitArgs;
   }
 
@@ -206,7 +208,7 @@ static int runGui(int argc, char *argv[])
   updateIconTheme();
 
   qInstallMessageHandler(synergy::gui::messages::messageHandler);
-  qInfo("%s v%s", kAppName, kDisplayVersion);
+  qInfo("%s %s", QT_TRANSLATE_NOOP("EngineLogMessages", "version"), kDisplayVersion);
 
 #if defined(Q_OS_MACOS)
 

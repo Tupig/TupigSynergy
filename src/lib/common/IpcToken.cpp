@@ -8,6 +8,7 @@
 
 #include "common/Settings.h"
 
+#include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
 #include <QFile>
@@ -163,7 +164,7 @@ bool writeIpcToken(const QString &serverName, const QString &token)
   // local users cannot replace or tamper with its contents; the token file
   // itself is restricted explicitly below and remains protected either way
   if (!restrictSystemDirectoryPermissions(dir)) {
-    qWarning("failed to restrict the system directory: %s", qPrintable(dir));
+    qWarning(qUtf8Printable(QCoreApplication::translate("EngineLogFormats", "failed to restrict the system directory: %s")), qPrintable(dir));
   }
 
   const auto bytes = token.toUtf8();
@@ -231,7 +232,7 @@ bool restrictSystemDirectoryPermissions(const QString &path, bool interactiveRea
   const auto sddl = systemDirSddl(interactiveRead);
   PSECURITY_DESCRIPTOR descriptor = nullptr;
   if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &descriptor, nullptr)) {
-    qWarning("failed to build the security descriptor for %s", qPrintable(path));
+    qWarning(qUtf8Printable(QCoreApplication::translate("EngineLogFormats", "failed to build the security descriptor for %s")), qPrintable(path));
     return false;
   }
 
@@ -240,7 +241,7 @@ bool restrictSystemDirectoryPermissions(const QString &path, bool interactiveRea
   PACL dacl = nullptr;
   if (!GetSecurityDescriptorDacl(descriptor, &present, &dacl, &defaulted) || !present || dacl == nullptr) {
     LocalFree(descriptor);
-    qWarning("system directory security descriptor has no DACL: %s", qPrintable(path));
+    qWarning(qUtf8Printable(QCoreApplication::translate("EngineLogFormats", "system directory security descriptor has no DACL: %s")), qPrintable(path));
     return false;
   }
 
@@ -267,7 +268,7 @@ bool restrictSystemDirectoryPermissions(const QString &path, bool interactiveRea
   CloseHandle(directory);
   if (status != ERROR_SUCCESS) {
     qWarning(
-        "failed to restrict the system directory (error %lu): %s", static_cast<unsigned long>(status), qPrintable(path)
+        qUtf8Printable(QCoreApplication::translate("EngineLogFormats", "failed to restrict the system directory (error %lu): %s")), static_cast<unsigned long>(status), qPrintable(path)
     );
     return false;
   }
