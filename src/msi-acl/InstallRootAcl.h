@@ -18,9 +18,11 @@ enum class AccessPolicy
 {
   // No ordinary principal may hold write access.
   //
-  // A fresh install must meet this bar: the folder is about to receive
-  // privileged payload, so an ordinary user must not be able to plant a file
-  // or swap a reparse point before the installer writes.
+  // The folder that receives this product's payload has to meet this bar: an
+  // ordinary user must not be able to plant a file or swap a reparse point
+  // before the installer writes. The installer creates that folder and
+  // applies the component permissions to it, so this holds even when the
+  // parent is writable.
   Strict,
   // An ordinary principal may hold write access only when the grant was
   // inherited from an ancestor.
