@@ -4362,19 +4362,19 @@ Package: %3</source>
     </message>
     <message>
         <source>settings migration: scope %1, migrated %2 keys, dropped %3 obsolete</source>
-        <translation>设置迁移：范围 %s，已迁移 %d 个键，丢弃 %d 个过时的键</translation>
+        <translation>设置迁移：范围 %1，已迁移 %2 个键，丢弃 %3 个过时的键</translation>
     </message>
     <message>
         <source>settings migration: %1 legacy shares storage with new file, skipping clear</source>
-        <translation>设置迁移：%s 旧设置与新文件共用存储，跳过清除</translation>
+        <translation>设置迁移：%1 旧设置与新文件共用存储，跳过清除</translation>
     </message>
     <message>
         <source>settings migration: %1 legacy not writable, leaving legacy keys in place</source>
-        <translation>设置迁移：%s 旧设置不可写，保留旧键</translation>
+        <translation>设置迁移：%1 旧设置不可写，保留旧键</translation>
     </message>
     <message>
         <source>settings migration: cleared %1 legacy storage at %2</source>
-        <translation>设置迁移：已清除 %s 旧存储，位置：%s</translation>
+        <translation>设置迁移：已清除 %1 旧存储，位置：%2</translation>
     </message>
     <message>
         <source>settings migration: user-scope legacy backed up to</source>
@@ -5611,15 +5611,15 @@ Package: %3</source>
     </message>
     <message>
         <source>failed to restrict the system directory: %1</source>
-        <translation>无法限制系统目录的权限：%s</translation>
+        <translation>无法限制系统目录的权限：%1</translation>
     </message>
     <message>
         <source>failed to build the security descriptor for %1</source>
-        <translation>无法为 %s 创建安全描述符</translation>
+        <translation>无法为 %1 创建安全描述符</translation>
     </message>
     <message>
         <source>system directory security descriptor has no DACL: %1</source>
-        <translation>系统目录的安全描述符没有 DACL：%s</translation>
+        <translation>系统目录的安全描述符没有 DACL：%1</translation>
     </message>
     <message>
         <source>failed to restrict the system directory (error %lu): %s</source>
@@ -5627,7 +5627,7 @@ Package: %3</source>
     </message>
     <message>
         <source>desktop process was running, retrying in %1 ms</source>
-        <translation>桌面进程曾在运行，将在 %d 毫秒后重试</translation>
+        <translation>桌面进程曾在运行，将在 %1 毫秒后重试</translation>
     </message>
     <message>
         <source>core process state changed: %s -&gt; %s</source>
