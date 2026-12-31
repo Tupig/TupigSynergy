@@ -451,6 +451,12 @@ if(WIN32)
   add_subdirectory(src/msi-acl)
 endif()
 
+# 必须在顶层打开，子目录里再调 ctest 找不到用例：
+# CTest 只认顶层生成的 CTestTestfile.cmake 作为入口。
+if(BUILD_TESTS)
+  enable_testing()
+endif()
+
 add_subdirectory(src)
 
 # Deploy catalogues on every build so incremental translation edits are copied.
