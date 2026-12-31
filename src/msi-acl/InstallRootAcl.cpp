@@ -360,17 +360,25 @@ bool safeDestination(const std::wstring &root, bool existingProduct)
     // be trusted, and an inherited grant is accepted while an explicit one is
     // refused.
     //
-    // The leaf is where this product's payload lands, so a fresh install
-    // keeps the strict bar there. The installer creates that folder and
-    // applies the component permissions to it, so ordinary users are kept out
-    // of the installed tree even though its parent is writable.
-    const AccessPolicy policy = leaf ? (existingProduct ? AccessPolicy::InheritedGrantsOnly : AccessPolicy::Strict)
-                                      : AccessPolicy::OwnerOnly;
+    // The leaf is where this product's payload lands.
+    //
+    // An upgrade reuses the folder the previous product installed into, so an
+    // explicit write grant there is refused: that is what an attacker adds to
+    // make the installer write into a location they control. A grant inherited
+    // from the parent is the volume's policy and the installer replaces it with
+    // the component permissions a few actions later.
+    //
+    // A fresh install either creates the leaf or takes over an empty one the
+    // user made beforehand. Either way the installer applies the component
+    // permissions to it, so an inherited grant is replaced rather than kept,
+    // and it is accepted for the same reason. An explicit grant is refused in
+    // both cases: that is the attacker's own doing and no later action removes
+    // it.
+    const AccessPolicy policy = leaf ? AccessPolicy::InheritedGrantsOnly : AccessPolicy::OwnerOnly;
     if (!protectedDirectory(directory.get(), prohibited, leaf ? writeTree : 0, false, policy))
       return false;
     if (leaf)
       return existingProduct || emptyDirectory(path);
-
     parents.push_back(std::move(directory));
     const auto separator = root.find(L'\\', end == 3 ? end : end + 1);
     end = separator == std::wstring::npos ? root.size() : separator;

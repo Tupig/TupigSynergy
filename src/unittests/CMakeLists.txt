@@ -48,6 +48,10 @@ function(synergy_add_test)
   add_executable(${T_NAME} "${T_SOURCE}")
   set_target_properties(${T_NAME} PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    # 多配置生成器（Visual Studio）会在输出目录下再按配置建子目录，
+    # 而 ctest 登记的命令用的是 $<TARGET_FILE:...>，会带上那层子目录。
+    # 这里同时指定配置目录，多配置生成器就不会再加一层。
+    RUNTIME_OUTPUT_DIRECTORY_<CONFIG> "${CMAKE_CURRENT_BINARY_DIR}"
   )
   target_link_libraries(${T_NAME} PRIVATE ${T_DEPENDS} ${T_LIBS} Qt6::Test)
 
@@ -146,3 +150,6 @@ endfunction()
 
 add_subdirectory(base)
 add_subdirectory(common)
+if(WIN32)
+  add_subdirectory(platform)
+endif()
