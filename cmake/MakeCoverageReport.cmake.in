@@ -61,10 +61,26 @@ foreach(obj IN LISTS TEST_OBJECTS)
   list(APPEND OBJECT_ARGS -object "${obj}")
 endforeach()
 
-# 用 list(JOIN) 而不是 string(REPLACE)："|" 拼串时 CMake 会按字符串处理，
-# 正则里的 \. 之类的转义序列会触发 "Invalid escape sequence" 警告，把日志门禁
-# 弄挂。list(JOIN) 只做连接，不看内容。
-set(IGNORE_LIST "@SYNERGY_COVERAGE_IGNORE_REGEX@")
+# 忽略规则直接写在这里，不从 CMakeLists 传字符串过来。
+#
+# 不能用 set(IGNORE_LIST "...") 传：CMake 的 set() 会解析引号里的内容，正则里
+# 的 \. 会被当成非法的转义序列，报 "Invalid escape sequence" 警告，日志门禁
+# 就会把它当成失败。list(JOIN) 也一样——它接的是已经解析过的列表。
+#
+# 这里用一个不带反斜杠的写法绕开：正则里用 [.] 代替 \. 表示字面点号，
+# 用 [/] 代替 [\\/]。llvm-cov 的 -ignore-filename-regex 是 POSIX 正则，
+# 字符类写法等价。
+set(IGNORE_LIST
+  ".*[/]third_party[/].*"
+  ".*[/]unittests[/].*"
+  ".*[/]autogen[/].*"
+  ".*[/]_autogen[/].*"
+  ".*[/]moc_.*[.](cpp|h)$"
+  ".*[/]Microsoft Visual Studio[/].*"
+  ".*[/]Windows Kits[/].*"
+  ".*[/]Xcode[.]app[/].*"
+  ".*[/]usr[/]include[/].*"
+)
 list(JOIN IGNORE_LIST "|" IGNORE_PIPE)
 
 # 逐文件行覆盖率摘要。--show-branches=count 需要更多空间，这里只要行数据。

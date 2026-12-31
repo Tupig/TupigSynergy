@@ -140,26 +140,9 @@ set_property(GLOBAL PROPERTY SYNERGY_COVERAGE_TESTS "")
 # 覆盖率只算项目自己的源码。分母里混进第三方树、生成代码或测试自身，
 # 百分比就会变成一个看不出问题的数字。
 #
-# llvm-cov 的 -ignore-filename-regex 允许多条，任一命中即排除。这里的顺序
-# 从「肯定排除」到「形状排除」：
-#   third_party  第三方依赖，不是我们的代码
-#   unittests    测试自身
-#   autogen/moc  Qt 元对象生成的代码
-#   系统头       MSVC / Windows SDK / macOS SDK 的标准库
-#
-# 不按构建目录名排除：构建目录可以叫任何名字（build、build-cov、out…），
-# 按名字猜会把位于其中的源码一起排掉。构建生成的头由上面 autogen 一条覆盖。
-set(SYNERGY_COVERAGE_IGNORE_REGEX
-  ".*[\\\\/]third_party[\\\\/].*"
-  ".*[\\\\/]unittests[\\\\/].*"
-  ".*[\\\\/]autogen[\\\\/].*"
-  ".*[\\\\/]_autogen[\\\\/].*"
-  ".*[\\\\/]moc_.*\\.(cpp|h)$"
-  ".*[\\\\/]Microsoft Visual Studio[\\\\/].*"
-  ".*[\\\\/]Windows Kits[\\\\/].*"
-  ".*[\\\\/]Xcode\\.app[\\\\/].*"
-  ".*[\\\\/]usr[\\\\/]include[\\\\/].*"
-)
+# 忽略规则写在 MakeCoverageReport.cmake.in 里，不在这里通过字符串传递：
+# CMake 的 set() 会解析引号里的内容，正则里的转义序列会被当成非法序列报
+# 警告，日志门禁会把它判成失败。
 
 # 报告目标要等所有测试目标都注册完才能确定文件路径，所以放到
 # synergy_finalize_coverage() 里建。顶层 CMakeLists 在 add_subdirectory(src) 之后调用。
