@@ -27,6 +27,7 @@
 #include "common/I18N.h"
 #include "common/Settings.h"
 
+#include <QCoreApplication>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
@@ -71,7 +72,8 @@ void FeatureHandler::handleAppStart()
 void FeatureHandler::addTestMenu()
 {
   if (m_mainWindow == nullptr) {
-    qWarning(QT_TRANSLATE_NOOP("EngineLogMessages", "cannot add test menu, main window not set"));
+    qWarning().noquote() << QCoreApplication::translate("EngineLogMessages", "cannot add test menu, main window not set");
+    ;
     return;
   }
 
@@ -79,11 +81,17 @@ void FeatureHandler::addTestMenu()
   m_mainWindow->menuBar()->addMenu(testMenu);
 
   auto fatalAction = new QAction(QObject::tr("Trigger fatal error"), m_mainWindow);
-  QObject::connect(fatalAction, &QAction::triggered, [] { qFatal(QT_TRANSLATE_NOOP("EngineLogMessages", "test fatal error")); });
+  QObject::connect(fatalAction, &QAction::triggered, [] {
+    qFatal().noquote() << QCoreApplication::translate("EngineLogMessages", "test fatal error");
+    ;
+  });
   testMenu->addAction(fatalAction);
 
   auto criticalAction = new QAction(QObject::tr("Trigger critical error"), m_mainWindow);
-  QObject::connect(criticalAction, &QAction::triggered, [] { qCritical(QT_TRANSLATE_NOOP("EngineLogMessages", "test critical error")); });
+  QObject::connect(criticalAction, &QAction::triggered, [] {
+    qCritical().noquote() << QCoreApplication::translate("EngineLogMessages", "test critical error");
+    ;
+  });
   testMenu->addAction(criticalAction);
 }
 
@@ -226,7 +234,8 @@ void FeatureHandler::addScopeTab(QDialog *parent) const
 {
   auto *tabWidget = parent->findChild<QTabWidget *>();
   if (tabWidget == nullptr) {
-    qWarning(QT_TRANSLATE_NOOP("EngineLogMessages", "scope tab: no QTabWidget in settings dialog, skipping"));
+    qWarning().noquote() << QCoreApplication::translate("EngineLogMessages", "scope tab: no QTabWidget in settings dialog, skipping");
+    ;
     return;
   }
 

@@ -128,7 +128,8 @@ Settings *Settings::instance()
 void Settings::setSettingsFile(const QString &settingsFile)
 {
   if (Settings::settingsFile() == settingsFile) {
-    qDebug(qUtf8Printable(QCoreApplication::translate("EngineLogMessages", "settings file already set, skipping")));
+    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "settings file already set, skipping");
+    ;
     return;
   }
 
@@ -148,7 +149,8 @@ void Settings::setSettingsFile(const QString &settingsFile)
 void Settings::setStateFile(const QString &stateFile)
 {
   if (instance()->m_stateSettings->fileName() == stateFile) {
-    qDebug(qUtf8Printable(QCoreApplication::translate("EngineLogMessages", "state file already set, skipping")));
+    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "state file already set, skipping");
+    ;
     return;
   }
 

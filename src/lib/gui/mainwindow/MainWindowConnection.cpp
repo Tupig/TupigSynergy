@@ -339,8 +339,7 @@ void MainWindow::handlePeerFingerprint(const QString &fingerprint)
         prompts->pending.remove(sha256Text);
 
         if (!saved) {
-          qCritical().noquote() << QCoreApplication::translate("GuiLogMessages", "unable to write fingerprint to db:")
-                                << databasePath;
+          qCritical().noquote() << QCoreApplication::translate("GuiLogMessages", "unable to write fingerprint to db:") << databasePath;
           m_coreProcess.stop();
           return;
         }
@@ -492,8 +491,7 @@ void MainWindow::generateCertificateAsync()
             self->m_fingerprint = {QCryptographicHash::Sha256, TlsUtility::certFingerprint()};
             self->updateLocalFingerprint();
           } else {
-            qCritical().noquote(
-            ) << QCoreApplication::translate("GuiLogMessages", "failed to generate a tls certificate");
+            qCritical().noquote() << QCoreApplication::translate("GuiLogMessages", "failed to generate a tls certificate");
           }
         },
         Qt::QueuedConnection

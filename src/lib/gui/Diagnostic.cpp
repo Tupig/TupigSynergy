@@ -62,13 +62,15 @@ void restart()
   QProcess::startDetached(program, arguments);
 #endif
 
-  qDebug(qUtf8Printable(QCoreApplication::translate("EngineLogMessages", "exiting current process")));
+  qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "exiting current process");
+  ;
   QCoreApplication::exit();
 }
 
 void clearSettings(bool enableRestart)
 {
-  qDebug(qUtf8Printable(QCoreApplication::translate("EngineLogMessages", "clearing settings")));
+  qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "clearing settings");
+  ;
   Settings::proxy().clear();
 
   // Reset the windowGeometry
@@ -95,8 +97,7 @@ void clearSettings(bool enableRestart)
   // the IPC token, service config, and TLS material for every user.
   qInfo().noquote() << QCoreApplication::translate("GuiLogMessages", "removing settings file: %1").arg(settingsFile);
   if (QFile::exists(settingsFile) && !QFile::remove(settingsFile))
-    qWarning().noquote(
-    ) << QCoreApplication::translate("GuiLogMessages", "cannot remove settings file: %1").arg(settingsFile);
+    qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "cannot remove settings file: %1").arg(settingsFile);
 
   // When the settings file is in the user scope (all platforms except
   // installed Windows), the TLS material sits in an app-owned directory next
@@ -106,8 +107,7 @@ void clearSettings(bool enableRestart)
     if (QDir(tlsDir).exists()) {
       qInfo().noquote() << QCoreApplication::translate("GuiLogMessages", "removing tls directory: %1").arg(tlsDir);
       if (!QDir(tlsDir).removeRecursively())
-        qWarning().noquote(
-        ) << QCoreApplication::translate("GuiLogMessages", "cannot remove tls directory: %1").arg(tlsDir);
+        qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "cannot remove tls directory: %1").arg(tlsDir);
     }
   }
 
@@ -116,26 +116,26 @@ void clearSettings(bool enableRestart)
     if (QDir().mkpath(profilePath)) {
       QFile file(settingsFile);
       if (!file.open(QIODevice::WriteOnly))
-        qWarning().noquote(
-        ) << QCoreApplication::translate("GuiLogMessages", "cannot recreate portable settings file: %1")
+        qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "cannot recreate portable settings file: %1")
                  .arg(settingsFile);
       else {
         file.write(" ", 1);
         file.close();
       }
     } else {
-      qWarning().noquote(
-      ) << QCoreApplication::translate("GuiLogMessages", "cannot recreate portable settings directory: %1")
+      qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "cannot recreate portable settings directory: %1")
                .arg(profilePath);
     }
   }
 #endif
 
   if (enableRestart) {
-    qDebug(qUtf8Printable(QCoreApplication::translate("EngineLogMessages", "restarting")));
+    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "restarting");
+    ;
     restart();
   } else {
-    qDebug(qUtf8Printable(QCoreApplication::translate("EngineLogMessages", "skipping restart")));
+    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "skipping restart");
+    ;
   }
 }
 

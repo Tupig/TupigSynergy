@@ -27,6 +27,7 @@
 #include "app/hooks/gui_hook.h"
 #endif
 
+#include <QCoreApplication>
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDebug>
@@ -121,8 +122,8 @@ static int runGui(int argc, char *argv[])
 
   // Ensure the I18N object is made before strings
   const auto initialLanguage = I18N::currentLanguage();
-  QTextStream(stdout) << QCoreApplication::translate("EngineLogMessages", "initial language: ")
-                      << initialLanguage << '\n';
+  QTextStream(stdout) << QCoreApplication::translate("EngineLogMessages", "initial language: ") << initialLanguage
+                      << '\n';
 #ifdef SYNERGY_STARTUP_PROBE
   synergy::testing::startupProbePhase("i18n-ready");
 #endif
@@ -140,7 +141,8 @@ static int runGui(int argc, char *argv[])
   parser.parse(QCoreApplication::arguments());
 
   if (!parser.errorText().isEmpty()) {
-    qCritical().noquote() << parser.errorText() << "\n" << QCoreApplication::translate("EngineLogMessages", "Use --help for more information.");
+    qCritical().noquote() << parser.errorText() << "\n"
+                          << QCoreApplication::translate("EngineLogMessages", "Use --help for more information.");
     return s_exitArgs;
   }
 
@@ -208,7 +210,9 @@ static int runGui(int argc, char *argv[])
   updateIconTheme();
 
   qInstallMessageHandler(synergy::gui::messages::messageHandler);
-  qInfo("%s %s", QT_TRANSLATE_NOOP("EngineLogMessages", "version"), kDisplayVersion);
+  // QT_TRANSLATE_NOOP 只标记源串，不做运行时翻译；要出中文得用
+  // QCoreApplication::translate。原来的 "%s v%s" 带了应用名，这里保留。
+  qInfo().noquote() << QCoreApplication::translate("EngineLogMessages", "%1 %2").arg(kAppName, kDisplayVersion);
 
 #if defined(Q_OS_MACOS)
 

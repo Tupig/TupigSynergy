@@ -30,8 +30,7 @@ ScreenSetupModel::ScreenSetupModel(synergy::gui::ScreenList &screens, int numCol
   // bound rows and columns to prevent multiply overflow.
   // this is unlikely to happen, as the grid size is only 3x9.
   if (m_NumColumns > 100 || m_NumRows > 100) {
-    qWarning().noquote(
-    ) << QCoreApplication::translate("GuiLogMessages", "grid size out of bounds: %1 columns x %2 rows, clamping to 100")
+    qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "grid size out of bounds: %1 columns x %2 rows, clamping to 100")
              .arg(m_NumColumns)
              .arg(m_NumRows);
     m_NumColumns = std::min(m_NumColumns, 100);

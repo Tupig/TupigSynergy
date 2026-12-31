@@ -218,8 +218,7 @@ MainWindow::MainWindow(const QString &instanceSocketName, std::unique_ptr<QLocal
   setupTrayIcon();
   updateScreenName();
 
-  qDebug().noquote(
-  ) << QCoreApplication::translate("GuiLogMessages", "Active settings directory: %1").arg(Settings::settingsPath());
+  qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "Active settings directory: %1").arg(Settings::settingsPath());
 
   // Force generation of a certificate on the host
   if (TlsUtility::isEnabled()) {
@@ -585,8 +584,7 @@ void MainWindow::open()
       return;
     }
     if (m_coreProcess.mode() == CoreMode::None) {
-      qWarning().noquote(
-      ) << QCoreApplication::translate("GuiLogMessages", "skipping core auto start, mode is not set");
+      qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "skipping core auto start, mode is not set");
       return;
     }
     if (ui->rbModeClient->isChecked() && ui->lineHostname->text().isEmpty())

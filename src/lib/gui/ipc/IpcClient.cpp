@@ -233,19 +233,18 @@ IpcClient::IpcClient(
 void IpcClient::connectToServer()
 {
   if (m_state == State::Connecting) {
-    qWarning().noquote(
-    ) << QCoreApplication::translate("GuiLogMessages", "%1 ipc client already connecting to server").arg(m_typeName);
+    qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "%1 ipc client already connecting to server").arg(m_typeName);
     return;
   }
 
   if (m_state != State::Unconnected) {
-    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "%1 ipc client not in unconnected state, disconnecting").arg(m_typeName);
+    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "%1 ipc client not in unconnected state, disconnecting")
+             .arg(m_typeName);
     disconnectFromServer();
   }
 
   if (m_socket->state() != QLocalSocket::UnconnectedState) {
-    qWarning().noquote(
-    ) << QCoreApplication::translate("GuiLogMessages", "%1 ipc client socket not in unconnected state, disconnecting")
+    qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "%1 ipc client socket not in unconnected state, disconnecting")
              .arg(m_typeName);
     disconnectFromServer();
   }
@@ -258,8 +257,7 @@ void IpcClient::connectToServer()
 void IpcClient::attemptConnection()
 {
   if (m_retryCount >= kRetryLimit) {
-    qWarning().noquote(
-    ) << QCoreApplication::translate("GuiLogMessages", "%1 ipc client failed to connect after %2 attempts")
+    qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "%1 ipc client failed to connect after %2 attempts")
              .arg(m_typeName, QString::number(kRetryLimit));
     m_state = State::Unconnected;
     Q_EMIT connectionFailed();
@@ -267,10 +265,11 @@ void IpcClient::attemptConnection()
   }
 
   if (m_retryCount == 0) {
-    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "%1 ipc client connecting to server: %2").arg(m_typeName, m_socketName);
+    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "%1 ipc client connecting to server: %2")
+                              .arg(m_typeName, m_socketName);
   } else {
     qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "%1 ipc client retrying connection, attempt: %2")
-                              .arg(m_typeName, QString::number(m_retryCount + 1));
+             .arg(m_typeName, QString::number(m_retryCount + 1));
   }
 
   m_state = State::Connecting;
@@ -293,8 +292,7 @@ void IpcClient::handleConnected()
     trusted = isRegisteredDaemonPeer(m_socket);
 #endif
   if (!trusted) {
-    qWarning().noquote(
-    ) << QCoreApplication::translate("GuiLogMessages", "%1 ipc server failed peer verification, refusing to send hello")
+    qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "%1 ipc server failed peer verification, refusing to send hello")
              .arg(m_typeName);
     disconnectFromServer();
     Q_EMIT connectionFailed();
@@ -304,7 +302,8 @@ void IpcClient::handleConnected()
   const auto versionId = QString::fromUtf8(kVersion);
   const auto token = synergy::readIpcToken(m_socketName);
   m_socket->write(QStringLiteral("hello=%1 %2\n").arg(versionId, token).toUtf8());
-  qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "%1 ipc client sent hello with version: %2").arg(m_typeName, versionId);
+  qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "%1 ipc client sent hello with version: %2")
+                            .arg(m_typeName, versionId);
 }
 
 void IpcClient::scheduleRetry()
@@ -410,8 +409,7 @@ void IpcClient::handleHandshakeMessage(const QStringList &parts)
 {
   if (parts.at(0) == QStringLiteral("error")) {
     const auto detail = parts.size() >= 2 ? parts.at(1) : QStringLiteral("unknown");
-    qCritical().noquote(
-    ) << QCoreApplication::translate("GuiLogMessages", "%1 ipc server rejected connection: %2").arg(m_typeName, detail);
+    qCritical().noquote() << QCoreApplication::translate("GuiLogMessages", "%1 ipc server rejected connection: %2").arg(m_typeName, detail);
     disconnectFromServer();
     Q_EMIT connectionFailed();
     return;
@@ -422,8 +420,7 @@ void IpcClient::handleHandshakeMessage(const QStringList &parts)
 
   if (parts.at(0) == QStringLiteral("versionMismatch")) {
     const auto serverVersion = parts.size() >= 2 ? parts.at(1) : QStringLiteral("unknown");
-    qWarning().noquote(
-    ) << QCoreApplication::translate("GuiLogMessages", "%1 ipc version mismatch (client: %2, server: %3)")
+    qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "%1 ipc version mismatch (client: %2, server: %3)")
              .arg(m_typeName, versionId, serverVersion);
     m_state = State::Connected;
     m_handshakeTimer.stop();
@@ -436,8 +433,7 @@ void IpcClient::handleHandshakeMessage(const QStringList &parts)
   }
 
   if (parts.size() < 2) {
-    qCritical().noquote(
-    ) << QCoreApplication::translate("GuiLogMessages", "%1 ipc server hello missing version").arg(m_typeName);
+    qCritical().noquote() << QCoreApplication::translate("GuiLogMessages", "%1 ipc server hello missing version").arg(m_typeName);
     disconnectFromServer();
     Q_EMIT connectionFailed();
     return;
@@ -462,8 +458,7 @@ void IpcClient::handleHandshakeMessage(const QStringList &parts)
 void IpcClient::sendMessage(const QString &message)
 {
   if (m_state != State::Connected) {
-    qWarning().noquote(
-    ) << QCoreApplication::translate("GuiLogMessages", "%1 cannot send command, ipc client not connected")
+    qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "%1 cannot send command, ipc client not connected")
              .arg(m_typeName);
     return;
   }
