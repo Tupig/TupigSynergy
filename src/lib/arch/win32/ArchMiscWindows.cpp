@@ -18,6 +18,7 @@
 
 #include <array>
 #include <filesystem>
+#include <limits>
 #include <stdexcept>
 
 // 调试日志系统初始化之前的 Windows 引导代码时有用。
@@ -198,12 +199,24 @@ void ArchMiscWindows::setValue(HKEY key, const TCHAR *name, const std::string &v
   }
   // REG_SZ 在 Windows 上是宽字符：直接写窄字节的话，readValueString 按宽字符
   // 读出来是乱码，每个字节和它后面的零被当成一对字符。这里先转成宽字符再写。
-  const int wideLength = MultiByteToWideChar(CP_UTF8, 0, value.c_str(), static_cast<int>(value.size()), nullptr, 0);
-  if (wideLength <= 0) {
-    return;
+  if (value.size() > static_cast<size_t>((std::numeric_limits<int>::max)())) {
+    throw std::length_error("Registry string is too long");
   }
-  std::wstring wide(static_cast<size_t>(wideLength), L'\0');
-  MultiByteToWideChar(CP_UTF8, 0, value.c_str(), static_cast<int>(value.size()), wide.data(), wideLength);
+  std::wstring wide;
+  if (!value.empty()) {
+    const int wideLength = MultiByteToWideChar(CP_UTF8, 0, value.c_str(), static_cast<int>(value.size()), nullptr, 0);
+    if (wideLength <= 0) {
+      return;
+    }
+    wide.resize(static_cast<size_t>(wideLength));
+    if (MultiByteToWideChar(CP_UTF8, 0, value.c_str(), static_cast<int>(value.size()), wide.data(), wideLength) !=
+        wideLength) {
+      return;
+    }
+  }
+  if (wide.size() >= static_cast<size_t>((std::numeric_limits<DWORD>::max)()) / sizeof(wchar_t)) {
+    throw std::length_error("Registry string is too long");
+  }
   RegSetValueExW(
       key, name, 0, REG_SZ, reinterpret_cast<const BYTE *>(wide.c_str()),
       static_cast<DWORD>((wide.size() + 1) * sizeof(wchar_t))
@@ -229,7 +242,7 @@ std::wstring ArchMiscWindows::readBinaryOrString(HKEY key, const TCHAR *name, DW
   }
 
   // 长度为零就返回空串
-  if (size == 0) {
+  if (size == 0 || (type == REG_SZ && size % sizeof(wchar_t) != 0)) {
     return std::wstring();
   }
 
@@ -244,7 +257,7 @@ std::wstring ArchMiscWindows::readBinaryOrString(HKEY key, const TCHAR *name, DW
   // 读值
   DWORD read = static_cast<DWORD>(count * sizeof(wchar_t));
   result = RegQueryValueEx(key, name, 0, &actualType, reinterpret_cast<BYTE *>(buffer), &read);
-  if (result != ERROR_SUCCESS || actualType != type) {
+  if (result != ERROR_SUCCESS || actualType != type || (wide && read % sizeof(wchar_t) != 0)) {
     delete[] buffer;
     return std::wstring();
   }

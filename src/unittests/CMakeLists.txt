@@ -90,6 +90,12 @@ function(synergy_add_test)
   )
   set_tests_properties(${T_NAME} PROPERTIES TIMEOUT ${T_TIMEOUT})
 
+  # 临时文件放在本次构建目录内；不替换其他测试环境设置。
+  set(_test_temp "${CMAKE_BINARY_DIR}/src/unittests/temp/${T_NAME}")
+  file(MAKE_DIRECTORY "${_test_temp}")
+  set_property(TEST ${T_NAME} APPEND PROPERTY ENVIRONMENT
+    "TMPDIR=${_test_temp}" "TMP=${_test_temp}" "TEMP=${_test_temp}")
+
   # 覆盖率构建要知道有哪些测试可执行文件：llvm-cov 必须拿到每一份插桩映像，
   # 才能把计数器映射回源码行。这里登记，Coverage.cmake 在配置末尾读取。
   if(ENABLE_COVERAGE)

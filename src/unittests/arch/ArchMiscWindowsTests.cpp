@@ -6,6 +6,9 @@
 
 #include "arch/win32/ArchMiscWindows.h"
 
+#include <QCoreApplication>
+#include <QDir>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <windows.h>
@@ -13,7 +16,7 @@
 //! 注册表读写的行为。
 //!
 //! 应用把窗口位置、启动项等存在注册表里，读写错了用户就找不到自己的设置。
-//! 全部用例走 HKCU 下的专用测试键，不碰系统键，也不需要管理员权限。
+//! 用例只操作构建目录中独立的应用 hive，不访问用户注册表。
 class ArchMiscWindowsTests : public QObject
 {
   Q_OBJECT
@@ -29,30 +32,44 @@ private Q_SLOTS:
   void typeOfValueReportsTheStoredType();
   void typeOfValueReportsMissingValue();
   void stringValueRoundTrips();
+  void emptyStringReplacesExistingValue();
   void stringValueWithWideCharactersRoundTrips();
   void intValueRoundTrips();
   void readValueIntReturnsZeroForMissingValue();
   void readValueStringReturnsEmptyForMissingValue();
+  void malformedStringIsRejected();
   void closeKeyAcceptsNull();
 
 private:
-  //! 隔离夹具实现前禁止打开任何注册表键。
+  //! 每次返回独立句柄：被测函数会关闭传入的父句柄。
   HKEY openTestRoot();
+  QTemporaryDir m_dir{QCoreApplication::applicationDirPath() + QStringLiteral("/registry-fixture-XXXXXX")};
+  HKEY m_hive = nullptr;
 };
 
 HKEY ArchMiscWindowsTests::openTestRoot()
 {
-  return nullptr;
+  HKEY result = nullptr;
+  if (!m_hive || RegOpenKeyExW(m_hive, L"", 0, KEY_ALL_ACCESS, &result) != ERROR_SUCCESS)
+    return nullptr;
+  return result;
 }
 
 void ArchMiscWindowsTests::initTestCase()
 {
-  QFAIL("注册表测试尚未隔离，禁止操作用户注册表；需先改用一次性测试配置。");
+  QVERIFY(m_dir.isValid());
+  const auto file = QDir(m_dir.path()).filePath(QStringLiteral("test.hiv")).toStdWString();
+  const auto status = RegLoadAppKeyW(file.c_str(), &m_hive, KEY_ALL_ACCESS, REG_PROCESS_APPKEY, 0);
+  QVERIFY2(status == ERROR_SUCCESS, qPrintable(QStringLiteral("RegLoadAppKeyW 失败：%1").arg(status)));
 }
 
 void ArchMiscWindowsTests::cleanupTestCase()
 {
-  // 绝不清理用户的注册表树。
+  if (m_hive) {
+    const auto status = RegCloseKey(m_hive);
+    m_hive = nullptr;
+    QCOMPARE(status, LSTATUS(ERROR_SUCCESS));
+  }
 }
 
 void ArchMiscWindowsTests::addKeyCreatesTheKey()
@@ -62,6 +79,7 @@ void ArchMiscWindowsTests::addKeyCreatesTheKey()
 
   const auto key = ArchMiscWindows::addKey(root, TEXT("child"));
   QVERIFY(key != nullptr);
+  ArchMiscWindows::closeKey(key);
 
   // 键确实建出来了：再打开一次能找到。
   auto again = openTestRoot();
@@ -89,6 +107,7 @@ void ArchMiscWindowsTests::openKeyWithPathWalksEveryLevel()
   const TCHAR *const path[] = {TEXT("level1"), TEXT("level2"), TEXT("level3"), nullptr};
   const auto key = ArchMiscWindows::addKey(root, path);
   QVERIFY(key != nullptr);
+  ArchMiscWindows::closeKey(key);
 
   // 每一级都建出来了。
   auto again = openTestRoot();
@@ -160,6 +179,19 @@ void ArchMiscWindowsTests::stringValueRoundTrips()
   ArchMiscWindows::closeKey(key);
 }
 
+void ArchMiscWindowsTests::emptyStringReplacesExistingValue()
+{
+  auto root = openTestRoot();
+  QVERIFY(root != nullptr);
+  const auto key = ArchMiscWindows::addKey(root, TEXT("empty-string"));
+  QVERIFY(key != nullptr);
+  ArchMiscWindows::setValue(key, TEXT("value"), std::string("previous"));
+  ArchMiscWindows::setValue(key, TEXT("value"), std::string());
+  QCOMPARE(ArchMiscWindows::typeOfValue(key, TEXT("value")), ArchMiscWindows::kSTRING);
+  QVERIFY(ArchMiscWindows::readValueString(key, TEXT("value")).empty());
+  ArchMiscWindows::closeKey(key);
+}
+
 void ArchMiscWindowsTests::stringValueWithWideCharactersRoundTrips()
 {
   auto root = openTestRoot();
@@ -206,6 +238,18 @@ void ArchMiscWindowsTests::readValueStringReturnsEmptyForMissingValue()
   QVERIFY(key != nullptr);
 
   QVERIFY(ArchMiscWindows::readValueString(key, TEXT("absent")).empty());
+  ArchMiscWindows::closeKey(key);
+}
+
+void ArchMiscWindowsTests::malformedStringIsRejected()
+{
+  auto root = openTestRoot();
+  QVERIFY(root != nullptr);
+  const auto key = ArchMiscWindows::addKey(root, TEXT("malformed-string"));
+  QVERIFY(key != nullptr);
+  const BYTE data[] = {0x41};
+  QCOMPARE(RegSetValueExW(key, L"value", 0, REG_SZ, data, sizeof(data)), LSTATUS(ERROR_SUCCESS));
+  QVERIFY(ArchMiscWindows::readValueString(key, TEXT("value")).empty());
   ArchMiscWindows::closeKey(key);
 }
 

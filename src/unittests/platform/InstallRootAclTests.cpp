@@ -150,11 +150,14 @@ bool InstallRootAclTests::grant(const QString &path, const QString &rights, bool
   const auto run = [](const QStringList &arguments) {
     QProcess process;
     process.start(QStringLiteral("icacls.exe"), arguments);
-    if (!process.waitForFinished(10000)) {
+    // 全量跑测试时机器负载高，icacls 可能慢；固定 10 秒不够，会在进程还在
+    // 运行时被销毁，退出码随之变成失败。给它更长时间，并确认进程真的结束了。
+    if (!process.waitForFinished(60000)) {
       process.kill();
+      process.waitForFinished(5000);
       return false;
     }
-    return process.exitCode() == 0;
+    return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
   };
 
   // 三步把访问控制表清干净：
@@ -196,11 +199,12 @@ bool InstallRootAclTests::grantExtra(const QString &path, const QString &sid, co
   process.start(
       QStringLiteral("icacls.exe"), {native, QStringLiteral("/grant"), QStringLiteral("%1:%2").arg(sid, rights)}
   );
-  if (!process.waitForFinished(10000)) {
+  if (!process.waitForFinished(60000)) {
     process.kill();
+    process.waitForFinished(5000);
     return false;
   }
-  return process.exitCode() == 0;
+  return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
 }
 
 QString InstallRootAclTests::makeDirectory(const QString &name, const QString &rights, bool inheritable)
@@ -380,12 +384,24 @@ void InstallRootAclTests::inheritedExtraWriteGrantIsRefused()
 void InstallRootAclTests::reparsePointIsRefused()
 {
   // 路径里的重解析点能把检查引到别处，必须拒绝。
+  //
+  // 用目录联接而不是符号链接：两者都是重解析点，但联接普通用户就能建，
+  // 符号链接要特权，用例不用因此跳过。
   const auto target = makeDirectory(QStringLiteral("ReparseTarget"), QStringLiteral("R"), false);
   QVERIFY(!target.isEmpty());
   auto link = QDir(m_root->path()).filePath(QStringLiteral("ReparseLink"));
-  auto targetNative = QDir::toNativeSeparators(target);
-  if (!CreateSymbolicLinkW(widen(link), widen(targetNative), SYMBOLIC_LINK_FLAG_DIRECTORY))
-    QSKIP("symbolic links are not available to this user");
+  const auto targetNative = QDir::toNativeSeparators(target);
+  const auto linkNative = QDir::toNativeSeparators(link);
+  QProcess process;
+  process.start(
+      QStringLiteral("cmd"),
+      {QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"), linkNative, targetNative}
+  );
+  if (!process.waitForFinished(10000)) {
+    process.kill();
+    QFAIL("mklink did not finish");
+  }
+  QVERIFY2(process.exitCode() == 0, qPrintable(process.readAllStandardError()));
 
   const auto handle = openDirectory(link, true);
   QVERIFY(handle != INVALID_HANDLE_VALUE);
