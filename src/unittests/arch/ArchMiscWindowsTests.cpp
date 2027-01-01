@@ -58,13 +58,12 @@ HKEY ArchMiscWindowsTests::openTestRoot()
 
 void ArchMiscWindowsTests::initTestCase()
 {
-  // 上一轮跑剩下的键先清掉。
-  RegDeleteTreeW(HKEY_CURRENT_USER, TEXT("Software\\TuPigSynergy"));
+  QFAIL("注册表测试尚未隔离，禁止操作用户注册表；需先改用一次性测试配置。");
 }
 
 void ArchMiscWindowsTests::cleanupTestCase()
 {
-  RegDeleteTreeW(HKEY_CURRENT_USER, TEXT("Software\\TuPigSynergy"));
+  // 绝不清理用户的注册表树。
 }
 
 void ArchMiscWindowsTests::addKeyCreatesTheKey()
