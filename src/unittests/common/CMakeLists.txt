@@ -16,6 +16,13 @@ synergy_add_test(
 )
 
 synergy_add_test(
+  NAME SettingsDefaultsTests
+  DEPENDS common
+  SOURCE SettingsDefaultsTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/common"
+)
+
+synergy_add_test(
   NAME QSettingsProxyTests
   DEPENDS common
   SOURCE QSettingsProxyTests.cpp
