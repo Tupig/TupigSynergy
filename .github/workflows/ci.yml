@@ -337,11 +337,29 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Qt 从源码构建要半小时以上，而同一版本会被多个作业用到（打包、覆盖率）。
+      # 缓存装好的那一棵，后续作业直接解压复用。
+      #
+      # 缓存动作必须放在 workflow 这一层，不能放进 install-dependencies：
+      # actions/cache 在 composite action 内不会保存缓存（官方 issue
+      # actions/cache#638——保存发生在 post 步骤，而 composite 里的 post 不执行）。
+      # 放在这里，缓存才会真的被写进去。
+      - name: Restore the cached Qt build
+        id: qt-cache
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ${{ github.workspace }}/../qt-cache-macos
+          # 键里只用 Qt 版本：源码归档在仓库内，版本固定，内容变了会换版本号。
+          # 不对归档算哈希——每个归档几百 MB，逐个做 SHA-256 要很久，而版本号
+          # 已经能区分不同的源码。
+          key: qt-macos-6.11.3-${{ runner.arch }}
+
       - name: Install dependencies
         id: get-deps
         uses: ./.github/actions/install-dependencies
         with:
           qt-version: 6.11.3
+          qt-root: ${{ github.workspace }}/../qt-cache-macos
 
       - name: Configure with coverage
         shell: bash
@@ -1031,11 +1049,29 @@ jobs:
           PYCODE
 
       # Stage: toolchain, then compile. Qt comes from the CI Qt build.
+      # Qt 从源码构建要半小时以上，而同一版本会被多个作业用到（打包、覆盖率）。
+      # 缓存装好的那一棵，后续作业直接解压复用。
+      #
+      # 缓存动作必须放在 workflow 这一层，不能放进 install-dependencies：
+      # actions/cache 在 composite action 内不会保存缓存（官方 issue
+      # actions/cache#638——保存发生在 post 步骤，而 composite 里的 post 不执行）。
+      # 放在这里，缓存才会真的被写进去。
+      - name: Restore the cached Qt build
+        id: qt-cache
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ${{ github.workspace }}/../qt-cache-macos
+          # 键里只用 Qt 版本：源码归档在仓库内，版本固定，内容变了会换版本号。
+          # 不对归档算哈希——每个归档几百 MB，逐个做 SHA-256 要很久，而版本号
+          # 已经能区分不同的源码。
+          key: qt-macos-6.11.3-${{ runner.arch }}
+
       - name: Install dependencies
         id: get-deps
         uses: ./.github/actions/install-dependencies
         with:
           qt-version: 6.11.3
+          qt-root: ${{ github.workspace }}/../qt-cache-macos
 
       - name: Build the CI check tool
         uses: ./.github/actions/build-ci-tool
