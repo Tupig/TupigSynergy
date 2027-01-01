@@ -110,7 +110,7 @@ int migrateOneScope(QSettings &legacy, const QString &newPath)
   }
   newSettings.sync();
   qInfo().noquote() << QCoreApplication::translate(
-                           "EngineLogFormats", "settings migration: scope %1, migrated %2 keys, dropped %3 obsolete"
+                           "EngineLogMessages", "settings migration: scope %1, migrated %2 keys, dropped %3 obsolete"
   )
                            .arg(newPath)
                            .arg(migrated)
@@ -138,7 +138,7 @@ void maybeClearLegacy(QSettings &legacy, const QString &newPath, const char *sco
 {
   if (sharesPathWith(legacy, newPath)) {
     qDebug().noquote() << QCoreApplication::translate(
-                              "EngineLogFormats",
+                              "EngineLogMessages",
                               "settings migration: %1 legacy shares storage with new file, skipping clear"
     )
                               .arg(scopeLabel);
@@ -146,7 +146,7 @@ void maybeClearLegacy(QSettings &legacy, const QString &newPath, const char *sco
   }
   if (!legacy.isWritable()) {
     qWarning().noquote() << QCoreApplication::translate(
-                                "EngineLogFormats",
+                                "EngineLogMessages",
                                 "settings migration: %1 legacy not writable, leaving legacy keys in place"
     )
                                 .arg(scopeLabel);
@@ -155,7 +155,7 @@ void maybeClearLegacy(QSettings &legacy, const QString &newPath, const char *sco
   legacy.clear();
   legacy.sync();
   qInfo().noquote(
-  ) << QCoreApplication::translate("EngineLogFormats", "settings migration: cleared %1 legacy storage at %2")
+  ) << QCoreApplication::translate("EngineLogMessages", "settings migration: cleared %1 legacy storage at %2")
            .arg(scopeLabel, legacy.fileName());
 }
 
