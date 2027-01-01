@@ -17,4 +17,12 @@ if(WIN32)
     SOURCE ArchMiscWindowsTests.cpp
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/arch"
   )
+
+  synergy_add_test(
+    NAME ArchMultithreadWindowsTests
+    DEPENDS arch
+    LIBS base version
+    SOURCE ArchMultithreadWindowsTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/arch"
+  )
 endif()
