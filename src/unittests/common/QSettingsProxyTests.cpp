@@ -71,6 +71,9 @@ void QSettingsProxyTests::loadWithEmptyNameUsesLegacySettings()
   // 传空文件名要走旧版设置，不能崩。
   QSettingsProxy proxy;
   proxy.load(QString());
+  QCOMPARE(
+      QDir::cleanPath(proxy.fileName()), QDir::cleanPath(QDir(m_dir.path()).filePath(QStringLiteral("legacy/user.ini")))
+  );
   proxy.setValue(QStringLiteral("legacy-key"), QStringLiteral("legacy-value"));
   QCOMPARE(proxy.value(QStringLiteral("legacy-key")).toString(), QStringLiteral("legacy-value"));
 }

@@ -52,6 +52,7 @@ void SettingsDefaultsTests::initTestCase()
       QDir(m_dir.path()).canonicalPath(), QStringLiteral("settings-defaults-test")
   };
   QVERIFY2(synergy::runtime::configureIsolatedRuntime(context, &error), qPrintable(error));
+  QCOMPARE(synergy::runtime::runtimeRoot(), context.root);
 }
 
 void SettingsDefaultsTests::cleanupTestCase()
