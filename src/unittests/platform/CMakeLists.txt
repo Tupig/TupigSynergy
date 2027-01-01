@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: (C) 2026 TuPig Synergy Contributors
 # SPDX-License-Identifier: MIT
 
+if(WIN32)
 synergy_add_test(
   NAME InstallRootAclTests
   DEPENDS synergy-msi-acl
@@ -18,7 +19,6 @@ set_target_properties(InstallRootAclTests PROPERTIES
   MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
 )
 
-if(WIN32)
   synergy_add_test(
     NAME UpdateInstallerTests
     DEPENDS platform
