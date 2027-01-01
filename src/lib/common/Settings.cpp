@@ -128,7 +128,8 @@ Settings *Settings::instance()
 void Settings::setSettingsFile(const QString &settingsFile)
 {
   if (Settings::settingsFile() == settingsFile) {
-    qDebug("settings file already set, skipping");
+    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "settings file already set, skipping");
+    ;
     return;
   }
 
@@ -137,7 +138,8 @@ void Settings::setSettingsFile(const QString &settingsFile)
 
   instance()->m_settings = new QSettings(settingsFile, QSettings::IniFormat, instance());
   instance()->m_settingsProxy->load(settingsFile);
-  qInfo().noquote() << "settings file changed:" << instance()->m_settings->fileName();
+  qInfo().noquote() << QCoreApplication::translate("EngineLogMessages", "settings file changed:")
+                    << instance()->m_settings->fileName();
 
   instance()->upgradeSettings();
   instance()->cleanSettings();
@@ -148,7 +150,8 @@ void Settings::setSettingsFile(const QString &settingsFile)
 void Settings::setStateFile(const QString &stateFile)
 {
   if (instance()->m_stateSettings->fileName() == stateFile) {
-    qDebug("state file already set, skipping");
+    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "state file already set, skipping");
+    ;
     return;
   }
 
@@ -156,7 +159,8 @@ void Settings::setStateFile(const QString &stateFile)
     instance()->m_stateSettings->deleteLater();
 
   instance()->m_stateSettings = new QSettings(stateFile, QSettings::IniFormat, instance());
-  qInfo().noquote() << "state file changed:" << instance()->m_stateSettings->fileName();
+  qInfo().noquote() << QCoreApplication::translate("EngineLogMessages", "state file changed:")
+                    << instance()->m_stateSettings->fileName();
 }
 
 Settings::Settings(QObject *parent) : QObject(parent)
@@ -167,7 +171,8 @@ Settings::Settings(QObject *parent) : QObject(parent)
   } else {
 #ifdef Q_OS_WIN
     const auto portableFile = portableSettingsFile();
-    qDebug().noquote() << "checking for portable settings file at:" << portableFile;
+    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "checking for portable settings file at:")
+                       << portableFile;
     if (isPortableMode())
       fileToLoad = portableFile;
     else if (isWindowsInstalledLayout() && s_windowsServiceCore)
@@ -189,7 +194,8 @@ Settings::Settings(QObject *parent) : QObject(parent)
   m_settings = new QSettings(fileToLoad, QSettings::IniFormat, this);
   m_settingsProxy = std::make_shared<QSettingsProxy>();
   m_settingsProxy->load(fileToLoad);
-  qInfo().noquote() << "initial settings file:" << m_settings->fileName();
+  qInfo().noquote() << QCoreApplication::translate("EngineLogMessages", "initial settings file:")
+                    << m_settings->fileName();
 
   auto stateFile = synergy::runtime::runtimeStateFile();
 #ifdef Q_OS_WIN

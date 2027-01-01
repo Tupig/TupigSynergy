@@ -239,7 +239,9 @@ void IpcClient::connectToServer()
   }
 
   if (m_state != State::Unconnected) {
-    qDebug().noquote() << QStringLiteral("%1 ipc client not in unconnected state, disconnecting").arg(m_typeName);
+    qDebug().noquote(
+    ) << QCoreApplication::translate("EngineLogMessages", "%1 ipc client not in unconnected state, disconnecting")
+             .arg(m_typeName);
     disconnectFromServer();
   }
 
@@ -267,10 +269,12 @@ void IpcClient::attemptConnection()
   }
 
   if (m_retryCount == 0) {
-    qDebug().noquote() << QStringLiteral("%1 ipc client connecting to server: %2").arg(m_typeName, m_socketName);
+    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "%1 ipc client connecting to server: %2")
+                              .arg(m_typeName, m_socketName);
   } else {
-    qDebug().noquote() << QStringLiteral("%1 ipc client retrying connection, attempt: %2")
-                              .arg(m_typeName, QString::number(m_retryCount + 1));
+    qDebug().noquote(
+    ) << QCoreApplication::translate("EngineLogMessages", "%1 ipc client retrying connection, attempt: %2")
+             .arg(m_typeName, QString::number(m_retryCount + 1));
   }
 
   m_state = State::Connecting;
@@ -304,7 +308,8 @@ void IpcClient::handleConnected()
   const auto versionId = QString::fromUtf8(kVersion);
   const auto token = synergy::readIpcToken(m_socketName);
   m_socket->write(QStringLiteral("hello=%1 %2\n").arg(versionId, token).toUtf8());
-  qDebug().noquote() << QStringLiteral("%1 ipc client sent hello with version: %2").arg(m_typeName, versionId);
+  qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "%1 ipc client sent hello with version: %2")
+                            .arg(m_typeName, versionId);
 }
 
 void IpcClient::scheduleRetry()
@@ -320,7 +325,8 @@ void IpcClient::disconnectFromServer()
   m_handshakeTimer.stop();
   m_readBuffer.clear();
   m_state = State::Disconnecting;
-  qDebug().noquote() << QStringLiteral("%1 ipc client disconnecting from server").arg(m_typeName);
+  qDebug().noquote(
+  ) << QCoreApplication::translate("EngineLogMessages", "%1 ipc client disconnecting from server").arg(m_typeName);
   m_socket->disconnectFromServer();
   m_state = State::Unconnected;
 }
@@ -335,7 +341,8 @@ void IpcClient::handleDisconnected()
     return;
   }
 
-  qDebug().noquote() << QStringLiteral("%1 ipc client disconnected from server").arg(m_typeName);
+  qDebug().noquote(
+  ) << QCoreApplication::translate("EngineLogMessages", "%1 ipc client disconnected from server").arg(m_typeName);
   const auto wasConnected = m_state == State::Connected;
   m_state = State::Unconnected;
 
@@ -373,7 +380,8 @@ void IpcClient::handleReadyRead()
     const auto message = QString::fromUtf8(data.left(index));
     data.remove(0, index + 1);
 
-    qDebug().noquote() << QStringLiteral("%1 ipc client message: %2").arg(m_typeName, message);
+    qDebug().noquote(
+    ) << QCoreApplication::translate("EngineLogMessages", "%1 ipc client message: %2").arg(m_typeName, message);
     const auto parts = splitIpcMessage(message);
     if (parts.isEmpty()) {
       qWarning().noquote() << QCoreApplication::translate("GuiLogMessages", "%1 ipc client got invalid message: %2")
@@ -392,7 +400,8 @@ void IpcClient::handleReadyRead()
       return;
 
     if (parts.at(0) == QStringLiteral("bye")) {
-      qDebug().noquote() << QStringLiteral("%1 ipc server is shutting down").arg(m_typeName);
+      qDebug().noquote(
+      ) << QCoreApplication::translate("EngineLogMessages", "%1 ipc server is shutting down").arg(m_typeName);
       disconnectFromServer();
       Q_EMIT serverShutdown();
       return;
@@ -455,7 +464,7 @@ void IpcClient::handleHandshakeMessage(const QStringList &parts)
 
   m_state = State::Connected;
   m_handshakeTimer.stop();
-  qDebug().noquote() << QStringLiteral("%1 ipc client connected").arg(m_typeName);
+  qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "%1 ipc client connected").arg(m_typeName);
   Q_EMIT connected();
 }
 
@@ -469,7 +478,8 @@ void IpcClient::sendMessage(const QString &message)
   }
 
   m_socket->write(message.toUtf8() + "\n");
-  qDebug().noquote() << QStringLiteral("%1 ipc client sent message: %2").arg(m_typeName, message);
+  qDebug().noquote(
+  ) << QCoreApplication::translate("EngineLogMessages", "%1 ipc client sent message: %2").arg(m_typeName, message);
 }
 
 void IpcClient::flushPendingWrites()

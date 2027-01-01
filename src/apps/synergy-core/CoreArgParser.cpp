@@ -12,6 +12,7 @@
 #include "common/Settings.h"
 #include "common/VersionInfo.h"
 
+#include <QCoreApplication>
 #include <QUuid>
 
 #if defined(Q_OS_WIN)
@@ -71,7 +72,9 @@ bool CoreArgParser::parse()
     if (path == Settings::windowsServiceConfigFile())
       pinnedInput.emplace(path);
     if (!pinnedInput || !pinnedInput->isValid()) {
-      qCritical("Cannot open the managed Windows service configuration.");
+      qCritical().noquote(
+      ) << QCoreApplication::translate("EngineLogMessages", "Cannot open the managed Windows service configuration.");
+      ;
       return false;
     }
   }

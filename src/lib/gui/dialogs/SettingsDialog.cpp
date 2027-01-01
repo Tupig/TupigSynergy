@@ -779,7 +779,7 @@ void SettingsDialog::resetToDefault()
 
   ui->comboInterface->setCurrentIndex(0);
 
-  qDebug() << "reset to default values";
+  qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "reset to default values");
   updateControls();
   setButtonBoxEnabledButtons();
 }
