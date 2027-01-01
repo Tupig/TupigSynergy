@@ -69,7 +69,9 @@ private Q_SLOTS:
 
 private:
   //! 打开目录，返回句柄；调用方负责关闭。
-  static HANDLE openDirectory(const QString &path);
+  //!
+  //! noFollow 为真时打开的是重解析点本身，而不是它指向的目标。
+  static HANDLE openDirectory(const QString &path, bool noFollow = false);
 
   //! 用 icacls 设定访问控制表，返回是否成功。
   //!
@@ -87,14 +89,29 @@ private:
   std::unique_ptr<QTemporaryDir> m_root;
 };
 
-//! 当前用户的账号名，形如 DOMAIN\user。
-QString currentAccount()
+//! 当前用户的 SID，形如 S-1-5-21-...-1001。
+//!
+//! 用 SID 而不是账号名：域里的同名账号可能解析到别的账户，授权就落在
+//! 错误的主体上，测试目录当场就变得不可访问。icacls 接受 *SID 形式。
+QString currentUserSid()
 {
-  wchar_t buffer[256]{};
-  DWORD size = static_cast<DWORD>(std::size(buffer));
-  if (!GetUserNameW(buffer, &size))
+  HANDLE token = nullptr;
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
     return {};
-  return QString::fromWCharArray(buffer, static_cast<int>(size - 1));
+  DWORD size = 0;
+  GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+  std::vector<unsigned char> buffer(size);
+  auto *user = reinterpret_cast<TOKEN_USER *>(buffer.data());
+  QString sid;
+  if (size > 0 && GetTokenInformation(token, TokenUser, user, size, &size)) {
+    LPWSTR text = nullptr;
+    if (ConvertSidToStringSidW(user->User.Sid, &text)) {
+      sid = QString::fromWCharArray(text);
+      LocalFree(text);
+    }
+  }
+  CloseHandle(token);
+  return sid;
 }
 
 //! QString 转成可写的宽字符串指针。
@@ -106,48 +123,55 @@ LPWSTR widen(QString &text)
   return const_cast<LPWSTR>(reinterpret_cast<const wchar_t *>(text.utf16()));
 }
 
-//! 读出目录的访问控制表文本，失败返回空。
-QString readSddl(const QString &path)
-{
-  QProcess process;
-  process.start(QStringLiteral("icacls.exe"), {QDir::toNativeSeparators(path)});
-  if (!process.waitForFinished(10000))
-    return {};
-  return QString::fromLocal8Bit(process.readAllStandardOutput());
-}
-
-HANDLE InstallRootAclTests::openDirectory(const QString &path)
+HANDLE InstallRootAclTests::openDirectory(const QString &path, bool noFollow)
 {
   auto native = QDir::toNativeSeparators(path);
+  // 不跟随重解析点时必须带上 OPEN_REPARSE_POINT，否则打开的是链接指向的目标，
+  // 链接本身的属性就看不到了。
+  const auto flags = FILE_FLAG_BACKUP_SEMANTICS | (noFollow ? FILE_FLAG_OPEN_REPARSE_POINT : 0);
   return CreateFileW(
-      widen(native), READ_CONTROL, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-      FILE_FLAG_BACKUP_SEMANTICS, nullptr
+      widen(native), READ_CONTROL, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, flags, nullptr
   );
 }
 
 bool InstallRootAclTests::grant(const QString &path, const QString &rights, bool inheritable)
 {
   const auto native = QDir::toNativeSeparators(path);
-  auto arguments = QStringList{QStringLiteral("icacls.exe")};
-  arguments << native;
-  arguments << QStringLiteral("/grant");
-  // (OI)(CI) 让授权继承到子目录；不带则是显式授予。
-  const auto inheritance = inheritable ? QStringLiteral("(OI)(CI)") : QString();
-  // 用当前用户的账号：测试进程自己就是那个「普通用户」。
-  const auto account = currentAccount();
+  // 用当前用户的 SID：测试进程自己就是那个「普通用户」。
+  const auto account = currentUserSid();
   if (account.isEmpty())
     return false;
-  // icacls 的账号写法是 <域\用户>:<权限>，继承标志写在权限里：F 前面的
-  // (OI)(CI)。少一个括号就会把整条授权解析失败。
-  arguments << QStringLiteral("%1:%2%3").arg(account, inheritance, rights);
 
-  QProcess process;
-  process.start(arguments.first(), arguments.mid(1));
-  if (!process.waitForFinished(10000)) {
-    process.kill();
+  const auto run = [&native](const QStringList &arguments) {
+    QProcess process;
+    process.start(QStringLiteral("icacls.exe"), arguments);
+    if (!process.waitForFinished(10000)) {
+      process.kill();
+      return false;
+    }
+    return process.exitCode() == 0;
+  };
+
+  // 先断开继承，否则临时目录里继承来的授权会留在里面，「只读」目录实际上
+  // 带着写权限，判定结果就没有意义了。
+  if (!run({native, QStringLiteral("/inheritance:r")}))
     return false;
-  }
-  return process.exitCode() == 0;
+  // (OI)(CI) 让授权继承到子目录；不带则是显式授予。
+  const auto inheritance = inheritable ? QStringLiteral("(OI)(CI)") : QString();
+  // icacls 的主体写法是 *SID:<权限>，继承标志写在权限里：F 前面的
+  // (OI)(CI)。少一个括号就会把整条授权解析失败。
+  //
+  // /grant:r 只替换指定主体的授权，不动别人的条目，所以这里还要再给
+  // SYSTEM 和 Administrators 一条完全控制——没有它们就读不了访问控制表。
+  // 不带任何规则的单独 /grant:r 会被 icacls 判为参数错误，所以一次给全。
+  const auto rules = QStringList{
+      QStringLiteral("*S-1-5-18:(OI)(CI)F"),
+      QStringLiteral("*S-1-5-32-544:(OI)(CI)F"),
+      QStringLiteral("*%1:%2%3").arg(account, inheritance, rights),
+  };
+  QStringList arguments{native, QStringLiteral("/grant:r")};
+  arguments += rules;
+  return run(arguments);
 }
 
 bool InstallRootAclTests::makeUntrustedOwner(const QString &path)
@@ -311,13 +335,13 @@ void InstallRootAclTests::reparsePointIsRefused()
   if (!CreateSymbolicLinkW(widen(link), widen(targetNative), SYMBOLIC_LINK_FLAG_DIRECTORY))
     QSKIP("symbolic links are not available to this user");
 
-  const auto handle = openDirectory(link);
+  const auto handle = openDirectory(link, true);
   QVERIFY(handle != INVALID_HANDLE_VALUE);
   BY_HANDLE_FILE_INFORMATION information{};
   GetFileInformationByHandle(handle, &information);
   const auto isReparse = (information.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
   CloseHandle(handle);
-  QVERIFY(isReparse);
+  QVERIFY2(isReparse, "the link itself must carry the reparse attribute");
 }
 
 } // namespace
