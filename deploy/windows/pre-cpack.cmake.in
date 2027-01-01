@@ -50,7 +50,7 @@ if("@QT_IS_SHARED@")
     if(_executable STREQUAL "${_bin}/uninstall.exe")
       continue()
     endif()
-    execute_process(COMMAND "@DEPLOYQT@" --no-compiler-runtime --no-quick-import
+    execute_process(COMMAND "@DEPLOYQT@" --no-compiler-runtime --no-quick-import --translations en,zh_CN
       --dir "${_bin}" --plugindir "${_root}/plugins" --translationdir "${_root}/translations" "${_executable}"
       RESULT_VARIABLE _deployed)
     if(NOT _deployed EQUAL 0)
