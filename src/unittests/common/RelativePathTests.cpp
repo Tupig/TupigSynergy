@@ -33,6 +33,11 @@ private Q_SLOTS:
   void acceptsNestedRelativePath();
   void acceptsNativeSeparators();
 
+  // 组合出来的路径：父目录段、危险形状和落在基目录内的结果。
+  void generatedParentSegmentsAreRejected();
+  void generatedUnsafePathsCannotBeResolved();
+  void generatedSafePathsRemainUnderBase();
+
   // isSafeRelativePath：拒绝的形状。
   // QTest 的数据驱动函数必须叫 <槽名>_data，前缀式写法它认不出来。
   void rejectsUnsafePaths_data();
@@ -61,6 +66,48 @@ private Q_SLOTS:
   void canonicalRejectsPathThatEscapes();
   void canonicalRejectsMissingFile();
 };
+
+void RelativePathTests::generatedParentSegmentsAreRejected()
+{
+  const QStringList segments{QStringLiteral("a"), QStringLiteral("config"), QStringLiteral("x.y")};
+  for (const auto &prefix : segments) {
+    for (const auto &suffix : segments) {
+      const auto path = prefix + QStringLiteral("/../") + suffix;
+      QVERIFY2(!isSafeRelativePath(path), qPrintable(path));
+    }
+  }
+}
+
+void RelativePathTests::generatedUnsafePathsCannotBeResolved()
+{
+  const QStringList unsafe{
+      QString(),
+      QStringLiteral("../x"),
+      QStringLiteral("/absolute"),
+      QStringLiteral("C:/absolute"),
+      QStringLiteral("a/./b"),
+      QStringLiteral("a\nb")
+  };
+  for (const auto &path : unsafe) {
+    QVERIFY2(!isSafeRelativePath(path), qPrintable(path));
+    QVERIFY2(resolveRelativePath(QStringLiteral("base"), path).isEmpty(), qPrintable(path));
+  }
+}
+
+void RelativePathTests::generatedSafePathsRemainUnderBase()
+{
+  QTemporaryDir root;
+  QVERIFY(root.isValid());
+  const QStringList segments{QStringLiteral("a"), QStringLiteral("config"), QStringLiteral("x.y")};
+  for (const auto &first : segments) {
+    for (const auto &second : segments) {
+      const auto relative = first + QLatin1Char('/') + second;
+      QVERIFY(isSafeRelativePath(relative));
+      const auto resolved = resolveRelativePath(root.path(), relative);
+      QCOMPARE(relativeToDirectory(root.path(), resolved), relative);
+    }
+  }
+}
 
 void RelativePathTests::acceptsPlainName()
 {

@@ -121,6 +121,34 @@ if(WIN32 AND (NOT SYNERGY_LLVM_PROFDATA OR NOT SYNERGY_LLVM_COV))
   unset(_candidate)
 endif()
 
+# macOS 的 Xcode 工具链不在 PATH 上：command -v llvm-cov 找不到，但 xcrun 能找到。
+# 这是 Apple 的标准做法——工具链随 Xcode 装在固定位置，由 xcrun 定位。
+if(APPLE AND (NOT SYNERGY_LLVM_PROFDATA OR NOT SYNERGY_LLVM_COV))
+  find_program(SYNERGY_XCRUN NAMES xcrun)
+  if(SYNERGY_XCRUN)
+    execute_process(
+      COMMAND "${SYNERGY_XCRUN}" --find llvm-profdata
+      OUTPUT_VARIABLE _xcrun_profdata
+      OUTPUT_STRIP_TRAILING_WHITESPACE
+      ERROR_QUIET
+    )
+    execute_process(
+      COMMAND "${SYNERGY_XCRUN}" --find llvm-cov
+      OUTPUT_VARIABLE _xcrun_cov
+      OUTPUT_STRIP_TRAILING_WHITESPACE
+      ERROR_QUIET
+    )
+    if(NOT SYNERGY_LLVM_PROFDATA AND _xcrun_profdata AND EXISTS "${_xcrun_profdata}")
+      set(SYNERGY_LLVM_PROFDATA "${_xcrun_profdata}")
+    endif()
+    if(NOT SYNERGY_LLVM_COV AND _xcrun_cov AND EXISTS "${_xcrun_cov}")
+      set(SYNERGY_LLVM_COV "${_xcrun_cov}")
+    endif()
+    unset(_xcrun_profdata)
+    unset(_xcrun_cov)
+  endif()
+endif()
+
 if(NOT SYNERGY_LLVM_PROFDATA)
   message(FATAL_ERROR "ENABLE_COVERAGE 需要 llvm-profdata，没找到。加进 PATH 后重新配置。")
 endif()
