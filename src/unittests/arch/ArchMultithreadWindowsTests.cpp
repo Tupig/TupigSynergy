@@ -7,6 +7,7 @@
 #include "arch/Arch.h"
 #include "arch/IArchMultithread.h"
 
+#include <QElapsedTimer>
 #include <QTest>
 
 #include <atomic>
@@ -23,6 +24,7 @@ struct WaitState
 {
   ArchCond cond = nullptr;
   ArchMutex mutex = nullptr;
+  std::atomic<bool> ready{false};
   std::atomic<bool> woke{false};
 };
 
@@ -31,6 +33,7 @@ void *waitOnCondVar(void *data)
 {
   auto *state = static_cast<WaitState *>(data);
   ARCH->lockMutex(state->mutex);
+  state->ready = true;
   state->woke = ARCH->waitCondVar(state->cond, state->mutex, 5.0);
   ARCH->unlockMutex(state->mutex);
   return nullptr;
@@ -126,15 +129,20 @@ void ArchMultithreadWindowsTests::mutexIsExclusive()
   ARCH->lockMutex(mutex);
   const auto thread = ARCH->newThread(takeMutex, &state);
   QTest::qWait(100);
-  QVERIFY2(!state.woke.load(), "another thread must not acquire a held mutex");
+  const bool acquiredWhileLocked = state.woke.load();
 
-  // 放开之后它就能拿到了。
+  // 先释放锁并等待线程结束，再做断言；失败时不能留下访问栈变量的线程。
   ARCH->unlockMutex(mutex);
-  QVERIFY(ARCH->wait(thread, 5.0));
-  QVERIFY(state.woke.load());
-
-  ARCH->closeThread(thread);
+  const bool finished = thread && ARCH->wait(thread, -1.0);
+  const bool acquiredAfterUnlock = state.woke.load();
+  if (thread)
+    ARCH->closeThread(thread);
   ARCH->closeMutex(mutex);
+
+  QVERIFY2(thread != nullptr, "thread creation failed");
+  QVERIFY2(!acquiredWhileLocked, "another thread must not acquire a held mutex");
+  QVERIFY(finished);
+  QVERIFY(acquiredAfterUnlock);
 }
 
 void ArchMultithreadWindowsTests::condVarTimesOutWithoutSignal()
@@ -164,15 +172,27 @@ void ArchMultithreadWindowsTests::condVarReturnsAfterSignal()
 
   // 子线程去等，主线程发信号。
   const auto thread = ARCH->newThread(waitOnCondVar, &state);
-  QTest::qWait(100);
-  ARCH->signalCondVar(cond);
-
-  QVERIFY(ARCH->wait(thread, 5.0));
-  QVERIFY(state.woke.load());
-
-  ARCH->closeThread(thread);
+  QElapsedTimer timer;
+  timer.start();
+  while (thread && !state.ready.load() && timer.elapsed() < 5000)
+    QTest::qWait(1);
+  const bool ready = state.ready.load();
+  if (ready) {
+    // 子线程持锁设置 ready，再进入 waitCondVar 并释放锁；拿到锁后才发信号。
+    ARCH->lockMutex(mutex);
+    ARCH->signalCondVar(cond);
+    ARCH->unlockMutex(mutex);
+  }
+  const bool finished = thread && ARCH->wait(thread, -1.0);
+  const bool woke = state.woke.load();
+  if (thread)
+    ARCH->closeThread(thread);
   ARCH->closeMutex(mutex);
   ARCH->closeCondVar(cond);
+  QVERIFY(thread != nullptr);
+  QVERIFY(ready);
+  QVERIFY(finished);
+  QVERIFY(woke);
 }
 
 void ArchMultithreadWindowsTests::condVarBroadcastWakesWaiter()
@@ -185,16 +205,26 @@ void ArchMultithreadWindowsTests::condVarBroadcastWakesWaiter()
   state.mutex = mutex;
 
   const auto thread = ARCH->newThread(waitOnCondVar, &state);
-  QTest::qWait(100);
-  // 广播唤醒所有等待者。
-  ARCH->broadcastCondVar(cond);
-
-  QVERIFY(ARCH->wait(thread, 5.0));
-  QVERIFY(state.woke.load());
-
-  ARCH->closeThread(thread);
+  QElapsedTimer timer;
+  timer.start();
+  while (thread && !state.ready.load() && timer.elapsed() < 5000)
+    QTest::qWait(1);
+  const bool ready = state.ready.load();
+  if (ready) {
+    ARCH->lockMutex(mutex);
+    ARCH->broadcastCondVar(cond);
+    ARCH->unlockMutex(mutex);
+  }
+  const bool finished = thread && ARCH->wait(thread, -1.0);
+  const bool woke = state.woke.load();
+  if (thread)
+    ARCH->closeThread(thread);
   ARCH->closeMutex(mutex);
   ARCH->closeCondVar(cond);
+  QVERIFY(thread != nullptr);
+  QVERIFY(ready);
+  QVERIFY(finished);
+  QVERIFY(woke);
 }
 
 void ArchMultithreadWindowsTests::condVarWaitReleasesAndReacquiresMutex()
