@@ -18,9 +18,11 @@ enum class AccessPolicy
 {
   // No ordinary principal may hold write access.
   //
-  // A fresh install must meet this bar: the folder is about to receive
-  // privileged payload, so an ordinary user must not be able to plant a file
-  // or swap a reparse point before the installer writes.
+  // The folder that receives this product's payload has to meet this bar: an
+  // ordinary user must not be able to plant a file or swap a reparse point
+  // before the installer writes. The installer creates that folder and
+  // applies the component permissions to it, so this holds even when the
+  // parent is writable.
   Strict,
   // An ordinary principal may hold write access only when the grant was
   // inherited from an ancestor.
@@ -51,6 +53,20 @@ bool trustedPrincipal(PSID sid);
 // A denied access control entry never grants anything, and an entry that only
 // applies to children grants nothing on the object that carries it.
 bool protectedDirectory(
+    HANDLE handle, DWORD prohibited, DWORD inheritedProhibited = 0, bool forNewChild = false,
+    AccessPolicy policy = AccessPolicy::Strict
+);
+
+//! Whether the access control list alone grants the listed rights only to
+//! trusted principals.
+/*!
+Unlike protectedDirectory, this does not look at the owner. The two are
+judged separately in production so a diagnosis can tell which one turned a
+folder down; separating them also lets the access control list rules be
+exercised without administrative rights, since a test cannot make itself the
+owner of a directory.
+*/
+bool grantedRightsAreAcceptable(
     HANDLE handle, DWORD prohibited, DWORD inheritedProhibited = 0, bool forNewChild = false,
     AccessPolicy policy = AccessPolicy::Strict
 );
