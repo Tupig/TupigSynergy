@@ -37,6 +37,15 @@ UpdateInstallResult launchUpdateInstaller(
     QString *error = nullptr
 );
 
+#ifdef Q_OS_WIN
+//! The msiexec argument line used for an in-place update.
+/*!
+Kept separate from the hand-off so it can be checked without starting an
+installer. The package path is quoted and the wizard runs passively.
+*/
+QString windowsUpdateInstallerCommand(const QString &packagePath);
+#endif
+
 #ifdef Q_OS_MACOS
 //! Private temporary download directory template for one release digest.
 QString macUpdateDownloadTemplate(const QString &sha256);

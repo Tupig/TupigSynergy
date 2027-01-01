@@ -203,7 +203,9 @@ CoreProcess::CoreProcess(const synergy::gui::ServerConfig &serverConfig)
     if (m_processState == ProcessState::RetryPending) {
       start();
     } else {
-      qDebug("retry cancelled, process state is not retry pending");
+      qDebug().noquote(
+      ) << QCoreApplication::translate("EngineLogMessages", "retry cancelled, process state is not retry pending");
+      ;
     }
   });
 }
@@ -292,7 +294,8 @@ void CoreProcess::onProcessFinished(int exitCode, QProcess::ExitStatus exitStatu
     return;
   }
 
-  qDebug("desktop process exited normally");
+  qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "desktop process exited normally");
+  ;
 
   if (const auto wasStarted = m_processState == Started; wasStarted) {
     // a process that ran for a while counts as a healthy start; a quick exit
@@ -301,7 +304,9 @@ void CoreProcess::onProcessFinished(int exitCode, QProcess::ExitStatus exitStatu
     if (std::chrono::steady_clock::now() - m_startedAt >= kStableUptime) {
       m_retryDelayMs = kRetryDelayMs;
     }
-    qDebug("desktop process was running, retrying in %d ms", m_retryDelayMs);
+    qDebug().noquote(
+    ) << QCoreApplication::translate("EngineLogFormats", "desktop process was running, retrying in %1 ms")
+             .arg(m_retryDelayMs);
     setProcessState(RetryPending);
     m_retryTimer.setSingleShot(true);
     m_retryTimer.start(m_retryDelayMs);
@@ -315,7 +320,8 @@ void CoreProcess::applyLogLevel()
 {
   const auto processMode = Settings::value(Settings::Core::ProcessMode).value<Settings::ProcessMode>();
   if (processMode == ProcessMode::Service) {
-    qDebug() << "setting daemon log level:" << Settings::logLevelText();
+    qDebug() << QCoreApplication::translate("EngineLogMessages", "setting daemon log level:")
+             << Settings::logLevelText();
     m_daemonIpcClient->sendLogLevel(Settings::logLevelText());
   }
 }
@@ -480,12 +486,15 @@ void CoreProcess::stopForegroundProcess()
   }
 
   if (!m_process || m_process->state() == QProcess::NotRunning) {
-    qDebug("process is not running, skipping terminate");
+    qDebug().noquote(
+    ) << QCoreApplication::translate("EngineLogMessages", "process is not running, skipping terminate");
+    ;
     setProcessState(ProcessState::Stopped);
     return;
   }
 
-  qDebug("process is running or starting, closing");
+  qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "process is running or starting, closing");
+  ;
   m_process->close();
   if (m_process->state() == QProcess::NotRunning) {
     setProcessState(ProcessState::Stopped);
@@ -519,7 +528,8 @@ void CoreProcess::connectCoreIpc()
   m_coreIpcClient = client;
   connect(client, &ipc::CoreIpcClient::commandReceived, this, &CoreProcess::onCoreIpcMessageReceived);
   connect(client, &ipc::CoreIpcClient::connected, this, [this] {
-    qDebug("connected to core ipc server");
+    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "connected to core ipc server");
+    ;
     if (m_serviceStartTimer.isActive()) {
       m_serviceStartTimer.stop();
       setProcessState(ProcessState::Started);
@@ -539,7 +549,8 @@ void CoreProcess::connectCoreIpc()
   connect(client, &ipc::CoreIpcClient::connectionFailed, this, disconnected);
   connect(client, &ipc::CoreIpcClient::versionMismatch, this, disconnected);
   connect(client, &ipc::CoreIpcClient::serverShutdown, this, [this, disconnected] {
-    qDebug("core ipc server shut down cleanly");
+    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "core ipc server shut down cleanly");
+    ;
     if (!m_serviceLaunchId.isEmpty()) {
       disconnected();
     }
@@ -600,7 +611,8 @@ void CoreProcess::processLogLine(const QString &line)
     const QString title = line.mid(start + needle.length(), delimiterPosition - start - needle.length());
     const QString body = line.mid(delimiterPosition + 1, line.length() - delimiterPosition);
     if (!showOSXNotification(title, body)) {
-      qDebug("osx notification was not shown");
+      qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "osx notification was not shown");
+      ;
     }
   }
 #endif
@@ -712,7 +724,7 @@ void CoreProcess::start(std::optional<ProcessMode> processModeOption)
     qInfo().noquote() << tr("Core configuration file: %1").arg(configFilename);
   }
 
-  qDebug().noquote() << "log level:" << Settings::logLevelText();
+  qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "log level:") << Settings::logLevelText();
 
   if (Settings::value(Settings::Log::ToFile).toBool()) {
     auto logFile = Settings::value(Settings::Log::File).toString();
@@ -763,13 +775,14 @@ void CoreProcess::stop(std::optional<ProcessMode> processModeOption)
 
 void CoreProcess::restart()
 {
-  qDebug("restarting core process");
+  qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "restarting core process");
+  ;
 
   const auto processMode = Settings::value(Settings::Core::ProcessMode).value<ProcessMode>();
 
   if (m_lastProcessMode != std::nullopt && m_lastProcessMode != processMode) {
     const auto debugMessage =
-        QStringLiteral("process mode changed to %1, stopping %2 process")
+        QCoreApplication::translate("EngineLogMessages", "process mode changed to %1, stopping %2 process")
             .arg(processModeToString(processMode), processModeToString(m_lastProcessMode.value()));
     qDebug().noquote() << debugMessage;
     stop(m_lastProcessMode);
@@ -854,10 +867,8 @@ void CoreProcess::setProcessState(ProcessState state)
     return;
   }
 
-  qDebug(
-      "core process state changed: %s -> %s", //
-      qPrintable(processStateToString(m_processState)), qPrintable(processStateToString(state))
-  );
+  qDebug().noquote() << QCoreApplication::translate("GuiLogMessages", "core process state changed: %1 -> %2")
+                            .arg(processStateToString(m_processState), processStateToString(state));
   m_processState = state;
   Q_EMIT processStateChanged(state);
 }
@@ -933,7 +944,7 @@ QString CoreProcess::correctedAddress(const QString &address) const
 
 void CoreProcess::setupDaemonLogTail(const QString &logPath)
 {
-  qDebug() << "daemon log path:" << logPath;
+  qDebug() << QCoreApplication::translate("EngineLogMessages", "daemon log path:") << logPath;
 
   // The daemon reports either its managed directory or a legacy file path.
   if (logPath.isEmpty()) {
@@ -956,7 +967,8 @@ void CoreProcess::clearSettings()
 {
   const auto processMode = Settings::value(Settings::Core::ProcessMode).value<ProcessMode>();
   if (processMode == ProcessMode::Desktop) {
-    qDebug("no core settings to clear in desktop mode");
+    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "no core settings to clear in desktop mode");
+    ;
     return;
   }
 

@@ -17,3 +17,12 @@ target_include_directories(InstallRootAclTests PRIVATE "${CMAKE_SOURCE_DIR}/src"
 set_target_properties(InstallRootAclTests PROPERTIES
   MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
 )
+
+if(WIN32)
+  synergy_add_test(
+    NAME UpdateInstallerTests
+    DEPENDS platform
+    SOURCE UpdateInstallerTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+  )
+endif()

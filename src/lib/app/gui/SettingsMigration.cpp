@@ -24,6 +24,7 @@
 #include "common/RuntimeContext.h"
 #include "common/Settings.h"
 
+#include <QCoreApplication>
 #include <QDebug>
 #include <QFile>
 #include <QFileInfo>
@@ -108,7 +109,12 @@ int migrateOneScope(QSettings &legacy, const QString &newPath)
     }
   }
   newSettings.sync();
-  qInfo("settings migration: scope %s, migrated %d keys, dropped %d obsolete", qPrintable(newPath), migrated, dropped);
+  qInfo().noquote() << QCoreApplication::translate(
+                           "EngineLogMessages", "settings migration: scope %1, migrated %2 keys, dropped %3 obsolete"
+  )
+                           .arg(newPath)
+                           .arg(migrated)
+                           .arg(dropped);
   return migrated;
 }
 
@@ -131,16 +137,26 @@ bool sharesPathWith(const QSettings &legacy, const QString &newPath)
 void maybeClearLegacy(QSettings &legacy, const QString &newPath, const char *scopeLabel)
 {
   if (sharesPathWith(legacy, newPath)) {
-    qDebug("settings migration: %s legacy shares storage with new file, skipping clear", scopeLabel);
+    qDebug().noquote() << QCoreApplication::translate(
+                              "EngineLogMessages",
+                              "settings migration: %1 legacy shares storage with new file, skipping clear"
+    )
+                              .arg(scopeLabel);
     return;
   }
   if (!legacy.isWritable()) {
-    qWarning("settings migration: %s legacy not writable, leaving legacy keys in place", scopeLabel);
+    qWarning().noquote() << QCoreApplication::translate(
+                                "EngineLogMessages",
+                                "settings migration: %1 legacy not writable, leaving legacy keys in place"
+    )
+                                .arg(scopeLabel);
     return;
   }
   legacy.clear();
   legacy.sync();
-  qInfo("settings migration: cleared %s legacy storage at %s", scopeLabel, qPrintable(legacy.fileName()));
+  qInfo().noquote(
+  ) << QCoreApplication::translate("EngineLogMessages", "settings migration: cleared %1 legacy storage at %2")
+           .arg(scopeLabel, legacy.fileName());
 }
 
 bool runLegacyMigration()
@@ -152,7 +168,9 @@ bool runLegacyMigration()
   const bool legacyHadSystemScope = legacyUser.value(kLegacySystemScopeKey, false).toBool();
   if (looksLikeLegacySettings(legacyUser)) {
     s_lastBackupPath = backupLegacy(legacyUser, Settings::userSettingsFile() + QStringLiteral(".legacy.bak"));
-    qInfo().noquote() << "settings migration: user-scope legacy backed up to" << s_lastBackupPath;
+    qInfo().noquote(
+    ) << QCoreApplication::translate("EngineLogMessages", "settings migration: user-scope legacy backed up to")
+      << s_lastBackupPath;
     if (migrateOneScope(legacyUser, Settings::userSettingsFile()) > 0) {
       any = true;
       applyMasterCompatDefaults(Settings::userSettingsFile());
@@ -165,7 +183,9 @@ bool runLegacyMigration()
   if (looksLikeLegacySettings(legacySystem)) {
     const auto backupPath = Settings::systemSettingsFile() + QStringLiteral(".legacy.bak");
     s_lastBackupPath = backupLegacy(legacySystem, backupPath);
-    qInfo().noquote() << "settings migration: system-scope legacy backed up to" << s_lastBackupPath;
+    qInfo().noquote(
+    ) << QCoreApplication::translate("EngineLogMessages", "settings migration: system-scope legacy backed up to")
+      << s_lastBackupPath;
     if (migrateOneScope(legacySystem, Settings::systemSettingsFile()) > 0) {
       any = true;
       applyMasterCompatDefaults(Settings::systemSettingsFile());

@@ -62,13 +62,15 @@ void restart()
   QProcess::startDetached(program, arguments);
 #endif
 
-  qDebug("exiting current process");
+  qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "exiting current process");
+  ;
   QCoreApplication::exit();
 }
 
 void clearSettings(bool enableRestart)
 {
-  qDebug("clearing settings");
+  qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "clearing settings");
+  ;
   Settings::proxy().clear();
 
   // Reset the windowGeometry
@@ -132,10 +134,12 @@ void clearSettings(bool enableRestart)
 #endif
 
   if (enableRestart) {
-    qDebug("restarting");
+    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "restarting");
+    ;
     restart();
   } else {
-    qDebug("skipping restart");
+    qDebug().noquote() << QCoreApplication::translate("EngineLogMessages", "skipping restart");
+    ;
   }
 }
 
