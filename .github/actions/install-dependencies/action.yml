@@ -261,15 +261,36 @@ runs:
         fi
         echo "QT_ROOT_DIR=${qt_root}" >> "$GITHUB_ENV"
 
+    # Qt 从源码构建要半小时以上，而同一版本会被多个作业用到（打包、覆盖率）。
+    # 缓存装好的那一棵，让后续作业直接解压复用。键里带上 Qt 版本：源码归档在
+    # 仓库内且版本固定，源码换了会换版本号。
+    #
+    # 缓存放在工作区外的固定目录，不放 RUNNER_TEMP：后者每个作业各自清理，
+    # 归档的来源路径会随作业变。
+    - name: Restore the cached Qt build (macOS)
+      if: ${{ runner.os == 'macOS' }}
+      id: qt-cache
+      uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+      with:
+        path: ${{ github.workspace }}/../qt-cache-macos
+        # 键里只用 Qt 版本：源码归档在仓库内，版本固定，内容变了会换版本号。
+        # 不对归档算哈希——每个归档几百 MB，逐个做 SHA-256 要很久，而版本号
+        # 已经能区分不同的源码。
+        key: qt-macos-${{ inputs.qt-version }}-${{ runner.arch }}
+
     - name: Build Qt from the in-repository archives (macOS)
       if: ${{ runner.os == 'macOS' }}
       shell: bash
+      env:
+        QT_CACHE_HIT: ${{ steps.qt-cache.outputs.cache-hit }}
       run: |
         set -euo pipefail
-        qt_root="${RUNNER_TEMP}/qt-macos-arm64"
-        # Name the interpreter instead of relying on the file's mode: the
-        # executable bit does not survive every checkout on every host.
-        bash scripts/ci/build-qt-macos.sh "${qt_root}"
+        qt_root="${{ github.workspace }}/../qt-cache-macos"
+        if [ "${QT_CACHE_HIT}" != "true" ]; then
+          # Name the interpreter instead of relying on the file's mode: the
+          # executable bit does not survive every checkout on every host.
+          bash scripts/ci/build-qt-macos.sh "${qt_root}"
+        fi
         if [ ! -d "${qt_root}/lib/cmake/Qt6" ]; then
           echo "::error::the Qt build produced no CMake packages: ${qt_root}"
           exit 1
