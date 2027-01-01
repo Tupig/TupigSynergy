@@ -20,3 +20,11 @@ synergy_add_test(
   SOURCE StopwatchTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/base"
 )
+
+synergy_add_test(
+  NAME StringTests
+  DEPENDS base
+  LIBS arch ${stopwatch_extra_libs}
+  SOURCE StringTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/base"
+)
