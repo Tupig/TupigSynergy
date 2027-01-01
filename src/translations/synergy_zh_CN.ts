@@ -3062,6 +3062,10 @@ Package: %3</source>
 <context>
     <name>GuiLogMessages</name>
     <message>
+        <source>failed to restrict the system directory (error %1): %2</source>
+        <translation>无法限制系统目录的权限（错误 %1）：%2</translation>
+    </message>
+    <message>
         <source>core process state changed: %1 -&gt; %2</source>
         <translation>核心进程状态已更改：%1 -&gt; %2</translation>
     </message>

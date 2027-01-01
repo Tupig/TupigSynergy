@@ -104,11 +104,9 @@ QByteArray certFingerprint(const QString &certPath)
 
 bool generateCertificateAt(const QString &certPath, int keyLength)
 {
-  qDebug(qUtf8Printable(
-      QCoreApplication::translate(
-          "EngineLogMessages", "generating tls certificate, all clients must trust the new fingerprint"
-      )
-  ));
+  qDebug().noquote() << QCoreApplication::translate(
+      "EngineLogMessages", "generating tls certificate, all clients must trust the new fingerprint"
+  );
 
   QFileInfo info(certPath);
   if (QDir dir(info.absolutePath()); !dir.exists() && !dir.mkpath(".")) {

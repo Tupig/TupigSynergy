@@ -271,12 +271,10 @@ bool restrictSystemDirectoryPermissions(const QString &path, bool interactiveRea
   LocalFree(descriptor);
   CloseHandle(directory);
   if (status != ERROR_SUCCESS) {
-    qWarning(
-        qUtf8Printable(
-            QCoreApplication::translate("EngineLogFormats", "failed to restrict the system directory (error %lu): %s")
-        ),
-        static_cast<unsigned long>(status), qPrintable(path)
-    );
+    qWarning().noquote(
+    ) << QCoreApplication::translate("GuiLogMessages", "failed to restrict the system directory (error %1): %2")
+             .arg(static_cast<qulonglong>(status))
+             .arg(path);
     return false;
   }
 
