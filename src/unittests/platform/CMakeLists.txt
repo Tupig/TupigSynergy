@@ -25,4 +25,12 @@ if(WIN32)
     SOURCE UpdateInstallerTests.cpp
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
   )
+
+  synergy_add_test(
+    NAME WindowsDataPathsTests
+    DEPENDS common
+    LIBS advapi32
+    SOURCE WindowsDataPathsTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/common"
+  )
 endif()
