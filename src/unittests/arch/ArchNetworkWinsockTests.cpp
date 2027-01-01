@@ -203,6 +203,7 @@ void ArchNetworkWinsockTests::listeningSocketAcceptsConnection()
   if (peer != nullptr)
     ARCH->closeAddr(peer);
 
+  ARCH->closeSocket(accepted);
   ARCH->closeSocket(client);
   ARCH->closeSocket(listener);
 }
@@ -237,6 +238,7 @@ void ArchNetworkWinsockTests::socketReadsWhatWasWritten()
 
   if (peer != nullptr)
     ARCH->closeAddr(peer);
+  ARCH->closeSocket(accepted);
   ARCH->closeSocket(client);
   ARCH->closeSocket(listener);
 }
@@ -248,6 +250,7 @@ void ArchNetworkWinsockTests::pollReportsReadable()
   QVERIFY(listener != nullptr);
 
   auto host = ARCH->nameToAddr("127.0.0.1");
+  QVERIFY(!host.empty());
   auto target = ARCH->copyAddr(host.front());
   ARCH->closeAddr(host.front());
   ARCH->setAddrPort(target, port);
@@ -273,6 +276,7 @@ void ArchNetworkWinsockTests::pollReportsReadable()
 
   if (peer != nullptr)
     ARCH->closeAddr(peer);
+  ARCH->closeSocket(accepted);
   ARCH->closeSocket(client);
   ARCH->closeSocket(listener);
 }
