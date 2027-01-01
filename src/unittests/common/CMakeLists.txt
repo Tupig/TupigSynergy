@@ -14,3 +14,10 @@ synergy_add_test(
   SOURCE RelativePathTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/common"
 )
+
+synergy_add_test(
+  NAME QSettingsProxyTests
+  DEPENDS common
+  SOURCE QSettingsProxyTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/common"
+)
