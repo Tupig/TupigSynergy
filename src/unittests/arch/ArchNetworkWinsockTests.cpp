@@ -81,30 +81,7 @@ void ArchNetworkWinsockTests::cleanupTestCase()
 
 ArchSocket ArchNetworkWinsockTests::makeListener(int &port)
 {
-  // 接口不暴露「读回实际绑定端口」，所以先用原生 winsock 挑一个空闲端口：
-  // 绑定端口 0 让内核分配，问它分到了哪个号，再把这个号关掉。随后的监听
-  // 用同一个端口。
-  const SOCKET probe = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-  if (probe == INVALID_SOCKET)
-    return nullptr;
-
-  sockaddr_in any{};
-  any.sin_family = AF_INET;
-  any.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  any.sin_port = 0;
-  if (bind(probe, reinterpret_cast<sockaddr *>(&any), sizeof(any)) != 0) {
-    closesocket(probe);
-    return nullptr;
-  }
-  sockaddr_in bound{};
-  int boundLength = sizeof(bound);
-  if (getsockname(probe, reinterpret_cast<sockaddr *>(&bound), &boundLength) != 0) {
-    closesocket(probe);
-    return nullptr;
-  }
-  port = ntohs(bound.sin_port);
-  closesocket(probe);
-
+  // 直接在被测监听器上绑定端口 0，避免探测端口释放后被其他进程抢占。
   const auto listener = ARCH->newSocket(AddressFamily::INet, SocketType::Stream);
   auto addresses = ARCH->nameToAddr("127.0.0.1");
   if (addresses.empty()) {
@@ -112,11 +89,19 @@ ArchSocket ArchNetworkWinsockTests::makeListener(int &port)
     return nullptr;
   }
   auto address = addresses.front();
-  ARCH->setAddrPort(address, port);
+  ARCH->setAddrPort(address, 0);
   ARCH->bindSocket(listener, address);
-  ARCH->listenOnSocket(listener);
   for (auto item : addresses)
     ARCH->closeAddr(item);
+  sockaddr_in bound{};
+  int boundLength = sizeof(bound);
+  if (getsockname(listener->m_socket, reinterpret_cast<sockaddr *>(&bound), &boundLength) != 0 ||
+      boundLength < static_cast<int>(sizeof(bound)) || bound.sin_family != AF_INET) {
+    ARCH->closeSocket(listener);
+    return nullptr;
+  }
+  port = ntohs(bound.sin_port);
+  ARCH->listenOnSocket(listener);
   return listener;
 }
 
