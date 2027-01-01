@@ -348,7 +348,7 @@ jobs:
         id: qt-cache
         uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
-          path: ${{ github.workspace }}/../qt-cache-macos
+          path: ${{ github.workspace }}/.qt-cache-macos
           # 键里只用 Qt 版本：源码归档在仓库内，版本固定，内容变了会换版本号。
           # 不对归档算哈希——每个归档几百 MB，逐个做 SHA-256 要很久，而版本号
           # 已经能区分不同的源码。
@@ -359,7 +359,7 @@ jobs:
         uses: ./.github/actions/install-dependencies
         with:
           qt-version: 6.11.3
-          qt-root: ${{ github.workspace }}/../qt-cache-macos
+          qt-root: ${{ github.workspace }}/.qt-cache-macos
 
       - name: Configure with coverage
         shell: bash
@@ -1060,7 +1060,7 @@ jobs:
         id: qt-cache
         uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
-          path: ${{ github.workspace }}/../qt-cache-macos
+          path: ${{ github.workspace }}/.qt-cache-macos
           # 键里只用 Qt 版本：源码归档在仓库内，版本固定，内容变了会换版本号。
           # 不对归档算哈希——每个归档几百 MB，逐个做 SHA-256 要很久，而版本号
           # 已经能区分不同的源码。
@@ -1071,7 +1071,7 @@ jobs:
         uses: ./.github/actions/install-dependencies
         with:
           qt-version: 6.11.3
-          qt-root: ${{ github.workspace }}/../qt-cache-macos
+          qt-root: ${{ github.workspace }}/.qt-cache-macos
 
       - name: Build the CI check tool
         uses: ./.github/actions/build-ci-tool
