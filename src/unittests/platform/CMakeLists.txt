@@ -27,6 +27,14 @@ if(WIN32)
   )
 
   synergy_add_test(
+    NAME WindowsInstalledLogsTests
+    DEPENDS common
+    LIBS advapi32
+    SOURCE WindowsInstalledLogsTests.cpp
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/common"
+  )
+
+  synergy_add_test(
     NAME WindowsDataPathsTests
     DEPENDS common
     LIBS advapi32
