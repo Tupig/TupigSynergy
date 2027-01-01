@@ -4,11 +4,13 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
+#include "common/Constants.h"
 #include "common/LogLevel.h"
 #include "common/RuntimeContext.h"
 #include "common/Settings.h"
 
 #include <QDir>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -78,8 +80,9 @@ void SettingsDefaultsTests::booleanKeysDefaultToTrue()
 void SettingsDefaultsTests::certificatePathPointsAtTheAppKey()
 {
   const auto value = Settings::defaultValue(Settings::Security::Certificate).toString();
-  QVERIFY(value.endsWith(QStringLiteral(".pem")));
-  QVERIFY(value.contains(QStringLiteral("TuPig Synergy")));
+  const auto expected = QDir(Settings::tlsDir()).filePath(QStringLiteral("%1.pem").arg(QString::fromUtf8(kAppId)));
+  QCOMPARE(QDir::cleanPath(value), QDir::cleanPath(expected));
+  QVERIFY(QFileInfo(value).absoluteFilePath().startsWith(QDir(m_dir.path()).canonicalPath() + QLatin1Char('/')));
 }
 
 void SettingsDefaultsTests::keySizeHasAMinimum()
