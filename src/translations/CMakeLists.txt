@@ -10,14 +10,16 @@ find_package(Qt6 ${REQUIRED_QT_VERSION} REQUIRED NO_MODULE COMPONENTS LinguistTo
 # .ts files without updating those two sites silently disables translations.
 set(filename "${UPSTREAM_PROJECT_NAME}")
 
-# To add a new language Add 639 shortname
+# The languages the product ships. I18N only offers English and Simplified
+# Chinese (see kLanguages in src/lib/common/I18N.cpp), so the other catalogues
+# are not built and not deployed: they only made the packages larger.
+#
+# To add a language, add the 639 shortname here, add it to kLanguages in
+# src/lib/common/I18N.cpp, add it to CFBundleLocalizations in
+# src/apps/res/synergy.plist.in, and pass it to windeployqt in
+# deploy/windows/pre-cpack.cmake.in.
 set (translations
-  ${filename}_es.ts
-  ${filename}_it.ts
-  ${filename}_ja.ts
   ${filename}_zh_CN.ts
-  ${filename}_ru.ts
-  ${filename}_ko.ts
 )
 
 # macOS resolves the application locale from the localizations the bundle
@@ -62,7 +64,7 @@ endif()
 
 # Normal builds compile the reviewed catalogues without changing source TS files.
 # Updating messages is a separate, explicit maintenance operation, never an ALL dependency.
-qt_add_translation(TRS ${filename}_en.ts ${translations})
+qt_add_translation(TRS ${filename}_en.ts ${filename}_zh_CN.ts)
 set(_maintenance_ts ${translations})
 list(TRANSFORM _maintenance_ts PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 add_custom_target(update_translations
@@ -110,8 +112,7 @@ find_file(
 get_filename_component(QT_LANG_PATH "${_QT_QM_FILE}" DIRECTORY)
 
 set(QT_TRANSLATION_FILES)
-set(_qt_langs ${translations})
-list(APPEND _qt_langs ${filename}_en.ts)
+set(_qt_langs ${filename}_en.ts ${filename}_zh_CN.ts)
 foreach(_ts IN LISTS _qt_langs)
   string(REPLACE "${filename}_" "" _lang "${_ts}")
   string(REPLACE ".ts" "" _lang "${_lang}")
