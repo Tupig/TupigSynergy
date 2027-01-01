@@ -321,6 +321,81 @@ jobs:
             build/coverage/coverage.lcov
           if-no-files-found: error
 
+  # macOS arm64 的同一套测量。工具链在 Xcode 里，不在 PATH 上，Coverage.cmake
+  # 用 xcrun 定位 llvm-profdata 和 llvm-cov。没有这一步，这端的覆盖率无法测量。
+  #
+  # 超时与 build-macos 对齐：macOS 上 Qt 是从仓库内源码归档构建的，这一步最花时间。
+  coverage-macos:
+    needs: [get-version, lint-clang]
+    if: needs.get-version.outputs.skip_unchanged != 'true'
+    runs-on: macos-15
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+
+      - name: Install dependencies
+        id: get-deps
+        uses: ./.github/actions/install-dependencies
+        with:
+          qt-version: 6.11.3
+
+      - name: Configure with coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          openssl_root=$(brew --prefix openssl@3)
+          cmake -Bbuild -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTS=ON \
+            -DENABLE_COVERAGE=ON \
+            -DCMAKE_OSX_ARCHITECTURES="arm64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" \
+            -DOPENSSL_ROOT_DIR="$openssl_root"
+
+      - name: Build
+        shell: bash
+        run: cmake --build build --config Release -j8
+
+      - name: Run tests
+        shell: bash
+        run: ctest --test-dir build --output-on-failure -C Release
+
+      - name: Generate coverage report
+        shell: bash
+        run: cmake --build build --target coverage-report
+
+      - name: Summarize coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          report=build/coverage/coverage.txt
+          if [ ! -f "$report" ]; then
+            echo "::error::no coverage report was produced"
+            exit 1
+          fi
+          {
+            echo "## 源码行覆盖率"
+            echo ""
+            echo '```'
+            grep -E "^TOTAL" "$report" || true
+            echo '```'
+            echo ""
+            echo "明细见作业工件 coverage-report-macos。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-report-macos
+          path: |
+            build/coverage/coverage.txt
+            build/coverage/coverage.lcov
+          if-no-files-found: error
+
   codeql:
     name: Analyze C++
     runs-on: ubuntu-latest
@@ -1314,6 +1389,7 @@ jobs:
         lint-clang,
         lint-encoding,
         coverage-windows,
+        coverage-macos,
         codeql,
         build-windows,
         build-macos,
@@ -1381,6 +1457,7 @@ jobs:
           }
           require_result "$expected_windows" "${{ needs.build-windows.result }}" || exit 1
           require_result "$expected_macos" "${{ needs.build-macos.result }}" || exit 1
+          require_result "$expected_macos" "${{ needs.coverage-macos.result }}" || exit 1
           require_result "$expected_release" "${{ needs.github-release.result }}" || exit 1
           printf '\342\234\205 CI passed\n' > "$GITHUB_STEP_SUMMARY"
 
@@ -1401,7 +1478,7 @@ jobs:
             args+=("windows-2022-x64")
           fi
           if [ "${{ needs.get-version.outputs.build_macos }}" = true ]; then
-            args+=("macos-arm64")
+            args+=("macos-arm64" "coverage-macos")
           fi
           # 显式用 bash：执行位在不同检出方式下不一定保留，而这一步是把
           # 关整个运行的门禁，不能因为一个文件模式就让 126 冒出来。
