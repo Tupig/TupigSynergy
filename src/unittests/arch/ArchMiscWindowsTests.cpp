@@ -36,24 +36,13 @@ private Q_SLOTS:
   void closeKeyAcceptsNull();
 
 private:
-  //! 建一个测试专用键的父键，调用者负责关闭。
+  //! 隔离夹具实现前禁止打开任何注册表键。
   HKEY openTestRoot();
-
-  //! 测试专用键的名字。
-  static const TCHAR *kTestKey;
 };
-
-const TCHAR *ArchMiscWindowsTests::kTestKey = TEXT("Software\\TuPigSynergy\\ArchMiscWindowsTests");
 
 HKEY ArchMiscWindowsTests::openTestRoot()
 {
-  HKEY key = nullptr;
-  if (RegCreateKeyExW(
-          HKEY_CURRENT_USER, TEXT("Software\\TuPigSynergy"), 0, nullptr, 0, KEY_WRITE | KEY_QUERY_VALUE, nullptr, &key,
-          nullptr
-      ) != ERROR_SUCCESS)
-    return nullptr;
-  return key;
+  return nullptr;
 }
 
 void ArchMiscWindowsTests::initTestCase()
