@@ -338,8 +338,13 @@ bool safeDestination(const std::wstring &root, bool existingProduct)
       // The install root does not exist yet, so the installer has to create it.
       // The parent decides whether that is safe.
       //
+      // The parent is judged the same way as an ancestor above: an inherited
+      // grant is the volume's policy and is accepted, an explicit one is
+      // refused. A "Program Files" on a non-system volume inherits its access
+      // control list from the volume root, and that must not stop a fresh
+      // install there any more than it stops an upgrade.
       return !existingProduct && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) && !parents.empty() &&
-             protectedDirectory(parents.back().get(), writeTree, writeTree, true, AccessPolicy::Strict);
+             protectedDirectory(parents.back().get(), writeTree, writeTree, true, AccessPolicy::InheritedGrantsOnly);
     }
     BY_HANDLE_FILE_INFORMATION info{};
     std::array<wchar_t, kPathLimit> canonical;
@@ -365,16 +370,24 @@ bool safeDestination(const std::wstring &root, bool existingProduct)
     // carries an explicit list that no ancestor can inherit from, so only
     // their owner is judged.
     //
+    // A fresh install on a non-system volume has the same ancestors as an
+    // upgrade there: a "Program Files" whose access control list comes from the
+    // volume root and grants Authenticated Users write access. Refusing it
+    // would leave those users without any way to install at all, which is the
+    // same dead end the upgrade path already refuses to create. The ancestors
+    // are therefore judged the same way in both cases: only their owner has to
+    // be trusted, and an inherited grant is accepted while an explicit one is
+    // refused.
     //
     // The leaf is where this product's payload lands.
     //
-    // An upgrade reuses the folder the previous product installed into, so an
-    // explicit write grant there is refused: that is what an attacker adds to
-    // make the installer write into a location they control. A grant inherited
-    // from the parent is the volume's policy and the installer replaces it with
-    // the component permissions a few actions later.
-    const AccessPolicy policy =
-        !existingProduct ? AccessPolicy::Strict : (leaf ? AccessPolicy::InheritedGrantsOnly : AccessPolicy::OwnerOnly);
+    // A fresh install either creates the leaf or takes over an empty one the
+    // user made beforehand. Either way the installer applies the component
+    // permissions to it, so an inherited grant is replaced rather than kept,
+    // and it is accepted for the same reason. An explicit grant is refused in
+    // both cases: that is the attacker's own doing and no later action removes
+    // it.
+    const AccessPolicy policy = leaf ? AccessPolicy::InheritedGrantsOnly : AccessPolicy::OwnerOnly;
     if (!protectedDirectory(directory.get(), prohibited, leaf ? writeTree : 0, false, policy))
       return false;
     if (leaf)
