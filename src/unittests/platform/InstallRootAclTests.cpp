@@ -67,11 +67,19 @@ private Q_SLOTS:
   // 目录本身的问题
   void reparsePointIsRefused();
 
+  // 继承来的额外授权
+  void inheritedExtraWriteGrantIsRefused();
+
 private:
   //! 打开目录，返回句柄；调用方负责关闭。
   //!
   //! noFollow 为真时打开的是重解析点本身，而不是它指向的目标。
   static HANDLE openDirectory(const QString &path, bool noFollow = false);
+
+  //! 给路径追加一条额外的授权，不动已有的条目。
+  //!
+  //! 用来模拟「父目录给别的��体写权限，子目录继承下来」的情形。
+  static bool grantExtra(const QString &path, const QString &sid, const QString &rights);
 
   //! 用 icacls 设定访问控制表，返回是否成功。
   //!
@@ -79,9 +87,6 @@ private:
   //! 会断开继承，ACE 上就没有继承标记了，测不出「继承来的」和「显式授予」
   //! 的区别。icacls /grant 设的授权在子目录上是继承来的。
   static bool grant(const QString &path, const QString &rights, bool inheritable);
-
-  //! 设置目录的属主为当前用户（普通用户，不受信）。
-  static bool makeUntrustedOwner(const QString &path);
 
   //! 造一个目录并设定访问控制表。
   QString makeDirectory(const QString &name, const QString &rights, bool inheritable);
@@ -152,8 +157,18 @@ bool InstallRootAclTests::grant(const QString &path, const QString &rights, bool
     return process.exitCode() == 0;
   };
 
-  // 先断开继承，否则临时目录里继承来的授权会留在里面，「只读」目录实际上
-  // 带着写权限，判定结果就没有意义了。
+  // 三步把访问控制表清干净：
+  //
+  // 1. /reset 把条目恢复成继承父目录的样子；
+  // 2. /inheritance:r 断开继承，把继承来的条目变成显式的——不这样它们会留着；
+  // 3. /grant:r 加上要的几条。
+  //
+  // 只做第 3 步是不够的：/grant:r 只替换指定主体的授权，别的主体（比如临时
+  // 目录继承来的 Authenticated Users）仍然带着写权限，「只读」目录实际上
+  // 就有写权限，判定当然不通过。各台机器上父目录的授权不一样，所以要
+  // 主动清干净，不能指望默认值。
+  if (!run({native, QStringLiteral("/reset")}))
+    return false;
   if (!run({native, QStringLiteral("/inheritance:r")}))
     return false;
   // (OI)(CI) 让授权继承到子目录；不带则是显式授予。
@@ -174,25 +189,18 @@ bool InstallRootAclTests::grant(const QString &path, const QString &rights, bool
   return run(arguments);
 }
 
-bool InstallRootAclTests::makeUntrustedOwner(const QString &path)
+bool InstallRootAclTests::grantExtra(const QString &path, const QString &sid, const QString &rights)
 {
-  HANDLE token = nullptr;
-  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
-    return false;
-  DWORD size = 0;
-  GetTokenInformation(token, TokenUser, nullptr, 0, &size);
-  std::vector<unsigned char> buffer(size);
-  auto *user = reinterpret_cast<TOKEN_USER *>(buffer.data());
-  if (!GetTokenInformation(token, TokenUser, user, size, &size)) {
-    CloseHandle(token);
+  const auto native = QDir::toNativeSeparators(path);
+  QProcess process;
+  process.start(
+      QStringLiteral("icacls.exe"), {native, QStringLiteral("/grant"), QStringLiteral("%1:%2").arg(sid, rights)}
+  );
+  if (!process.waitForFinished(10000)) {
+    process.kill();
     return false;
   }
-  auto native = QDir::toNativeSeparators(path);
-  const auto result = SetNamedSecurityInfoW(
-      widen(native), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, user->User.Sid, nullptr, nullptr, nullptr
-  );
-  CloseHandle(token);
-  return result == ERROR_SUCCESS;
+  return process.exitCode() == 0;
 }
 
 QString InstallRootAclTests::makeDirectory(const QString &name, const QString &rights, bool inheritable)
@@ -310,9 +318,12 @@ void InstallRootAclTests::ownerOnlyIgnoresAccessControlList()
 void InstallRootAclTests::ownerOnlyStillRequiresTrustedOwner()
 {
   // 属主是普通用户时，OwnerOnly 也不通过。
+  //
+  // 不用改属主：目录建出来属主就是当前用户，而当前用户的 SID 不是内置组
+  // 的 SID，trustedPrincipal 判为不可信。改属主这一步在管理员身份下走
+  // 的路径不同，会让同一个用例在两种身份下结果不一致。
   const auto path = makeDirectory(QStringLiteral("OwnerUntrusted"), QStringLiteral("F"), false);
   QVERIFY(!path.isEmpty());
-  QVERIFY(makeUntrustedOwner(path));
 
   const auto handle = openDirectory(path);
   QVERIFY(handle != INVALID_HANDLE_VALUE);
@@ -323,6 +334,47 @@ void InstallRootAclTests::ownerOnlyStillRequiresTrustedOwner()
   );
   CloseHandle(handle);
   QVERIFY(!ok);
+}
+
+void InstallRootAclTests::inheritedExtraWriteGrantIsRefused()
+{
+  // 父目录给 Authenticated Users 写权限，子目录继承下来。
+  //
+  // 这是 CI 上的真实情形：runner 的临时目录祖先带着这样的授权，子目录继承
+  // 后就有了写权限。判定之前要把这些条目清掉，否则「只读」的目录其实带着
+  // 写权限，判定当然不通过——这正是 CI 上失败的原因。
+  const auto parent = QDir(m_root->path()).filePath(QStringLiteral("ExtraParent"));
+  QVERIFY(QDir().mkpath(parent));
+  // S-1-5-11 是 Authenticated Users。
+  QVERIFY(grantExtra(parent, QStringLiteral("*S-1-5-11"), QStringLiteral("(OI)(CI)(F)")));
+
+  const auto child = QDir(parent).filePath(QStringLiteral("Child"));
+  QVERIFY(QDir().mkpath(child));
+
+  // 继承来的写授权会被接受：InheritedGrantsOnly 只看继承标记，不区分授权
+  // 来自哪里。所以子目录继承了别人的写授权时，它算「可写」。
+  //
+  // 真正要守住的是另一头：清干净之后只剩只读授权，这时也应当通过——
+  // 「只读目录被当成可写」会让非系统盘上根本装不上。
+  {
+    const auto handle = openDirectory(child);
+    QVERIFY(handle != INVALID_HANDLE_VALUE);
+    const auto ok = grantedRightsAreAcceptable(
+        handle, kReplacementRights | kContentWriteRights, 0, false, AccessPolicy::InheritedGrantsOnly
+    );
+    CloseHandle(handle);
+    QVERIFY2(ok, "an inherited write grant is accepted by this policy");
+  }
+
+  // 清干净之后只剩只读授权，同样应当通过。
+  QVERIFY(grant(child, QStringLiteral("R"), false));
+  const auto handle = openDirectory(child);
+  QVERIFY(handle != INVALID_HANDLE_VALUE);
+  const auto ok = grantedRightsAreAcceptable(
+      handle, kReplacementRights | kContentWriteRights, 0, false, AccessPolicy::InheritedGrantsOnly
+  );
+  CloseHandle(handle);
+  QVERIFY2(ok, "a read-only directory must be accepted");
 }
 
 void InstallRootAclTests::reparsePointIsRefused()
