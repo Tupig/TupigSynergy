@@ -20,6 +20,18 @@ using PollEntry = IArchNetwork::PollEntry;
 using PollEventMask = IArchNetwork::PollEventMask;
 using SocketType = IArchNetwork::SocketType;
 
+namespace {
+struct SocketCloser
+{
+  void operator()(ArchSocket socket) const
+  {
+    if (socket)
+      ARCH->closeSocket(socket);
+  }
+};
+using ScopedSocket = std::unique_ptr<ArchSocketImpl, SocketCloser>;
+} // namespace
+
 //! Winsock 适配层的 socket 行为。
 //!
 //! 全部用回环地址和内核分配的临时端口，不碰外网、不占用固定端口。
@@ -199,7 +211,7 @@ void ArchNetworkWinsockTests::addressStringContainsHostAndPort()
 void ArchNetworkWinsockTests::listeningSocketAcceptsConnection()
 {
   int port = 0;
-  const auto listener = makeListener(port);
+  ScopedSocket listener(makeListener(port));
   QVERIFY(listener != nullptr);
 
   // 客户端连上去。
@@ -211,26 +223,22 @@ void ArchNetworkWinsockTests::listeningSocketAcceptsConnection()
   ARCH->closeAddr(host.front());
   ARCH->setAddrPort(target, port);
 
-  const auto client = ARCH->newSocket(AddressFamily::INet, SocketType::Stream);
-  QVERIFY(connectWithRetry(client, target));
+  ScopedSocket client(ARCH->newSocket(AddressFamily::INet, SocketType::Stream));
+  QVERIFY(connectWithRetry(client.get(), target));
   ARCH->closeAddr(target);
   ARCH->closeAddr(serverAddress);
 
   ArchNetAddress peer = nullptr;
-  const auto accepted = ARCH->acceptSocket(listener, &peer);
+  ScopedSocket accepted(ARCH->acceptSocket(listener.get(), &peer));
   QVERIFY(accepted != nullptr);
   if (peer != nullptr)
     ARCH->closeAddr(peer);
-
-  ARCH->closeSocket(accepted);
-  ARCH->closeSocket(client);
-  ARCH->closeSocket(listener);
 }
 
 void ArchNetworkWinsockTests::socketReadsWhatWasWritten()
 {
   int port = 0;
-  const auto listener = makeListener(port);
+  ScopedSocket listener(makeListener(port));
   QVERIFY(listener != nullptr);
 
   auto host = ARCH->nameToAddr("127.0.0.1");
@@ -239,33 +247,30 @@ void ArchNetworkWinsockTests::socketReadsWhatWasWritten()
   ARCH->closeAddr(host.front());
   ARCH->setAddrPort(target, port);
 
-  const auto client = ARCH->newSocket(AddressFamily::INet, SocketType::Stream);
-  QVERIFY(connectWithRetry(client, target));
+  ScopedSocket client(ARCH->newSocket(AddressFamily::INet, SocketType::Stream));
+  QVERIFY(connectWithRetry(client.get(), target));
   ARCH->closeAddr(target);
 
   ArchNetAddress peer = nullptr;
-  const auto accepted = ARCH->acceptSocket(listener, &peer);
+  ScopedSocket accepted(ARCH->acceptSocket(listener.get(), &peer));
   QVERIFY(accepted != nullptr);
 
   const std::string payload = "hello socket";
-  QCOMPARE(ARCH->writeSocket(client, payload.data(), payload.size()), payload.size());
+  QCOMPARE(ARCH->writeSocket(client.get(), payload.data(), payload.size()), payload.size());
 
   std::string received(payload.size(), '\0');
-  const auto count = ARCH->readSocket(accepted, received.data(), received.size());
+  const auto count = ARCH->readSocket(accepted.get(), received.data(), received.size());
   QCOMPARE(count, payload.size());
   QCOMPARE(received, payload);
 
   if (peer != nullptr)
     ARCH->closeAddr(peer);
-  ARCH->closeSocket(accepted);
-  ARCH->closeSocket(client);
-  ARCH->closeSocket(listener);
 }
 
 void ArchNetworkWinsockTests::pollReportsReadable()
 {
   int port = 0;
-  const auto listener = makeListener(port);
+  ScopedSocket listener(makeListener(port));
   QVERIFY(listener != nullptr);
 
   auto host = ARCH->nameToAddr("127.0.0.1");
@@ -274,20 +279,20 @@ void ArchNetworkWinsockTests::pollReportsReadable()
   ARCH->closeAddr(host.front());
   ARCH->setAddrPort(target, port);
 
-  const auto client = ARCH->newSocket(AddressFamily::INet, SocketType::Stream);
-  QVERIFY(connectWithRetry(client, target));
+  ScopedSocket client(ARCH->newSocket(AddressFamily::INet, SocketType::Stream));
+  QVERIFY(connectWithRetry(client.get(), target));
   ARCH->closeAddr(target);
 
   ArchNetAddress peer = nullptr;
-  const auto accepted = ARCH->acceptSocket(listener, &peer);
+  ScopedSocket accepted(ARCH->acceptSocket(listener.get(), &peer));
   QVERIFY(accepted != nullptr);
 
   // 客户端写一条数据，服务端这边就该可读。
   const std::string payload = "x";
-  QCOMPARE(ARCH->writeSocket(client, payload.data(), payload.size()), payload.size());
+  QCOMPARE(ARCH->writeSocket(client.get(), payload.data(), payload.size()), payload.size());
 
   PollEntry entry{};
-  entry.m_socket = accepted;
+  entry.m_socket = accepted.get();
   entry.m_events = PollEventMask::In;
   const auto ready = ARCH->pollSocket(&entry, 1, 2.0);
   QVERIFY(ready >= 0);
@@ -295,15 +300,12 @@ void ArchNetworkWinsockTests::pollReportsReadable()
 
   if (peer != nullptr)
     ARCH->closeAddr(peer);
-  ARCH->closeSocket(accepted);
-  ARCH->closeSocket(client);
-  ARCH->closeSocket(listener);
 }
 
 void ArchNetworkWinsockTests::pollReportsWritableAfterConnect()
 {
   int port = 0;
-  const auto listener = makeListener(port);
+  ScopedSocket listener(makeListener(port));
   QVERIFY(listener != nullptr);
 
   auto host = ARCH->nameToAddr("127.0.0.1");
@@ -312,21 +314,18 @@ void ArchNetworkWinsockTests::pollReportsWritableAfterConnect()
   ARCH->closeAddr(host.front());
   ARCH->setAddrPort(target, port);
 
-  const auto client = ARCH->newSocket(AddressFamily::INet, SocketType::Stream);
-  QVERIFY(connectWithRetry(client, target));
+  ScopedSocket client(ARCH->newSocket(AddressFamily::INet, SocketType::Stream));
+  QVERIFY(connectWithRetry(client.get(), target));
   ARCH->closeAddr(target);
 
   // 连接建立后 socket 才进入「可写」状态；新建的 socket 初始被当作
   // 已经在写，不重复报告。
   PollEntry entry{};
-  entry.m_socket = client;
+  entry.m_socket = client.get();
   entry.m_events = PollEventMask::Out;
   const auto ready = ARCH->pollSocket(&entry, 1, 1.0);
   QVERIFY(ready >= 0);
   QVERIFY((entry.m_revents & PollEventMask::Out) != 0);
-
-  ARCH->closeSocket(client);
-  ARCH->closeSocket(listener);
 }
 
 void ArchNetworkWinsockTests::pollMarksInvalidSocket()
