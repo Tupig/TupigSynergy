@@ -106,11 +106,17 @@ ArchSocket ArchNetworkWinsockTests::makeListener(int &port)
   closesocket(probe);
 
   const auto listener = ARCH->newSocket(AddressFamily::INet, SocketType::Stream);
-  auto address = ARCH->newAnyAddr(AddressFamily::INet);
+  auto addresses = ARCH->nameToAddr("127.0.0.1");
+  if (addresses.empty()) {
+    ARCH->closeSocket(listener);
+    return nullptr;
+  }
+  auto address = addresses.front();
   ARCH->setAddrPort(address, port);
   ARCH->bindSocket(listener, address);
   ARCH->listenOnSocket(listener);
-  ARCH->closeAddr(address);
+  for (auto item : addresses)
+    ARCH->closeAddr(item);
   return listener;
 }
 
