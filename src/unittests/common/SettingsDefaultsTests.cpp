@@ -5,6 +5,7 @@
  */
 
 #include "common/LogLevel.h"
+#include "common/RuntimeContext.h"
 #include "common/Settings.h"
 
 #include <QDir>
@@ -46,6 +47,11 @@ private:
 void SettingsDefaultsTests::initTestCase()
 {
   QVERIFY(m_dir.isValid());
+  QString error;
+  const synergy::runtime::IsolatedRuntimeContext context{
+      QDir(m_dir.path()).canonicalPath(), QStringLiteral("settings-defaults-test")
+  };
+  QVERIFY2(synergy::runtime::configureIsolatedRuntime(context, &error), qPrintable(error));
 }
 
 void SettingsDefaultsTests::cleanupTestCase()

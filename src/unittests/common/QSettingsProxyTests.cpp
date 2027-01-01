@@ -44,8 +44,9 @@ void QSettingsProxyTests::initTestCase()
 {
   QVERIFY(m_dir.isValid());
   QString error;
-  const synergy::runtime::IsolatedRuntimeContext context{QDir(m_dir.path()).canonicalPath(),
-                                                         QStringLiteral("qsettings-proxy-test")};
+  const synergy::runtime::IsolatedRuntimeContext context{
+      QDir(m_dir.path()).canonicalPath(), QStringLiteral("qsettings-proxy-test")
+  };
   QVERIFY2(synergy::runtime::configureIsolatedRuntime(context, &error), qPrintable(error));
   m_settingsFile = QDir(m_dir.path()).filePath(QStringLiteral("proxy.ini"));
 }
