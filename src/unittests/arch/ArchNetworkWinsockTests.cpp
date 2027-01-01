@@ -139,12 +139,20 @@ void ArchNetworkWinsockTests::socketCanBeCreatedAndClosed()
 void ArchNetworkWinsockTests::addressRoundTripsThroughName()
 {
   const auto addresses = ARCH->nameToAddr("127.0.0.1");
+  struct AddressCleanup
+  {
+    const std::vector<ArchNetAddress> &addresses;
+    ~AddressCleanup()
+    {
+      for (auto address : addresses)
+        ARCH->closeAddr(address);
+    }
+  } cleanup{addresses};
   QVERIFY(!addresses.empty());
 
-  // 反向解析可能给出主机名，不保证是 IP 字面量；只要非空且能再解析回去就行。
+  // 反向解析可能给出主机名，不保证是 IP 字面量。
   const auto name = ARCH->addrToName(addresses.front());
   QVERIFY(!name.empty());
-  ARCH->closeAddr(addresses.front());
 }
 
 void ArchNetworkWinsockTests::addressPortCanBeChanged()
