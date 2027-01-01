@@ -82,27 +82,35 @@ void ArchNetworkWinsockTests::cleanupTestCase()
 ArchSocket ArchNetworkWinsockTests::makeListener(int &port)
 {
   // 直接在被测监听器上绑定端口 0，避免探测端口释放后被其他进程抢占。
-  const auto listener = ARCH->newSocket(AddressFamily::INet, SocketType::Stream);
+  const auto closeSocket = [](ArchSocket socket) {
+    if (socket)
+      ARCH->closeSocket(socket);
+  };
+  std::unique_ptr<ArchSocketImpl, decltype(closeSocket)> listener(
+      ARCH->newSocket(AddressFamily::INet, SocketType::Stream), closeSocket
+  );
   auto addresses = ARCH->nameToAddr("127.0.0.1");
-  if (addresses.empty()) {
-    ARCH->closeSocket(listener);
+  struct AddressCleanup
+  {
+    std::vector<ArchNetAddress> &addresses;
+    ~AddressCleanup()
+    {
+      for (auto address : addresses)
+        ARCH->closeAddr(address);
+    }
+  } cleanup{addresses};
+  if (!listener || addresses.empty())
     return nullptr;
-  }
-  auto address = addresses.front();
-  ARCH->setAddrPort(address, 0);
-  ARCH->bindSocket(listener, address);
-  for (auto item : addresses)
-    ARCH->closeAddr(item);
+  ARCH->setAddrPort(addresses.front(), 0);
+  ARCH->bindSocket(listener.get(), addresses.front());
   sockaddr_in bound{};
   int boundLength = sizeof(bound);
   if (getsockname(listener->m_socket, reinterpret_cast<sockaddr *>(&bound), &boundLength) != 0 ||
-      boundLength < static_cast<int>(sizeof(bound)) || bound.sin_family != AF_INET) {
-    ARCH->closeSocket(listener);
+      boundLength < static_cast<int>(sizeof(bound)) || bound.sin_family != AF_INET)
     return nullptr;
-  }
   port = ntohs(bound.sin_port);
-  ARCH->listenOnSocket(listener);
-  return listener;
+  ARCH->listenOnSocket(listener.get());
+  return listener.release();
 }
 
 bool ArchNetworkWinsockTests::connectWithRetry(ArchSocket socket, ArchNetAddress address)
