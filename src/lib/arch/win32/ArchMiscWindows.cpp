@@ -18,6 +18,7 @@
 
 #include <array>
 #include <filesystem>
+#include <limits>
 #include <stdexcept>
 
 // 调试日志系统初始化之前的 Windows 引导代码时有用。
@@ -196,7 +197,30 @@ void ArchMiscWindows::setValue(HKEY key, const TCHAR *name, const std::string &v
   if (key == nullptr) {
     throw std::invalid_argument("Registry key cannot be nullptr");
   }
-  RegSetValueEx(key, name, 0, REG_SZ, reinterpret_cast<const BYTE *>(value.c_str()), (DWORD)value.size() + 1);
+  // REG_SZ 在 Windows 上是宽字符：直接写窄字节的话，readValueString 按宽字符
+  // 读出来是乱码，每个字节和它后面的零被当成一对字符。这里先转成宽字符再写。
+  if (value.size() > static_cast<size_t>((std::numeric_limits<int>::max)())) {
+    throw std::length_error("Registry string is too long");
+  }
+  std::wstring wide;
+  if (!value.empty()) {
+    const int wideLength = MultiByteToWideChar(CP_UTF8, 0, value.c_str(), static_cast<int>(value.size()), nullptr, 0);
+    if (wideLength <= 0) {
+      return;
+    }
+    wide.resize(static_cast<size_t>(wideLength));
+    if (MultiByteToWideChar(CP_UTF8, 0, value.c_str(), static_cast<int>(value.size()), wide.data(), wideLength) !=
+        wideLength) {
+      return;
+    }
+  }
+  if (wide.size() >= static_cast<size_t>((std::numeric_limits<DWORD>::max)()) / sizeof(wchar_t)) {
+    throw std::length_error("Registry string is too long");
+  }
+  RegSetValueExW(
+      key, name, 0, REG_SZ, reinterpret_cast<const BYTE *>(wide.c_str()),
+      static_cast<DWORD>((wide.size() + 1) * sizeof(wchar_t))
+  );
 }
 
 void ArchMiscWindows::setValue(HKEY key, const TCHAR *name, DWORD value)
@@ -218,26 +242,33 @@ std::wstring ArchMiscWindows::readBinaryOrString(HKEY key, const TCHAR *name, DW
   }
 
   // 长度为零就返回空串
-  if (size == 0) {
+  if (size == 0 || (type == REG_SZ && size % sizeof(wchar_t) != 0)) {
     return std::wstring();
   }
 
+  // RegQueryValueEx 给的 size 是字节数。REG_SZ 存的是宽字符，字符数要除以
+  // 宽字符的字节数；直接拿字节数当字符数，读出来会多出一截乱码。
+  const bool wide = (type == REG_SZ);
+  const size_t count = wide ? static_cast<size_t>(size) / sizeof(wchar_t) : static_cast<size_t>(size);
+
   // 分配空间
-  wchar_t *buffer = new wchar_t[size];
+  wchar_t *buffer = new wchar_t[count];
 
   // 读值
-  result = RegQueryValueEx(key, name, 0, &actualType, reinterpret_cast<BYTE *>(buffer), &size);
-  if (result != ERROR_SUCCESS || actualType != type) {
+  DWORD read = static_cast<DWORD>(count * sizeof(wchar_t));
+  result = RegQueryValueEx(key, name, 0, &actualType, reinterpret_cast<BYTE *>(buffer), &read);
+  if (result != ERROR_SUCCESS || actualType != type || (wide && read % sizeof(wchar_t) != 0)) {
     delete[] buffer;
     return std::wstring();
   }
 
   // 清理并返回值
-  if (type == REG_SZ && buffer[size - 1] == '\0') {
-    // 别把结尾的 nul 算进去；std::string 自己会补一个。
-    --size;
+  size_t length = wide ? static_cast<size_t>(read) / sizeof(wchar_t) : static_cast<size_t>(read);
+  if (wide && length > 0 && buffer[length - 1] == L'\0') {
+    // 别把结尾的 nul 算进去；std::wstring 自己会补一个。
+    --length;
   }
-  std::wstring value(buffer, size);
+  std::wstring value(buffer, length);
   delete[] buffer;
   return value;
 }

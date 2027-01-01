@@ -82,7 +82,9 @@ std::string vformat(const char *fmt, va_list args)
         char *end;
         errno = 0;
         long i = strtol(scan + 1, &end, 10);
-        if (end == nullptr || errno || (i < 0) || (*end != '}')) {
+        // 下标从 1 起：0 是留给字面 %% 的槽位，当成占位符会让替换时取到
+        // value[0]（那个 "%"），结果整串变成一个百分号。
+        if (end == nullptr || errno || (i <= 0) || (*end != '}')) {
           // Invalid placeholder. Leave scan where it is; the loop steps one
           // character. Moving it to end - 1 walked backwards into the digits.
         } else {
@@ -99,8 +101,11 @@ std::string vformat(const char *fmt, va_list args)
       }
     }
     ++scan;
-    ++fmtLength; // Increment fmtLength for each character processed
   }
+  // 格式串的长度要用实际长度，不能按循环次数数：%{n} 会让 scan 一次跳过多个
+  // 字符（scan = end），按次数算会少算。下面每个占位符都要从这里扣掉自己的
+  // 宽度，扣多了就会下溢成巨大的 size_t，reserve 那个尺寸就抛 length_error。
+  fmtLength = std::strlen(fmt);
 
   // get args
   std::vector<const char *> value;

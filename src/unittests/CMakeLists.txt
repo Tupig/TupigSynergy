@@ -48,6 +48,10 @@ function(synergy_add_test)
   add_executable(${T_NAME} "${T_SOURCE}")
   set_target_properties(${T_NAME} PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    # 多配置生成器（Visual Studio）会在输出目录下再按配置建子目录，
+    # 而 ctest 登记的命令用的是 $<TARGET_FILE:...>，会带上那层子目录。
+    # 这里同时指定配置目录，多配置生成器就不会再加一层。
+    RUNTIME_OUTPUT_DIRECTORY_<CONFIG> "${CMAKE_CURRENT_BINARY_DIR}"
   )
   target_link_libraries(${T_NAME} PRIVATE ${T_DEPENDS} ${T_LIBS} Qt6::Test)
 
@@ -85,6 +89,12 @@ function(synergy_add_test)
     WORKING_DIRECTORY "${T_WORKING_DIRECTORY}"
   )
   set_tests_properties(${T_NAME} PROPERTIES TIMEOUT ${T_TIMEOUT})
+
+  # 临时文件放在本次构建目录内；不替换其他测试环境设置。
+  set(_test_temp "${CMAKE_BINARY_DIR}/src/unittests/temp/${T_NAME}")
+  file(MAKE_DIRECTORY "${_test_temp}")
+  set_property(TEST ${T_NAME} APPEND PROPERTY ENVIRONMENT
+    "TMPDIR=${_test_temp}" "TMP=${_test_temp}" "TEMP=${_test_temp}")
 
   # 覆盖率构建要知道有哪些测试可执行文件：llvm-cov 必须拿到每一份插桩映像，
   # 才能把计数器映射回源码行。这里登记，Coverage.cmake 在配置末尾读取。
@@ -147,3 +157,7 @@ endfunction()
 add_subdirectory(base)
 add_subdirectory(common)
 add_subdirectory(platform)
+
+if(WIN32)
+  add_subdirectory(arch)
+endif()

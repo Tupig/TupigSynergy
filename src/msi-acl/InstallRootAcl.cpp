@@ -168,34 +168,22 @@ bool emptyDirectory(const std::wstring &path)
   return empty;
 }
 
-// Whether the given node grants the listed rights only to trusted principals.
+// Whether the access control list grants the listed rights only to trusted
+// principals.
 //
 // A denied entry never grants anything. An entry that only applies to children
 // grants nothing on the object that carries it, so it is judged against the
 // rights that its children would receive.
-bool protectedHandle(HANDLE handle, DWORD prohibited, DWORD inheritedProhibited, bool forNewChild, AccessPolicy policy)
+bool aceOnly(PACL acl, DWORD prohibited, DWORD inheritedProhibited, bool forNewChild, AccessPolicy policy)
 {
-  PSID owner = nullptr;
-  PACL acl = nullptr;
-  PSECURITY_DESCRIPTOR descriptor = nullptr;
-  if (GetSecurityInfo(
-          handle, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr, &acl,
-          nullptr, &descriptor
-      ) != ERROR_SUCCESS)
+  if (!acl || !IsValidAcl(acl))
     return false;
 
-  // The owner and the access control list are judged separately, so a
-  // diagnosis can tell which of the two turned a folder down.
-  bool safe = trustedPrincipal(owner);
-  const bool aclValid = acl && IsValidAcl(acl);
-  if (!aclValid)
-    safe = false;
-  bool aceSafe = true;
-  for (DWORD index = 0; aclValid && index < acl->AceCount; ++index) {
+  bool safe = true;
+  for (DWORD index = 0; index < acl->AceCount; ++index) {
     void *entry = nullptr;
     if (!GetAce(acl, index, &entry)) {
       safe = false;
-      aceSafe = false;
       break;
     }
     const auto *header = static_cast<const ACE_HEADER *>(entry);
@@ -206,7 +194,6 @@ bool protectedHandle(HANDLE handle, DWORD prohibited, DWORD inheritedProhibited,
       continue;
     if (header->AceType != ACCESS_ALLOWED_ACE_TYPE) {
       safe = false;
-      aceSafe = false;
       break;
     }
     auto *ace = static_cast<ACCESS_ALLOWED_ACE *>(entry);
@@ -227,17 +214,36 @@ bool protectedHandle(HANDLE handle, DWORD prohibited, DWORD inheritedProhibited,
       // is what an attacker adds to seize the directory.
       if (policy == AccessPolicy::Strict || !(header->AceFlags & INHERITED_ACE)) {
         safe = false;
-        aceSafe = false;
       }
     }
   }
-  LocalFree(descriptor);
-  if (diagnostics() && !safe)
-    std::wprintf(
-        L"    [acl] owner=%s ace=%s policy=%d\n", trustedPrincipal(owner) ? L"trusted" : L"UNTRUSTED",
-        aceSafe ? L"ok" : L"DENIED", static_cast<int>(policy)
-    );
   return safe;
+}
+
+// Whether the given node grants the listed rights only to trusted principals.
+//
+// The owner and the access control list are judged separately, so a diagnosis
+// can tell which of the two turned a folder down.
+bool protectedHandle(HANDLE handle, DWORD prohibited, DWORD inheritedProhibited, bool forNewChild, AccessPolicy policy)
+{
+  PSID owner = nullptr;
+  PACL acl = nullptr;
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (GetSecurityInfo(
+          handle, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr, &acl,
+          nullptr, &descriptor
+      ) != ERROR_SUCCESS)
+    return false;
+
+  const bool ownerOk = trustedPrincipal(owner);
+  const bool acesOk = aceOnly(acl, prohibited, inheritedProhibited, forNewChild, policy);
+  LocalFree(descriptor);
+  if (diagnostics() && !(ownerOk && acesOk))
+    std::wprintf(
+        L"    [acl] owner=%s ace=%s policy=%d\n", ownerOk ? L"trusted" : L"UNTRUSTED", acesOk ? L"ok" : L"DENIED",
+        static_cast<int>(policy)
+    );
+  return ownerOk && acesOk;
 }
 
 // Whether the payload subtree grants the listed rights only to trusted
@@ -281,6 +287,21 @@ bool protectedDirectory(
   return protectedHandle(handle, prohibited, inheritedProhibited, forNewChild, policy);
 }
 
+bool grantedRightsAreAcceptable(
+    HANDLE handle, DWORD prohibited, DWORD inheritedProhibited, bool forNewChild, AccessPolicy policy
+)
+{
+  PACL acl = nullptr;
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (GetSecurityInfo(
+          handle, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &acl, nullptr, &descriptor
+      ) != ERROR_SUCCESS)
+    return false;
+  const bool result = aceOnly(acl, prohibited, inheritedProhibited, forNewChild, policy);
+  LocalFree(descriptor);
+  return result;
+}
+
 bool protectedWriteHandle(HANDLE handle, AccessPolicy policy)
 {
   BY_HANDLE_FILE_INFORMATION information{};
@@ -314,8 +335,11 @@ bool safeDestination(const std::wstring &root, bool existingProduct)
     ));
     if (!directory.valid()) {
       const DWORD error = GetLastError();
+      // The install root does not exist yet, so the installer has to create it.
+      // The parent decides whether that is safe.
+      //
       return !existingProduct && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) && !parents.empty() &&
-             protectedDirectory(parents.back().get(), writeTree, writeTree, true);
+             protectedDirectory(parents.back().get(), writeTree, writeTree, true, AccessPolicy::Strict);
     }
     BY_HANDLE_FILE_INFORMATION info{};
     std::array<wchar_t, kPathLimit> canonical;
@@ -340,13 +364,21 @@ bool safeDestination(const std::wstring &root, bool existingProduct)
     // actions later. The ancestors belong to the volume, and the volume root
     // carries an explicit list that no ancestor can inherit from, so only
     // their owner is judged.
+    //
+    //
+    // The leaf is where this product's payload lands.
+    //
+    // An upgrade reuses the folder the previous product installed into, so an
+    // explicit write grant there is refused: that is what an attacker adds to
+    // make the installer write into a location they control. A grant inherited
+    // from the parent is the volume's policy and the installer replaces it with
+    // the component permissions a few actions later.
     const AccessPolicy policy =
         !existingProduct ? AccessPolicy::Strict : (leaf ? AccessPolicy::InheritedGrantsOnly : AccessPolicy::OwnerOnly);
     if (!protectedDirectory(directory.get(), prohibited, leaf ? writeTree : 0, false, policy))
       return false;
     if (leaf)
       return existingProduct || emptyDirectory(path);
-
     parents.push_back(std::move(directory));
     const auto separator = root.find(L'\\', end == 3 ? end : end + 1);
     end = separator == std::wstring::npos ? root.size() : separator;

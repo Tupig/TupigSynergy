@@ -32,6 +32,8 @@ bool administrativeSid(PSID sid)
   return sid && (IsWellKnownSid(sid, WinLocalSystemSid) || IsWellKnownSid(sid, WinBuiltinAdministratorsSid));
 }
 
+} // namespace
+
 bool hasProtectedServiceAcl(PACL acl)
 {
   if (!acl) {
@@ -59,7 +61,7 @@ bool hasProtectedServiceAcl(PACL acl)
   return true;
 }
 
-bool trustedExistingDirectory(const QString &path, const QString &sid, bool service = false)
+bool trustedExistingDirectory(const QString &path, const QString &sid, bool service)
 {
   const auto native = QDir::toNativeSeparators(path).toStdWString();
   HANDLE handle = CreateFileW(
@@ -91,6 +93,8 @@ bool trustedExistingDirectory(const QString &path, const QString &sid, bool serv
   CloseHandle(handle);
   return trusted;
 }
+
+namespace {
 QString executablePath()
 {
   std::array<wchar_t, 32768> buffer{};

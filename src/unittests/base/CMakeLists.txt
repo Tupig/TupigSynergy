@@ -20,3 +20,27 @@ synergy_add_test(
   SOURCE StopwatchTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/base"
 )
+
+synergy_add_test(
+  NAME StringTests
+  DEPENDS base
+  LIBS arch ${stopwatch_extra_libs}
+  SOURCE StringTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/base"
+)
+
+synergy_add_test(
+  NAME FileLogOutputterSegmentsTests
+  DEPENDS base
+  LIBS arch ${stopwatch_extra_libs}
+  SOURCE FileLogOutputterSegmentsTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/base"
+)
+
+synergy_add_test(
+  NAME LogTests
+  DEPENDS base
+  LIBS arch ${stopwatch_extra_libs}
+  SOURCE LogTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/base"
+)
