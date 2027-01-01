@@ -80,9 +80,7 @@ void QSettingsProxyTests::valueWithDefaultFallsBack()
 {
   QSettingsProxy proxy;
   proxy.load(m_settingsFile);
-  QCOMPARE(
-      proxy.value(QStringLiteral("missing"), QStringLiteral("fallback")).toString(), QStringLiteral("fallback")
-  );
+  QCOMPARE(proxy.value(QStringLiteral("missing"), QStringLiteral("fallback")).toString(), QStringLiteral("fallback"));
 }
 
 void QSettingsProxyTests::containsReflectsWrittenKeys()
