@@ -142,7 +142,7 @@ bool InstallRootAclTests::grant(const QString &path, const QString &rights, bool
   if (account.isEmpty())
     return false;
 
-  const auto run = [&native](const QStringList &arguments) {
+  const auto run = [](const QStringList &arguments) {
     QProcess process;
     process.start(QStringLiteral("icacls.exe"), arguments);
     if (!process.waitForFinished(10000)) {
