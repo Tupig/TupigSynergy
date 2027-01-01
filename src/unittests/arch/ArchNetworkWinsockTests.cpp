@@ -122,7 +122,10 @@ bool ArchNetworkWinsockTests::connectWithRetry(ArchSocket socket, ArchNetAddress
   PollEntry entry{};
   entry.m_socket = socket;
   entry.m_events = PollEventMask::Out;
-  ARCH->pollSocket(&entry, 1, 2.0);
+  const auto ready = ARCH->pollSocket(&entry, 1, 2.0);
+  if (ready <= 0 || (entry.m_revents & PollEventMask::Out) == 0 ||
+      (entry.m_revents & (PollEventMask::Error | PollEventMask::Invalid)) != 0)
+    return false;
   return ARCH->connectSocket(socket, address);
 }
 
