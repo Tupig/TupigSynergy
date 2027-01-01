@@ -151,3 +151,7 @@ endfunction()
 add_subdirectory(base)
 add_subdirectory(common)
 add_subdirectory(platform)
+
+if(WIN32)
+  add_subdirectory(arch)
+endif()
