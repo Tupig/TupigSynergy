@@ -187,7 +187,7 @@ jobs:
           fi
           # Builds and distribution are limited to Windows x64 and macOS arm64.
           windows_targets='[{"name":"windows-2025-x64","runs-on":"windows-2025","vcpkg-triplet":"x64-windows-release","arch":"amd64","qt-version":"6.10.3"}]'
-          macos_targets='[{"name":"macos-arm64","expected-arch":"arm64","runs-on":"macos-15","timeout":20,"qt-version":"6.11.3","config-args":"-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"}]'
+          macos_targets='[{"name":"macos-arm64","expected-arch":"arm64","runs-on":"macos-26","timeout":20,"qt-version":"6.11.3","config-args":"-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"}]'
           {
             echo "windows_targets=$windows_targets"
             echo "macos_targets=$macos_targets"
@@ -385,7 +385,7 @@ jobs:
   coverage-macos:
     needs: [get-version, lint-clang]
     if: needs.get-version.outputs.skip_unchanged != 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 120
 
     steps:
@@ -1041,7 +1041,7 @@ jobs:
     needs: [get-version, lint-encoding]
     if: ${{ needs.get-version.outputs.build_macos == 'true' }}
     name: macos-arm64
-    runs-on: macos-15
+    runs-on: macos-26
     # Qt 由本作业从源码构建（四个子模块），比下载预编译包多花时间；
     # 预算按 Qt 构建加项目自身编译两侧算。
     timeout-minutes: 120

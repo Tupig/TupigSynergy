@@ -364,39 +364,31 @@ runs:
         # 部署目标必须与项目一致，否则链接进应用后会得到一个声称支持
         # macOS 15 却起不来的二进制。
         #
-        # 两种加载命令都要读，和 src/cmake/MacDeployment.cmake 一致：
-        # 现代工具链用 LC_BUILD_VERSION 的 minos，老工具链用
-        # LC_VERSION_MIN_MACOSX 的 version。
-        #
-        # 静态归档里每个成员各有一段加载命令，取所有成员的部署目标的
-        # 最大值：只要有一个成员要求更高，这个归档就不能用在支持 15 的
-        # 程序里。
-        load_commands=$(/usr/bin/otool -arch arm64 -l "${provider}/lib/libssl.a")
-        minimum=$(printf '%s\n' "${load_commands}" \
-          | sed -n 's/^[[:space:]]*minos \([0-9][0-9.]*\)$/\1/p; s/^[[:space:]]*version \([0-9][0-9.]*\)$/\1/p' \
-          | sort -t. -k1,1n -k2,2n -k3,3n \
-          | tail -n 1)
-        if [ -z "${minimum}" ]; then
-          echo "::error::no deployment target found in ${provider}/lib/libssl.a"
-          exit 1
-        fi
-        # 每个成员都得有部署元数据，项目的检查也是这么要求的：
-        # 缺一个就说明有成员没被检查到。
-        members=$(printf '%s\n' "${load_commands}" | grep -c '(\.o\):$' || true)
-        checked=$(printf '%s\n' "${load_commands}" \
-          | grep -cE '^[[:space:]]*(minos|version) [0-9]' || true)
-        if [ "${members}" -gt 0 ] && [ "${checked}" -lt "${members}" ]; then
-          echo "::error::${provider}/lib/libssl.a has ${members} members but only ${checked} carry a deployment target"
-          exit 1
-        fi
-        echo "OpenSSL deployment target: ${minimum} (${checked} values from ${members} members)"
-        # 只比主版本和次版本：15.0.1 是 15.0 的补丁，比 15.0 新但仍支持
-        # macOS 15，不该被拒。
-        major_minor=$(printf '%s' "${minimum}" | cut -d. -f1,2)
-        if [ "$(printf '%s\n15.0\n' "${major_minor}" | sort -t. -k1,1n -k2,2n | tail -n 1)" != "15.0" ]; then
-          echo "::error::the OpenSSL archive requires macOS ${minimum}, above the project's 15.0"
-          exit 1
-        fi
+        # 这里不自己解析 otool 输出，而是复用项目自己的检查函数
+        # src/cmake/MacDeployment.cmake。两处各自实现一遍解析规则，早晚
+        # 会漂移：项目那边逐成员追踪 LC_BUILD_VERSION 的 minos 和
+        # LC_VERSION_MIN_MACOSX 的 version，还会比较完整的版本号；这里
+        # 只要漏掉一条规则，门禁就会放过项目会拒绝的归档。
+        cat > "${runner.temp}/check-macos-provider.cmake" <<'CMAKE_EOF'
+        set(CMAKE_OSX_DEPLOYMENT_TARGET 15.0)
+        set(CMAKE_OSX_ARCHITECTURES arm64)
+        set(CMAKE_SYSTEM_PROCESSOR arm64)
+        include("$ENV{SYNERGY_MAC_DEPLOYMENT_CMAKE}")
+        # 环境变量不会自动变成 cmake 变量，必须显式取出来，
+        # 否则下面的列表是空的，检查会静默跳过。
+        set(providers "$ENV{SYNERGY_MAC_PROVIDERS}")
+        list(LENGTH providers provider_count)
+        if(provider_count EQUAL 0)
+          message(FATAL_ERROR "No macOS provider was passed to the deployment target check")
+        endif()
+        foreach(provider IN LISTS providers)
+          synergy_check_macos_provider("${provider}")
+          message(STATUS "Checked macOS provider ${provider} against deployment target ${CMAKE_OSX_DEPLOYMENT_TARGET}")
+        endforeach()
+        CMAKE_EOF
+        SYNERGY_MAC_DEPLOYMENT_CMAKE="${{ github.workspace }}/src/cmake/MacDeployment.cmake" \
+        SYNERGY_MAC_PROVIDERS="${provider}/lib/libssl.a;${provider}/lib/libcrypto.a" \
+        cmake -P "${runner.temp}/check-macos-provider.cmake"
         echo "provider=${provider}" >> "$GITHUB_OUTPUT"
 
     # The WiX toolset ships with the repository, together with the three

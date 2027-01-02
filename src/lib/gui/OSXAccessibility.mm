@@ -76,10 +76,8 @@ QString osxSigningIdentity()
       team = toQString(static_cast<CFStringRef>(values));
   }
 
-  // There is no authority string in the signing information; the certificates
-  // are there as DER data. Their subject summary names the authority that
-  // signed the app, which is what a user compares when a permission prompt
-  // appears again.
+  // The signing information contains a certificate chain. Its first entry's
+  // subject summary is diagnostic information, not proof of a TCC match.
   QString authority;
   if (const auto *values = CFDictionaryGetValue(information, kSecCodeInfoCertificates)) {
     if (CFGetTypeID(values) == CFArrayGetTypeID()) {
@@ -88,15 +86,11 @@ QString osxSigningIdentity()
       const auto certificates = const_cast<CFArrayRef>(static_cast<CFArrayRef>(values));
       if (CFArrayGetCount(certificates) > 0) {
         const auto first = CFArrayGetValueAtIndex(certificates, 0);
-        if (first && CFGetTypeID(first) == CFDataGetTypeID()) {
-          // The array already holds the certificate data; copy it into a
-          // certificate rather than rebuilding the data.
-          if (auto *certificate = SecCertificateCreateWithData(nullptr, static_cast<CFDataRef>(first))) {
-            if (auto *summary = SecCertificateCopySubjectSummary(certificate)) {
-              authority = toQString(summary);
-              CFRelease(summary);
-            }
-            CFRelease(certificate);
+        if (first && CFGetTypeID(first) == SecCertificateGetTypeID()) {
+          auto certificate = static_cast<SecCertificateRef>(const_cast<void *>(first));
+          if (auto *summary = SecCertificateCopySubjectSummary(certificate)) {
+            authority = toQString(summary);
+            CFRelease(summary);
           }
         }
       }
