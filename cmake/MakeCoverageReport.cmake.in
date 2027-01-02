@@ -63,23 +63,22 @@ endforeach()
 
 # 忽略规则直接写在这里，不从 CMakeLists 传字符串过来。
 #
-# 不能用 set(IGNORE_LIST "...") 传：CMake 的 set() 会解析引号里的内容，正则里
-# 的 \. 会被当成非法的转义序列，报 "Invalid escape sequence" 警告，日志门禁
-# 就会把它当成失败。list(JOIN) 也一样——它接的是已经解析过的列表。
+# 用 bracket 参数 [[...]] 写正则，CMake 不做转义解析，正则里写什么就是什么。
+# 这样路径分隔符可以直接写成字符类 [\\/]：llvm-cov 报出来的路径在 Windows 上
+# 是反斜杠、macOS 上是正斜杠，两种都得认。
 #
-# 这里用一个不带反斜杠的写法绕开：正则里用 [.] 代替 \. 表示字面点号，
-# 用 [/] 代替 [\\/]。llvm-cov 的 -ignore-filename-regex 是 POSIX 正则，
-# 字符类写法等价。
+# autogen 目录不能写成 [/]autogen[/]：CMake 的 AUTOGEN 输出目录实际叫
+# common_autogen 之类，前面是下划线不是分隔符，要求前后都是分隔符的规则永远
+# 匹配不到。目录名后面接分隔符就够（autogen[\\/]）。
 set(IGNORE_LIST
-  ".*[/]third_party[/].*"
-  ".*[/]unittests[/].*"
-  ".*[/]autogen[/].*"
-  ".*[/]_autogen[/].*"
-  ".*[/]moc_.*[.](cpp|h)$"
-  ".*[/]Microsoft Visual Studio[/].*"
-  ".*[/]Windows Kits[/].*"
-  ".*[/]Xcode[.]app[/].*"
-  ".*[/]usr[/]include[/].*"
+  [[.*third_party[\\/].*]]
+  [[.*unittests[\\/].*]]
+  [[.*autogen[\\/].*]]
+  [[.*moc_.*[.](cpp|h)$]]
+  [[.*Microsoft Visual Studio[\\/].*]]
+  [[.*Windows Kits[\\/].*]]
+  [[.*Xcode[.]app[\\/].*]]
+  [[.*usr[\\/]include[\\/].*]]
 )
 list(JOIN IGNORE_LIST "|" IGNORE_PIPE)
 
