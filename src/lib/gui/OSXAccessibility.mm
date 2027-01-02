@@ -7,7 +7,12 @@
 #include "OSXHelpers.h"
 
 #include <ApplicationServices/ApplicationServices.h>
+#include <Security/SecCertificate.h>
 #include <Security/SecCode.h>
+
+#include <algorithm>
+#include <cstring>
+#include <vector>
 
 bool checkOSXAccessibilityPermission(bool prompt)
 {
@@ -27,16 +32,22 @@ namespace {
 //! 把 CFString 读成 QString。
 //!
 //! CFStringGetCStringPtr truncates at an embedded NUL and can return null, so
-//! the length-carrying call is used instead.
+//! the buffer is sized from the string and the copy is done explicitly.
 QString toQString(CFStringRef value)
 {
   if (!value)
     return {};
-  char buffer[512] = {};
-  CFIndex length = 0;
-  if (!CFStringGetCString(value, buffer, sizeof(buffer), kCFStringEncodingUTF8, &length))
+  const auto length = CFStringGetLength(value);
+  if (length <= 0)
     return {};
-  return QString::fromUtf8(buffer, static_cast<int>(length));
+  const auto capacity = CFStringGetMaximumSizeForEncoding(length, kCFStringEncodingUTF8) + 1;
+  std::vector<char> buffer(static_cast<size_t>(capacity), '\0');
+  if (!CFStringGetCString(value, buffer.data(), static_cast<CFIndex>(buffer.size()), kCFStringEncodingUTF8))
+    return {};
+  // The written bytes exclude the terminator. The length in UTF-16 units is
+  // not the length in UTF-8 bytes, so the byte count is measured instead.
+  const auto written = std::strlen(buffer.data());
+  return written > 0 ? QString::fromUtf8(buffer.data(), static_cast<int>(written)) : QString();
 }
 
 } // namespace
@@ -61,24 +72,36 @@ QString osxSigningIdentity()
   }
 
   QString team;
-  QString authority;
-  // CFDictionaryGetValue returns a const pointer, so the values are inspected
-  // through their type id rather than cast back to a typed reference.
   if (const auto *values = CFDictionaryGetValue(information, kSecCodeInfoTeamIdentifier)) {
     if (CFGetTypeID(values) == CFStringGetTypeID())
       team = toQString(static_cast<CFStringRef>(values));
   }
-  // The signing authority is read defensively: the key holds either a string
-  // or an array of strings depending on the framework version, and only the
-  // first entry matters here.
-  if (const auto *values = CFDictionaryGetValue(information, kSecCodeInfoAuthority)) {
-    const auto type = CFGetTypeID(values);
-    if (type == CFStringGetTypeID()) {
-      authority = toQString(static_cast<CFStringRef>(values));
-    } else if (type == CFArrayGetTypeID() && CFArrayGetCount(values) > 0) {
+
+  // There is no authority string in the signing information; the certificates
+  // are there as DER data. Their subject summary names the authority that
+  // signed the app, which is what a user compares when a permission prompt
+  // appears again.
+  QString authority;
+  if (const auto *values = CFDictionaryGetValue(information, kSecCodeInfoCertificates)) {
+    if (CFGetTypeID(values) == CFArrayGetTypeID() && CFArrayGetCount(values) > 0) {
       const auto first = CFArrayGetValueAtIndex(values, 0);
-      if (first && CFGetTypeID(first) == CFStringGetTypeID())
-        authority = toQString(static_cast<CFStringRef>(first));
+      if (first && CFGetTypeID(first) == CFDataGetTypeID()) {
+        const auto bytes = static_cast<CFDataRef>(first);
+        const auto size = CFDataGetLength(bytes);
+        if (size > 0) {
+          std::vector<uint8_t> der(static_cast<size_t>(size));
+          CFDataGetBytes(bytes, CFRangeMake(0, size), der.data());
+          if (const auto *data = CFDataCreate(nullptr, der.data(), size, nullptr)) {
+            if (const auto *certificate = SecCertificateCreateWithData(nullptr, data)) {
+              if (const auto *summary = SecCertificateCopySubjectSummary(certificate))
+                authority = toQString(summary);
+              CFRelease(summary);
+              CFRelease(certificate);
+            }
+            CFRelease(data);
+          }
+        }
+      }
     }
   }
   CFRelease(information);
