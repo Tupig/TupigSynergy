@@ -194,9 +194,8 @@ bool writeGuardChain(const std::wstring &code, const std::vector<synergy::msi::N
     return false;
   }
 
-  bool ok = RegSetKeySecurity(
-                key, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, descriptor
-            ) == ERROR_SUCCESS;
+  bool ok = RegSetKeySecurity(key, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, descriptor) ==
+            ERROR_SUCCESS;
   LocalFree(descriptor);
   const DWORD count = static_cast<DWORD>(chain.size());
   if (ok)
@@ -205,8 +204,7 @@ bool writeGuardChain(const std::wstring &code, const std::vector<synergy::msi::N
     const auto suffix = std::to_wstring(index);
     const auto &node = chain[index];
     const unsigned long long serial64 = node.volumeSerial;
-    const unsigned long long index64 =
-        (static_cast<unsigned long long>(node.indexHigh) << 32) | node.indexLow;
+    const unsigned long long index64 = (static_cast<unsigned long long>(node.indexHigh) << 32) | node.indexLow;
     const std::wstring pathValueName = L"Path" + suffix;
     const std::wstring serialName = L"Serial" + suffix;
     const std::wstring indexName = L"Index" + suffix;
@@ -234,9 +232,9 @@ bool readGuardChain(const std::wstring &code, std::vector<synergy::msi::NodeStam
   DWORD count = 0;
   DWORD bytes = sizeof(count);
   DWORD type = 0;
-  bool ok = RegQueryValueExW(key, L"Count", nullptr, &type, reinterpret_cast<BYTE *>(&count), &bytes) ==
-                ERROR_SUCCESS &&
-            type == REG_DWORD && count >= 1 && count <= 128;
+  bool ok =
+      RegQueryValueExW(key, L"Count", nullptr, &type, reinterpret_cast<BYTE *>(&count), &bytes) == ERROR_SUCCESS &&
+      type == REG_DWORD && count >= 1 && count <= 128;
 
   for (DWORD index = 0; ok && index < count; ++index) {
     const auto suffix = std::to_wstring(index);
@@ -247,9 +245,8 @@ bool readGuardChain(const std::wstring &code, std::vector<synergy::msi::NodeStam
     std::wstring path(32768, L'\0');
     bytes = static_cast<DWORD>(path.size() * sizeof(wchar_t));
     type = 0;
-    ok = RegQueryValueExW(
-             key, pathValueName.c_str(), nullptr, &type, reinterpret_cast<BYTE *>(path.data()), &bytes
-         ) == ERROR_SUCCESS &&
+    ok = RegQueryValueExW(key, pathValueName.c_str(), nullptr, &type, reinterpret_cast<BYTE *>(path.data()), &bytes) ==
+             ERROR_SUCCESS &&
          type == REG_SZ && bytes >= sizeof(wchar_t) && bytes % sizeof(wchar_t) == 0;
     if (!ok)
       break;
@@ -261,16 +258,14 @@ bool readGuardChain(const std::wstring &code, std::vector<synergy::msi::NodeStam
     unsigned long long index64 = 0;
     type = 0;
     bytes = sizeof(serial);
-    ok = RegQueryValueExW(
-             key, serialName.c_str(), nullptr, &type, reinterpret_cast<BYTE *>(&serial), &bytes
-         ) == ERROR_SUCCESS &&
+    ok = RegQueryValueExW(key, serialName.c_str(), nullptr, &type, reinterpret_cast<BYTE *>(&serial), &bytes) ==
+             ERROR_SUCCESS &&
          type == REG_QWORD && bytes == sizeof(serial);
     if (!ok)
       break;
     bytes = sizeof(index64);
-    ok = RegQueryValueExW(
-             key, indexName.c_str(), nullptr, &type, reinterpret_cast<BYTE *>(&index64), &bytes
-         ) == ERROR_SUCCESS &&
+    ok = RegQueryValueExW(key, indexName.c_str(), nullptr, &type, reinterpret_cast<BYTE *>(&index64), &bytes) ==
+             ERROR_SUCCESS &&
          type == REG_QWORD && bytes == sizeof(index64);
     if (!ok)
       break;
@@ -388,8 +383,7 @@ extern "C" __declspec(dllexport) UINT __stdcall SynergyPrepareInstallRoot(MSIHAN
       return reject(install);
 
     std::vector<synergy::msi::NodeStamp> chain;
-    if (!synergy::msi::prepareInstallRoot(*root, flag == L"1", chain) ||
-        !writeGuardChain(productCode, chain))
+    if (!synergy::msi::prepareInstallRoot(*root, flag == L"1", chain) || !writeGuardChain(productCode, chain))
       return reject(install);
     return ERROR_SUCCESS;
   } catch (...) {

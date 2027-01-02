@@ -171,8 +171,7 @@ bool emptyDirectory(const std::wstring &path)
 // The DACL written by SynergyInstallRootPermissions (wix-runtime-directories).
 // Kept DACL-only so applying it with PROTECTED_DACL_SECURITY_INFORMATION never
 // requires ownership-change privileges beyond what the caller already has.
-constexpr auto kProtectedDaclSddl =
-    L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)";
+constexpr auto kProtectedDaclSddl = L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)";
 
 // Release a security descriptor allocated by sddl.h on every exit path.
 struct SecurityDescriptorHolder
@@ -200,13 +199,12 @@ bool applyStrictDacl(HANDLE handle)
   if (!GetSecurityDescriptorDacl(descriptor.value, &present, &dacl, &defaulted) || !present || !dacl)
     return false;
   if (SetSecurityInfo(
-          handle, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr,
-          nullptr, dacl, nullptr
+          handle, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr, nullptr,
+          dacl, nullptr
       ) != ERROR_SUCCESS)
     return false;
-  constexpr DWORD prohibited =
-      DELETE | WRITE_DAC | WRITE_OWNER | FILE_DELETE_CHILD | FILE_WRITE_ATTRIBUTES | GENERIC_ALL |
-      GENERIC_WRITE | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA;
+  constexpr DWORD prohibited = DELETE | WRITE_DAC | WRITE_OWNER | FILE_DELETE_CHILD | FILE_WRITE_ATTRIBUTES |
+                               GENERIC_ALL | GENERIC_WRITE | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA;
   return grantedRightsAreAcceptable(handle, prohibited, 0, false, AccessPolicy::Strict);
 }
 
@@ -397,8 +395,7 @@ bool protectedParentDirectory(HANDLE handle)
 bool prepareInstallRoot(const std::wstring &root, bool existingProduct, std::vector<NodeStamp> &chain)
 {
   chain.clear();
-  if (root.size() < 4 || root.size() >= kPathLimit - 4 || root[1] != L':' || root[2] != L'\\' ||
-      root.back() == L'\\')
+  if (root.size() < 4 || root.size() >= kPathLimit - 4 || root[1] != L':' || root[2] != L'\\' || root.back() == L'\\')
     return false;
   const auto drive = root.substr(0, 3);
   DWORD fsFlags = 0;
@@ -513,21 +510,18 @@ bool verifyInstallRootChain(const std::vector<NodeStamp> &chain)
   for (size_t index = 0; index < chain.size(); ++index) {
     const auto &expected = chain[index];
     FileHandle node(CreateFileW(
-        (L"\\\\?\\" + expected.path).c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES,
-        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr
+        (L"\\\\?\\" + expected.path).c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr
     ));
     if (!node.valid() || !plainHandleAt(node.get(), expected.path))
       return false;
     NodeStamp current;
-    if (!readStamp(node.get(), expected.path, current) ||
-        current.volumeSerial != expected.volumeSerial || current.indexHigh != expected.indexHigh ||
-        current.indexLow != expected.indexLow)
+    if (!readStamp(node.get(), expected.path, current) || current.volumeSerial != expected.volumeSerial ||
+        current.indexHigh != expected.indexHigh || current.indexLow != expected.indexLow)
       return false;
     if (index + 1 == chain.size()) {
-      constexpr DWORD prohibited =
-          DELETE | WRITE_DAC | WRITE_OWNER | FILE_DELETE_CHILD | FILE_WRITE_ATTRIBUTES | GENERIC_ALL |
-          GENERIC_WRITE | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA;
+      constexpr DWORD prohibited = DELETE | WRITE_DAC | WRITE_OWNER | FILE_DELETE_CHILD | FILE_WRITE_ATTRIBUTES |
+                                   GENERIC_ALL | GENERIC_WRITE | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA;
       if (!grantedRightsAreAcceptable(node.get(), prohibited, 0, false, AccessPolicy::Strict))
         return false;
     }
@@ -563,8 +557,8 @@ bool safeDestination(const std::wstring &root, bool existingProduct)
       // non-permissive write ACL from a non-system volume root. The deferred
       // SynergyPrepareInstallRoot action creates and locks down the chain
       // inside the transaction immediately before payload files are written.
-      return !existingProduct && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) &&
-             !parents.empty() && protectedParentDirectory(parents.back().get());
+      return !existingProduct && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) && !parents.empty() &&
+             protectedParentDirectory(parents.back().get());
     }
     BY_HANDLE_FILE_INFORMATION info{};
     std::array<wchar_t, kPathLimit> canonical;
