@@ -186,7 +186,7 @@ jobs:
             exit 1
           fi
           # Builds and distribution are limited to Windows x64 and macOS arm64.
-          windows_targets='[{"name":"windows-2022-x64","runs-on":"windows-2022","vcpkg-triplet":"x64-windows-release","arch":"amd64","qt-version":"6.10.3"}]'
+          windows_targets='[{"name":"windows-2025-x64","runs-on":"windows-2025","vcpkg-triplet":"x64-windows-release","arch":"amd64","qt-version":"6.10.3"}]'
           macos_targets='[{"name":"macos-arm64","expected-arch":"arm64","runs-on":"macos-15","timeout":20,"qt-version":"6.11.3","config-args":"-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"}]'
           {
             echo "windows_targets=$windows_targets"
@@ -239,7 +239,7 @@ jobs:
   coverage-windows:
     needs: [get-version, lint-clang]
     if: needs.get-version.outputs.skip_unchanged != 'true'
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 40
 
     steps:
@@ -268,9 +268,28 @@ jobs:
           set -euo pipefail
           IFS=$' \t' read -r -a vcpkg_flags <<< "$SYNERGY_CI_VCPKG_CONFIG"
           # Ninja 不认 -T ClangCL，直接指定 clang-cl 路径。
-          # VS 自带的 LLVM 在 VC/Tools/Llvm/x64/bin 下。
-          llvm_bin=$(dirname "$(which clang-cl)")
+          #
+          # 必须用 VS 自带的 LLVM（VC/Tools/Llvm/x64/bin），不能用 PATH 上的
+          # 那个：runner 镜像里 C:\Program Files\LLVM 装的是旧版 clang，而 VS
+          # 自带的 MSVC 头文件要求匹配的 clang 版本，不匹配时 STL 的版本断言
+          # 直接让编译失败（STL1000: Unexpected compiler version）。
+          llvm_bin=""
+          for candidate in \
+            "$PROGRAMFILES/Microsoft Visual Studio"/*/Enterprise/VC/Tools/Llvm/x64/bin \
+            "$PROGRAMFILES/Microsoft Visual Studio"/*/Professional/VC/Tools/Llvm/x64/bin \
+            "$PROGRAMFILES/Microsoft Visual Studio"/*/Community/VC/Tools/Llvm/x64/bin \
+            "$PROGRAMFILES/Microsoft Visual Studio"/*/BuildTools/VC/Tools/Llvm/x64/bin; do
+            if [ -x "${candidate}/clang-cl.exe" ]; then
+              llvm_bin="${candidate}"
+              break
+            fi
+          done
+          if [ -z "${llvm_bin}" ]; then
+            echo "::error::no VS-bundled clang-cl found; the runner image layout changed"
+            exit 1
+          fi
           echo "clang-cl: ${llvm_bin}"
+          "${llvm_bin}/clang-cl.exe" --version
           cmake -Bbuild -G Ninja \
             -DCMAKE_C_COMPILER="${llvm_bin}/clang-cl.exe" \
             -DCMAKE_CXX_COMPILER="${llvm_bin}/clang-cl.exe" \
@@ -441,8 +460,8 @@ jobs:
   build-windows:
     needs: [get-version, lint-encoding]
     if: ${{ needs.get-version.outputs.build_windows == 'true' }}
-    name: windows-2022-x64
-    runs-on: windows-2022
+    name: windows-2025-x64
+    runs-on: windows-2025
     timeout-minutes: 60
     permissions:
       contents: read
@@ -618,7 +637,7 @@ jobs:
         id: upload-unsigned-exes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: unsigned-signpath-exes-windows-2022-x64
+          name: unsigned-signpath-exes-windows-2025-x64
           path: ${{ runner.temp }}\sign-stage\in\*.exe
           retention-days: 1
           if-no-files-found: error
@@ -698,7 +717,7 @@ jobs:
         id: upload-unsigned-msi
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: unsigned-signpath-msi-windows-2022-x64
+          name: unsigned-signpath-msi-windows-2025-x64
           path: ${{ steps.locate-msi.outputs.path }}
           archive: false
           retention-days: 1
@@ -973,7 +992,7 @@ jobs:
         if: ${{ success() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: package-${{ env.PACKAGE_PREFIX }}-${{ needs.get-version.outputs.version }}-windows-2022-x64
+          name: package-${{ env.PACKAGE_PREFIX }}-${{ needs.get-version.outputs.version }}-windows-2025-x64
           path: ${{ github.workspace }}/build/${{ env.PACKAGE_PREFIX }}[-_]*.*
           if-no-files-found: error
           retention-days: 14
@@ -1511,7 +1530,7 @@ jobs:
           set -euo pipefail
           args=("get-version" "lint-clang" "lint-encoding" "coverage-windows" "Analyze C++")
           if [ "${{ needs.get-version.outputs.build_windows }}" = true ]; then
-            args+=("windows-2022-x64")
+            args+=("windows-2025-x64")
           fi
           if [ "${{ needs.get-version.outputs.build_macos }}" = true ]; then
             args+=("macos-arm64" "coverage-macos")
