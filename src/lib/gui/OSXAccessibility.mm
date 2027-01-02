@@ -22,6 +22,25 @@ bool checkOSXAccessibilityPermission(bool prompt)
   return trusted;
 }
 
+namespace {
+
+//! 把 CFString 读成 QString。
+//!
+//! CFStringGetCStringPtr truncates at an embedded NUL and can return null, so
+//! the length-carrying call is used instead.
+QString toQString(CFStringRef value)
+{
+  if (!value)
+    return {};
+  char buffer[512] = {};
+  CFIndex length = 0;
+  if (!CFStringGetCString(value, buffer, sizeof(buffer), kCFStringEncodingUTF8, &length))
+    return {};
+  return QString::fromUtf8(buffer, static_cast<int>(length));
+}
+
+} // namespace
+
 QString osxSigningIdentity()
 {
   // The permission database matches on the code signature, so read the identity
@@ -43,31 +62,23 @@ QString osxSigningIdentity()
 
   QString team;
   QString authority;
-  if (const auto *values = static_cast<CFDictionaryRef>(
-          CFDictionaryGetValue(information, kSecCodeInfoTeamIdentifier))) {
-    if (CFGetTypeID(values) == CFStringGetTypeID()) {
-      const auto text = CFStringGetCStringPtr(static_cast<CFStringRef>(values), kCFStringEncodingUTF8);
-      if (text)
-        team = QString::fromUtf8(text);
-    }
+  // CFDictionaryGetValue returns a const pointer, so the values are inspected
+  // through their type id rather than cast back to a typed reference.
+  if (const auto *values = CFDictionaryGetValue(information, kSecCodeInfoTeamIdentifier)) {
+    if (CFGetTypeID(values) == CFStringGetTypeID())
+      team = toQString(static_cast<CFStringRef>(values));
   }
   // The signing authority is read defensively: the key holds either a string
   // or an array of strings depending on the framework version, and only the
   // first entry matters here.
-  if (const auto *values = static_cast<CFDictionaryRef>(
-          CFDictionaryGetValue(information, kSecCodeInfoAuthority))) {
+  if (const auto *values = CFDictionaryGetValue(information, kSecCodeInfoAuthority)) {
     const auto type = CFGetTypeID(values);
     if (type == CFStringGetTypeID()) {
-      const auto text = CFStringGetCStringPtr(static_cast<CFStringRef>(values), kCFStringEncodingUTF8);
-      if (text)
-        authority = QString::fromUtf8(text);
+      authority = toQString(static_cast<CFStringRef>(values));
     } else if (type == CFArrayGetTypeID() && CFArrayGetCount(values) > 0) {
       const auto first = CFArrayGetValueAtIndex(values, 0);
-      if (first && CFGetTypeID(first) == CFStringGetTypeID()) {
-        const auto text = CFStringGetCStringPtr(static_cast<CFStringRef>(first), kCFStringEncodingUTF8);
-        if (text)
-          authority = QString::fromUtf8(text);
-      }
+      if (first && CFGetTypeID(first) == CFStringGetTypeID())
+        authority = toQString(static_cast<CFStringRef>(first));
     }
   }
   CFRelease(information);
