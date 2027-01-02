@@ -49,30 +49,48 @@ if (OSX_BUNDLE)
   # Qt's prebuilt Qt 6 OpenSSL plugin resolves ABI 3 with QLibrary, so this
   # dependency is invisible to otool/fixup_bundle when Qt is not openssl-linked.
   # A provider is used only while packaging; installed apps load their own copy.
+  #
+  # Only a Qt that actually ships the OpenSSL backend needs that runtime.
+  # Qt built without OpenSSL links (the project's own macOS build) has no
+  # backend plugin at all, and it uses the system TLS stack instead. Asking
+  # for a runtime in that case is not merely wasteful: on a macOS 26 runner
+  # Homebrew ships openssl@3 as a bottle built for that release, so its
+  # deployment target is 26.0 and the provider check below would reject it
+  # even though the packaged app never loads it.
   set(MAC_QT_SSL_ROOT "")
   set(qt_ssl_roots "${MAC_OPENSSL_ROOT}" "${MAC_QT_ROOT}")
   if(QT_IS_SHARED AND QT_VERSION_MAJOR EQUAL 6)
-    # Homebrew is an explicit CI-provider exception, never a local manifest
-    # fallback. Local builds must obtain the matching runtime from their SDK.
-    if("$ENV{GITHUB_ACTIONS}" STREQUAL "true")
-      find_program(MAC_BREW_EXECUTABLE NAMES brew)
-    endif()
-    if("$ENV{GITHUB_ACTIONS}" STREQUAL "true" AND MAC_BREW_EXECUTABLE)
-      execute_process(COMMAND "${MAC_BREW_EXECUTABLE}" --prefix openssl@3
-        RESULT_VARIABLE brew_result OUTPUT_VARIABLE brew_ssl_root
-        OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-      if(brew_result EQUAL 0)
-        list(APPEND qt_ssl_roots "${brew_ssl_root}")
+    # The plugin may sit in the tree's plugins/ directory or inside the
+    # framework's own PlugIns directory, depending on the Qt layout.
+    file(GLOB qt_openssl_backends
+      "${MAC_QT_ROOT}/plugins/tls/libqopensslbackend.dylib"
+      "${MAC_QT_ROOT}/lib/*/PlugIns/tls/libqopensslbackend.dylib")
+    if(qt_openssl_backends)
+      # Homebrew is an explicit CI-provider exception, never a local manifest
+      # fallback. Local builds must obtain the matching runtime from their SDK.
+      if("$ENV{GITHUB_ACTIONS}" STREQUAL "true")
+        find_program(MAC_BREW_EXECUTABLE NAMES brew)
       endif()
-    endif()
-    foreach(root IN LISTS qt_ssl_roots)
-      if(EXISTS "${root}/lib/libssl.3.dylib" AND EXISTS "${root}/lib/libcrypto.3.dylib")
-        get_filename_component(MAC_QT_SSL_ROOT "${root}" REALPATH)
-        synergy_check_macos_provider("${MAC_QT_SSL_ROOT}/lib/libssl.3.dylib")
-        synergy_check_macos_provider("${MAC_QT_SSL_ROOT}/lib/libcrypto.3.dylib")
-        break()
+      if("$ENV{GITHUB_ACTIONS}" STREQUAL "true" AND MAC_BREW_EXECUTABLE)
+        execute_process(COMMAND "${MAC_BREW_EXECUTABLE}" --prefix openssl@3
+          RESULT_VARIABLE brew_result OUTPUT_VARIABLE brew_ssl_root
+          OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        if(brew_result EQUAL 0)
+          list(APPEND qt_ssl_roots "${brew_ssl_root}")
+        endif()
       endif()
-    endforeach()
+      foreach(root IN LISTS qt_ssl_roots)
+        if(EXISTS "${root}/lib/libssl.3.dylib" AND EXISTS "${root}/lib/libcrypto.3.dylib")
+          get_filename_component(MAC_QT_SSL_ROOT "${root}" REALPATH)
+          synergy_check_macos_provider("${MAC_QT_SSL_ROOT}/lib/libssl.3.dylib")
+          synergy_check_macos_provider("${MAC_QT_SSL_ROOT}/lib/libcrypto.3.dylib")
+          break()
+        endif()
+      endforeach()
+    else()
+      # Say so, so a missing provider is never mistaken for a silent skip.
+      message(STATUS "The Qt tree has no OpenSSL TLS backend; no external OpenSSL runtime is needed.")
+    endif()
   endif()
   set(MAC_VCPKG_SHARE "")
   if(VCPKG_INSTALLED_DIR AND VCPKG_TARGET_TRIPLET)
