@@ -37,14 +37,31 @@ endif()
 
 # 每个测试可执行文件都带一份插桩映像，llvm-cov 需要把它们全部列出，
 # 才能把计数器映射回源码行。少列一个，那个测试覆盖过的行就统计不到。
+# 测试可执行文件和产品可执行文件（GUI、核心）都带插桩映射。
+# 只统计测试二进制会漏掉界面库等未被测试链接的源码；产品二进制也在插桩
+# 构建里编译，把它们一起传给 llvm-cov，那些代码才会进分母。
+include("${CMAKE_CURRENT_LIST_DIR}/product-objects.cmake" OPTIONAL)
+
 set(OBJECTS_FILE "${OUTPUT_DIR}/objects.rsp")
 file(REMOVE "${OBJECTS_FILE}")
 
+set(_object_paths "")
 foreach(test_target @SYNERGY_COVERAGE_TEST_EXECUTABLES@)
-  if(EXISTS "${test_target}")
+  if(EXISTS "${test_target}" AND NOT "${test_target}" IN_LIST _object_paths)
+    list(APPEND _object_paths "${test_target}")
     file(APPEND "${OBJECTS_FILE}" "${test_target}\n")
   endif()
 endforeach()
+
+set(_product_found 0)
+foreach(product_target IN LISTS SYNERGY_PRODUCT_EXECUTABLES)
+  if(EXISTS "${product_target}" AND NOT "${product_target}" IN_LIST _object_paths)
+    list(APPEND _object_paths "${product_target}")
+    file(APPEND "${OBJECTS_FILE}" "${product_target}\n")
+    math(EXPR _product_found "${_product_found} + 1")
+  endif()
+endforeach()
+unset(_object_paths)
 
 if(NOT EXISTS "${OBJECTS_FILE}")
   message(FATAL_ERROR "没有任何测试可执行文件，无法生成报告。")
@@ -52,7 +69,7 @@ endif()
 
 file(STRINGS "${OBJECTS_FILE}" TEST_OBJECTS)
 list(LENGTH TEST_OBJECTS TEST_OBJECT_COUNT)
-message(STATUS "统计 ${TEST_OBJECT_COUNT} 个测试可执行文件")
+message(STATUS "统计 ${TEST_OBJECT_COUNT} 个测试可执行文件（含 ${_product_found} 个产品可执行文件）")
 
 # llvm-cov 的多对象写法是重复 -object，不能把路径并列放在后面：
 # 并列时它只读第一个对象，其余静默忽略，报告会少掉大部分数据。

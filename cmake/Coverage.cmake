@@ -212,6 +212,26 @@ function(synergy_finalize_coverage)
     @ONLY
   )
 
+  # 产品可执行文件（界面、核心）也按覆盖率参数插桩编译，但测试链接不到它们
+  # 的全部源码——尤其界面库，测试根本不链它。只统计测试二进制会把整批产品
+  # 代码漏在分母之外。这里用 file(GENERATE) 把 $<TARGET_FILE:...> 在生成阶段
+  # 求值成真实路径（macOS 上 GUI 在 .app 内，configure_file 求值不了）。
+  set(_product_files "")
+  set(_product_sep "")
+  foreach(_product_target IN ITEMS "${CMAKE_PROJECT_NAME}" "${CMAKE_PROJECT_NAME}-core")
+    if(TARGET "${_product_target}")
+      string(APPEND _product_files "${_product_sep}$<TARGET_FILE:${_product_target}>")
+      set(_product_sep ";")
+    endif()
+  endforeach()
+  file(GENERATE
+    OUTPUT "${CMAKE_BINARY_DIR}/coverage/product-objects.cmake"
+    CONTENT "set(SYNERGY_PRODUCT_EXECUTABLES \"${_product_files}\")\n"
+  )
+  unset(_product_files)
+  unset(_product_sep)
+  unset(_product_target)
+
   add_custom_target(coverage-report
     COMMAND ${CMAKE_COMMAND} -P "${CMAKE_BINARY_DIR}/coverage/MakeCoverageReport.cmake"
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
