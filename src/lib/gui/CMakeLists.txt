@@ -8,7 +8,7 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
 if(APPLE)
   set (platform_sources
-    OSXAccessibility.cpp
+    OSXAccessibility.mm
     OSXHelpers.h
     OSXHelpers.mm
   )
@@ -171,6 +171,11 @@ if(WIN32)
     arch
     net
   )
+endif()
+
+if(APPLE)
+  # SecCodeCopySigningInformation and the signing-information keys live here.
+  target_link_libraries(${target} "-framework Security")
 endif()
 
 set_property(TARGET ${target} PROPERTY AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}")
