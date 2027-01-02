@@ -106,10 +106,13 @@ find_program(SYNERGY_LLVM_COV NAMES llvm-cov llvm-cov.exe)
 if(WIN32 AND (NOT SYNERGY_LLVM_PROFDATA OR NOT SYNERGY_LLVM_COV))
   # clang-cl 位于 <VS>/VC/Tools/Llvm/x64/bin，从它往上三层就是 Llvm 根。
   get_filename_component(_llvm_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
-  foreach(_candidate IN ITEMS "${_llvm_bin}" "$ENV{ProgramFiles}/Microsoft Visual Studio/2022/Community/VC/Tools/Llvm/x64/bin"
-                              "$ENV{ProgramFiles}/Microsoft Visual Studio/2022/Professional/VC/Tools/Llvm/x64/bin"
-                              "$ENV{ProgramFiles}/Microsoft Visual Studio/2022/Enterprise/VC/Tools/Llvm/x64/bin"
-                              "$ENV{ProgramFiles}/Microsoft Visual Studio/2022/BuildTools/VC/Tools/Llvm/x64/bin")
+  # 兜底路径不写死版本号：VS 的安装目录用年份（2022）或版本号（18）命名，
+  # 两者都会随版本变化。按通配符找，避免换了 runner 上的 VS 就找不到。
+  file(GLOB _vs_roots "$ENV{ProgramFiles}/Microsoft Visual Studio/*/Community/VC/Tools/Llvm/x64/bin"
+                       "$ENV{ProgramFiles}/Microsoft Visual Studio/*/Professional/VC/Tools/Llvm/x64/bin"
+                       "$ENV{ProgramFiles}/Microsoft Visual Studio/*/Enterprise/VC/Tools/Llvm/x64/bin"
+                       "$ENV{ProgramFiles}/Microsoft Visual Studio/*/BuildTools/VC/Tools/Llvm/x64/bin")
+  foreach(_candidate IN ITEMS "${_llvm_bin}" ${_vs_roots})
     if(NOT SYNERGY_LLVM_PROFDATA AND EXISTS "${_candidate}/llvm-profdata.exe")
       set(SYNERGY_LLVM_PROFDATA "${_candidate}/llvm-profdata.exe")
     endif()
@@ -119,6 +122,7 @@ if(WIN32 AND (NOT SYNERGY_LLVM_PROFDATA OR NOT SYNERGY_LLVM_COV))
   endforeach()
   unset(_llvm_bin)
   unset(_candidate)
+  unset(_vs_roots)
 endif()
 
 # macOS 的 Xcode 工具链不在 PATH 上：command -v llvm-cov 找不到，但 xcrun 能找到。
