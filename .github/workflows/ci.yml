@@ -268,9 +268,28 @@ jobs:
           set -euo pipefail
           IFS=$' \t' read -r -a vcpkg_flags <<< "$SYNERGY_CI_VCPKG_CONFIG"
           # Ninja 不认 -T ClangCL，直接指定 clang-cl 路径。
-          # VS 自带的 LLVM 在 VC/Tools/Llvm/x64/bin 下。
-          llvm_bin=$(dirname "$(which clang-cl)")
+          #
+          # 必须用 VS 自带的 LLVM（VC/Tools/Llvm/x64/bin），不能用 PATH 上的
+          # 那个：runner 镜像里 C:\Program Files\LLVM 装的是旧版 clang，而 VS
+          # 自带的 MSVC 头文件要求匹配的 clang 版本，不匹配时 STL 的版本断言
+          # 直接让编译失败（STL1000: Unexpected compiler version）。
+          llvm_bin=""
+          for candidate in \
+            "$PROGRAMFILES/Microsoft Visual Studio"/*/Enterprise/VC/Tools/Llvm/x64/bin \
+            "$PROGRAMFILES/Microsoft Visual Studio"/*/Professional/VC/Tools/Llvm/x64/bin \
+            "$PROGRAMFILES/Microsoft Visual Studio"/*/Community/VC/Tools/Llvm/x64/bin \
+            "$PROGRAMFILES/Microsoft Visual Studio"/*/BuildTools/VC/Tools/Llvm/x64/bin; do
+            if [ -x "${candidate}/clang-cl.exe" ]; then
+              llvm_bin="${candidate}"
+              break
+            fi
+          done
+          if [ -z "${llvm_bin}" ]; then
+            echo "::error::no VS-bundled clang-cl found; the runner image layout changed"
+            exit 1
+          fi
           echo "clang-cl: ${llvm_bin}"
+          "${llvm_bin}/clang-cl.exe" --version
           cmake -Bbuild -G Ninja \
             -DCMAKE_C_COMPILER="${llvm_bin}/clang-cl.exe" \
             -DCMAKE_CXX_COMPILER="${llvm_bin}/clang-cl.exe" \
