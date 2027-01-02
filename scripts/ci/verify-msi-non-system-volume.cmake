@@ -67,12 +67,36 @@ if(DEFINED INNER_STAGE)
   list(GET packages 0 package)
   message(STATUS "Candidate MSI: ${package}")
 
+  # Write a real .bat file and execute it so quoting matches the project's
+  # existing batch harness exactly (CMake-built cmd /c strings mangle quotes).
+  set(install_root "${volume_drive}/Program Files/TuPig Synergy")
+  string(REPLACE "/" "\\" install_root "${install_root}")
   function(msi_install msi log_name)
     cmake_parse_arguments(ARG "" "" "EXTRA" ${ARGN})
+    string(REPLACE "/" "\\" msi_win "${msi}")
     set(log "${EVIDENCE_DIR}/${log_name}.log")
+    string(REPLACE "/" "\\" log_win "${log}")
+    set(extras "")
+    foreach(x IN LISTS ARG_EXTRA)
+      string(REPLACE "/" "\\" xw "${x}")
+      string(FIND "${xw}" "=" eq_pos)
+      if(eq_pos GREATER 0)
+        string(SUBSTRING "${xw}" 0 ${eq_pos} prop_key)
+        math(EXPR val_start "${eq_pos} + 1")
+        string(SUBSTRING "${xw}" ${val_start} -1 prop_val)
+        string(APPEND extras " ${prop_key}=\"${prop_val}\"")
+      else()
+        string(APPEND extras " \"${xw}\"")
+      endif()
+    endforeach()
+    set(bat "${EVIDENCE_DIR}/run-${log_name}.bat")
+    file(WRITE "${bat}" "@echo off\r\nstart \"\" /wait \"${msiexec}\" /i \"${msi_win}\"${extras} /qn /norestart /L*v \"${log_win}\"\r\nexit /b %ERRORLEVEL%\r\n")
     execute_process(
-      COMMAND cmd.exe /c start "" /wait "${msiexec}" /i "${msi}" ${ARG_EXTRA} /qn /norestart /L*v "${log}"
+      COMMAND cmd.exe /c "${bat}"
       RESULT_VARIABLE result
+      OUTPUT_FILE "${EVIDENCE_DIR}/${log_name}.run.out"
+      ERROR_FILE "${EVIDENCE_DIR}/${log_name}.run.err"
+      TIMEOUT 300
     )
     if(NOT result EQUAL 0)
       message(FATAL_ERROR "${log_name} failed with exit code ${result} (log: ${log})")
@@ -209,9 +233,15 @@ if(DEFINED INNER_STAGE)
       else()
         file(WRITE "${target}/planted.txt" "must remain untouched")
       endif()
+      string(REPLACE "/" "\\" target_w "${target}")
+      string(REPLACE "/" "\\" package_w "${package}")
+      string(REPLACE "/" "\\" log_w "${EVIDENCE_DIR}/reject-${case_name}.log")
+      set(rbat "${EVIDENCE_DIR}/run-reject-${case_name}.bat")
+      file(WRITE "${rbat}" "@echo off\r\nstart \"\" /wait \"${msiexec}\" /i \"${package_w}\" INSTALL_ROOT=\"${target_w}\" /qn /norestart /L*v \"${log_w}\"\r\nexit /b %ERRORLEVEL%\r\n")
       execute_process(
-        COMMAND cmd.exe /c start "" /wait "${msiexec}" /i "${package}" "INSTALL_ROOT=${target}" /qn /norestart /L*v "${EVIDENCE_DIR}/reject-${case_name}.log"
+        COMMAND cmd.exe /c "${rbat}"
         RESULT_VARIABLE reject_code
+        TIMEOUT 300
       )
       if(NOT reject_code EQUAL 1603)
         message(FATAL_ERROR "Expected 1603 rejection for ${case_name}, got ${reject_code}")
@@ -326,6 +356,24 @@ endif()
 file(GLOB outer_packages "${PACKAGE_DIR}/*.msi")
 set(package_for_uninstall "${outer_packages}")
 
+# Uninstall via a real .bat file so quoting and exit codes are deterministic.
+function(run_uninstall extra name out_rc use_legacy)
+  set(target_msi "${package_for_uninstall}")
+  if(use_legacy)
+    set(target_msi "${LEGACY_MSI}")
+  endif()
+  string(REPLACE "/" "\\" msi_w "${target_msi}")
+  string(REPLACE "/" "\\" log_w "${EVIDENCE_DIR}/${name}.log")
+  set(bat "${EVIDENCE_DIR}/${name}.bat")
+  file(WRITE "${bat}" "@echo off\r\nstart \"\" /wait \"${msiexec}\" /x \"${msi_w}\" ${extra} /qn /norestart /L*v \"${log_w}\"\r\nexit /b %ERRORLEVEL%\r\n")
+  execute_process(
+    COMMAND cmd.exe /c "${bat}"
+    RESULT_VARIABLE rc
+    TIMEOUT 300
+  )
+  set(${out_rc} "${rc}" PARENT_SCOPE)
+endfunction()
+
 function(run_inner stage)
   execute_process(
     COMMAND "${CMAKE_COMMAND}" "-DINNER_STAGE=${stage}" "-DPACKAGE_DIR=${PACKAGE_DIR}"
@@ -342,10 +390,7 @@ endfunction()
 # Stage 1: fresh multi-level install, verify, then uninstall cleanly.
 if(overall_result EQUAL 0)
   run_inner(fresh)
-  execute_process(
-    COMMAND cmd.exe /c start "" /wait "${msiexec}" /x "${package_for_uninstall}" SYNERGY_REMOVE_DATA=1 /qn /norestart /L*v "${EVIDENCE_DIR}/uninstall-after-fresh.log"
-    RESULT_VARIABLE fresh_uninstall_rc
-  )
+  run_uninstall("SYNERGY_REMOVE_DATA=1" "uninstall-after-fresh" fresh_uninstall_rc)
   if(NOT fresh_uninstall_rc EQUAL 0 AND NOT fresh_uninstall_rc EQUAL 1605)
     message(SEND_ERROR "Uninstall after fresh install failed with ${fresh_uninstall_rc}")
     set(overall_result 1)
@@ -362,10 +407,7 @@ if(overall_result EQUAL 0)
   if(overall_result EQUAL 0)
     run_inner(upgrade_run)
   endif()
-  execute_process(
-    COMMAND cmd.exe /c start "" /wait "${msiexec}" /x "${package_for_uninstall}" SYNERGY_REMOVE_DATA=1 /qn /norestart /L*v "${EVIDENCE_DIR}/uninstall-after-upgrade.log"
-    RESULT_VARIABLE upgrade_uninstall_rc
-  )
+  run_uninstall("SYNERGY_REMOVE_DATA=1" "uninstall-after-upgrade" upgrade_uninstall_rc)
   if(NOT upgrade_uninstall_rc EQUAL 0 AND NOT upgrade_uninstall_rc EQUAL 1605)
     message(SEND_ERROR "Uninstall after upgrade failed with ${upgrade_uninstall_rc}")
     set(overall_result 1)
@@ -381,14 +423,8 @@ if(overall_result EQUAL 0)
 endif()
 
 # Outer unconditional cleanup of product and VHD.
-execute_process(
-  COMMAND cmd.exe /c start "" /wait "${msiexec}" /x "${LEGACY_MSI}" /qn /norestart
-  OUTPUT_QUIET ERROR_QUIET
-)
-execute_process(
-  COMMAND cmd.exe /c start "" /wait "${msiexec}" /x "${package_for_uninstall}" SYNERGY_REMOVE_DATA=1 /qn /norestart
-  OUTPUT_QUIET ERROR_QUIET
-)
+run_uninstall("" "cleanup-legacy" cleanup_legacy_rc legacy)
+run_uninstall("SYNERGY_REMOVE_DATA=1" "cleanup-candidate" cleanup_cand_rc)
 execute_process(COMMAND powershell.exe -NoProfile -Command "Start-Sleep -Seconds 3" OUTPUT_QUIET ERROR_QUIET)
 diskpart_run(detach-vdisk "
 select vdisk file=\"${vhd_win}\"

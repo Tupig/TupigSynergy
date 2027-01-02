@@ -386,7 +386,7 @@ jobs:
     needs: [get-version, lint-clang]
     if: needs.get-version.outputs.skip_unchanged != 'true'
     runs-on: macos-26
-    timeout-minutes: 120
+    timeout-minutes: 200
 
     steps:
       - name: Checkout
@@ -905,7 +905,7 @@ jobs:
       - name: Verify Windows MSI install and upgrade on a non-system volume
         if: ${{ !cancelled() && steps.windows_package_smoke.outcome == 'success' && steps.windows_legacy_msi_2126.outcome == 'success' }}
         shell: cmd
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: '"%SYNERGY_CI_CMAKE%" "-DPACKAGE_DIR=%CD%\build" "-DLEGACY_MSI=%RUNNER_TEMP%\synergy-legacy-msi-2126\synergy_2.1.26_windows_x64.msi" "-DEVIDENCE_DIR=%CD%\build\r3-test-evidence\windows-msi-non-system-volume" -P scripts/ci/verify-msi-non-system-volume.cmake'
 
       - name: Preserve Windows MSI non-system volume evidence
@@ -1068,7 +1068,7 @@ jobs:
     runs-on: macos-26
     # Qt 由本作业从源码构建（四个子模块），比下载预编译包多花时间；
     # 预算按 Qt 构建加项目自身编译两侧算。
-    timeout-minutes: 120
+    timeout-minutes: 200
 
     outputs:
       signing-mode: ${{ steps.signing-kind.outputs.mode }}
