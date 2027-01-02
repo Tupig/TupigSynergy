@@ -83,22 +83,28 @@ QString osxSigningIdentity()
   // appears again.
   QString authority;
   if (const auto *values = CFDictionaryGetValue(information, kSecCodeInfoCertificates)) {
-    if (CFGetTypeID(values) == CFArrayGetTypeID() && CFArrayGetCount(values) > 0) {
-      const auto first = CFArrayGetValueAtIndex(values, 0);
-      if (first && CFGetTypeID(first) == CFDataGetTypeID()) {
-        const auto bytes = static_cast<CFDataRef>(first);
-        const auto size = CFDataGetLength(bytes);
-        if (size > 0) {
-          std::vector<uint8_t> der(static_cast<size_t>(size));
-          CFDataGetBytes(bytes, CFRangeMake(0, size), der.data());
-          if (const auto *data = CFDataCreate(nullptr, der.data(), size, nullptr)) {
-            if (const auto *certificate = SecCertificateCreateWithData(nullptr, data)) {
-              if (const auto *summary = SecCertificateCopySubjectSummary(certificate))
-                authority = toQString(summary);
-              CFRelease(summary);
-              CFRelease(certificate);
+    if (CFGetTypeID(values) == CFArrayGetTypeID()) {
+      // CFArrayRef is a pointer to a const type, so reading the array through
+      // a const pointer needs no cast away.
+      const auto certificates = const_cast<CFArrayRef>(static_cast<CFArrayRef>(values));
+      if (CFArrayGetCount(certificates) > 0) {
+        const auto first = CFArrayGetValueAtIndex(certificates, 0);
+        if (first && CFGetTypeID(first) == CFDataGetTypeID()) {
+          const auto bytes = static_cast<CFDataRef>(first);
+          const auto size = CFDataGetLength(bytes);
+          if (size > 0) {
+            std::vector<uint8_t> der(static_cast<size_t>(size));
+            CFDataGetBytes(bytes, CFRangeMake(0, size), der.data());
+            if (const auto *data = CFDataCreate(nullptr, der.data(), size, nullptr)) {
+              if (const auto *certificate = SecCertificateCreateWithData(nullptr, data)) {
+                if (const auto *summary = SecCertificateCopySubjectSummary(certificate)) {
+                  authority = toQString(summary);
+                  CFRelease(summary);
+                }
+                CFRelease(certificate);
+              }
+              CFRelease(data);
             }
-            CFRelease(data);
           }
         }
       }
