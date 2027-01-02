@@ -369,7 +369,7 @@ runs:
         # 会漂移：项目那边逐成员追踪 LC_BUILD_VERSION 的 minos 和
         # LC_VERSION_MIN_MACOSX 的 version，还会比较完整的版本号；这里
         # 只要漏掉一条规则，门禁就会放过项目会拒绝的归档。
-        cat > "${runner.temp}/check-macos-provider.cmake" <<'CMAKE_EOF'
+        cat > "${RUNNER_TEMP}/check-macos-provider.cmake" <<'CMAKE_EOF'
         set(CMAKE_OSX_DEPLOYMENT_TARGET 15.0)
         set(CMAKE_OSX_ARCHITECTURES arm64)
         set(CMAKE_SYSTEM_PROCESSOR arm64)
@@ -388,7 +388,7 @@ runs:
         CMAKE_EOF
         SYNERGY_MAC_DEPLOYMENT_CMAKE="${{ github.workspace }}/src/cmake/MacDeployment.cmake" \
         SYNERGY_MAC_PROVIDERS="${provider}/lib/libssl.a;${provider}/lib/libcrypto.a" \
-        cmake -P "${runner.temp}/check-macos-provider.cmake"
+        cmake -P "${RUNNER_TEMP}/check-macos-provider.cmake"
         echo "provider=${provider}" >> "$GITHUB_OUTPUT"
 
     # The WiX toolset ships with the repository, together with the three
