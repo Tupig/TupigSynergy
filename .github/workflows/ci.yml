@@ -253,6 +253,44 @@ jobs:
         with:
           arch: amd64
 
+      # clang-cl links with lld-link, which only looks in the paths named by
+      # LIB and LIBPATH. The setup above does not add the Windows SDK library
+      # directories there, so the link fails without a diagnostic. MSVC's
+      # link.exe finds them on its own, which is why the product build passes
+      # without this.
+      - name: Add the Windows SDK libraries to the link path
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The Windows Kits live under Program Files (x86), which is a
+          # different directory than Program Files.
+          sdk_root=""
+          for candidate in "/c/Program Files (x86)/Windows Kits/10" "/c/Program Files/Windows Kits/10"; do
+            if [ -d "${candidate}/Lib" ]; then
+              sdk_root="${candidate}"
+              break
+            fi
+          done
+          if [ -z "${sdk_root}" ]; then
+            echo "::error::no Windows Kits directory found"
+            exit 1
+          fi
+          sdk_version=$(ls -1 "${sdk_root}/Lib" | sort -V | tail -n 1)
+          if [ -z "${sdk_version}" ]; then
+            echo "::error::no Windows SDK library directory found under ${sdk_root}/Lib"
+            exit 1
+          fi
+          for part in ucrt um; do
+            path="${sdk_root}/Lib/${sdk_version}/${part}/x64"
+            if [ ! -d "${path}" ]; then
+              echo "::error::missing Windows SDK library directory: ${path}"
+              exit 1
+            fi
+            echo "${path}" >> "$GITHUB_PATH"
+            echo "LIB=${path};${LIB:-}" >> "$GITHUB_ENV"
+          done
+          echo "Windows SDK ${sdk_version} library path added: ${sdk_root}/Lib/${sdk_version}"
+
       - name: Install dependencies
         id: get-deps
         uses: ./.github/actions/install-dependencies

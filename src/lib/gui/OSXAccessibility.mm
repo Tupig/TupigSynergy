@@ -10,7 +10,6 @@
 #include <Security/SecCertificate.h>
 #include <Security/SecCode.h>
 
-#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -90,21 +89,14 @@ QString osxSigningIdentity()
       if (CFArrayGetCount(certificates) > 0) {
         const auto first = CFArrayGetValueAtIndex(certificates, 0);
         if (first && CFGetTypeID(first) == CFDataGetTypeID()) {
-          const auto bytes = static_cast<CFDataRef>(first);
-          const auto size = CFDataGetLength(bytes);
-          if (size > 0) {
-            std::vector<uint8_t> der(static_cast<size_t>(size));
-            CFDataGetBytes(bytes, CFRangeMake(0, size), der.data());
-            if (const auto *data = CFDataCreate(nullptr, der.data(), size, nullptr)) {
-              if (const auto *certificate = SecCertificateCreateWithData(nullptr, data)) {
-                if (const auto *summary = SecCertificateCopySubjectSummary(certificate)) {
-                  authority = toQString(summary);
-                  CFRelease(summary);
-                }
-                CFRelease(certificate);
-              }
-              CFRelease(data);
+          // The array already holds the certificate data; copy it into a
+          // certificate rather than rebuilding the data.
+          if (const auto *certificate = SecCertificateCreateWithData(nullptr, static_cast<CFDataRef>(first))) {
+            if (const auto *summary = SecCertificateCopySubjectSummary(certificate)) {
+              authority = toQString(summary);
+              CFRelease(summary);
             }
+            CFRelease(certificate);
           }
         }
       }
