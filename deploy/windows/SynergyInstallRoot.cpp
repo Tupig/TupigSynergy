@@ -186,9 +186,8 @@ bool writeGuardChain(const std::wstring &code, const std::vector<synergy::msi::N
   SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
   RegDeleteTreeW(HKEY_LOCAL_MACHINE, subKey.c_str());
   HKEY key = nullptr;
-  const LSTATUS created = RegCreateKeyExW(
-      HKEY_LOCAL_MACHINE, subKey.c_str(), 0, nullptr, 0, KEY_WRITE | READ_CONTROL, &attributes, &key, nullptr
-  );
+  const LSTATUS created =
+      RegCreateKeyExW(HKEY_LOCAL_MACHINE, subKey.c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, &attributes, &key, nullptr);
   if (created != ERROR_SUCCESS || !key) {
     LocalFree(descriptor);
     return false;
@@ -358,6 +357,17 @@ extern "C" __declspec(dllexport) UINT __stdcall SynergyGuardInstallRoot(MSIHANDL
   }
 }
 
+namespace {
+void logDetail(MSIHANDLE install, const wchar_t *text)
+{
+  if (const MSIHANDLE record = MsiCreateRecord(0)) {
+    MsiRecordSetStringW(record, 0, text);
+    MsiProcessMessage(install, INSTALLMESSAGE_INFO, record);
+    MsiCloseHandle(record);
+  }
+}
+} // namespace
+
 // Deferred SYSTEM action inside the MSI transaction. Creates any missing
 // directory levels with a strict DACL, tightens the install root DACL and
 // records the directory identity chain so replacement after preflight is
@@ -383,8 +393,14 @@ extern "C" __declspec(dllexport) UINT __stdcall SynergyPrepareInstallRoot(MSIHAN
       return reject(install);
 
     std::vector<synergy::msi::NodeStamp> chain;
-    if (!synergy::msi::prepareInstallRoot(*root, flag == L"1", chain) || !writeGuardChain(productCode, chain))
+    if (!synergy::msi::prepareInstallRoot(*root, flag == L"1", chain)) {
+      logDetail(install, L"SynergyPrepareInstallRoot: prepareInstallRoot refused the root");
       return reject(install);
+    }
+    if (!writeGuardChain(productCode, chain)) {
+      logDetail(install, L"SynergyPrepareInstallRoot: could not persist the identity chain");
+      return reject(install);
+    }
     return ERROR_SUCCESS;
   } catch (...) {
     return reject(install);

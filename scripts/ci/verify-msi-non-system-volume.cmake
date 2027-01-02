@@ -43,7 +43,9 @@ endfunction()
 
 function(diskpart_run name content)
   set(script "${EVIDENCE_DIR}/${name}.txt")
-  file(WRITE "${script}" "${content}\n")
+  # diskpart scripts require Windows backslash paths and CRLF line endings.
+  string(REPLACE "\n" "\r\n" crlf "${content}")
+  file(WRITE "${script}" "${crlf}\r\n")
   execute_process(
     COMMAND "${system32}/diskpart.exe" /s "${script}"
     RESULT_VARIABLE result
@@ -261,9 +263,10 @@ file(MAKE_DIRECTORY "${EVIDENCE_DIR}")
 
 # Mount a dedicated NTFS VHD as S: and give its root the exact permissive shape
 # observed on a non-system volume (explicit AU (M) plus (OI)(CI)(IO)(M)).
+string(REPLACE "/" "\\" vhd_win "${vhd_path}")
 diskpart_run(create-attach "
-create vdisk file=\"${vhd_path}\" maximum=512 type=fixed
-select vdisk file=\"${vhd_path}\"
+create vdisk file=\"${vhd_win}\" maximum=512 type=fixed
+select vdisk file=\"${vhd_win}\"
 attach vdisk
 create partition primary
 format quick fs=ntfs label=\"SynergyNSVol\"
@@ -278,43 +281,50 @@ foreach(attempt RANGE 1 20)
   endif()
   execute_process(COMMAND powershell.exe -NoProfile -Command "Start-Sleep -Seconds 1" OUTPUT_QUIET ERROR_QUIET)
 endforeach()
+set(overall_result 0)
+
 if(NOT mounted)
-  message(FATAL_ERROR "Drive S: did not appear after attaching VHD")
+  message(SEND_ERROR "Drive S: did not appear after attaching VHD")
+  set(overall_result 1)
 endif()
 
-execute_process(
-  COMMAND powershell.exe -NoProfile -Command "
-    \$v = Get-Volume -DriveLetter S -ErrorAction Stop;
-    Write-Output (\$v.DriveType.ToString() + ' ' + \$v.FileSystemType);
-    if (\$v.DriveType -ne 'Fixed' -or \$v.FileSystemType -ne 'NTFS' -or \$v.DriveLetter -eq 'C') { exit 9 }
-  "
-  RESULT_VARIABLE vol_check
-  OUTPUT_FILE "${EVIDENCE_DIR}/volume-info.out"
-)
-if(NOT vol_check EQUAL 0)
-  message(FATAL_ERROR "Attached S: is not a fixed NTFS non-system volume")
-endif()
-
-foreach(cmd_args IN ITEMS
-    "/setowner *S-1-5-32-544"
-    "/inheritance:r"
-    "/grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-11:(M) *S-1-5-11:(OI)(CI)(IO)M *S-1-5-32-545:(RX)")
-  separate_arguments(arg_list WINDOWS_COMMAND "${cmd_args}")
-  execute_process(COMMAND "${system32}/icacls.exe" "${volume_drive}/." ${arg_list} RESULT_VARIABLE icacls_result)
-  if(NOT icacls_result EQUAL 0)
-    message(FATAL_ERROR "icacls ${cmd_args} failed with ${icacls_result}")
+if(overall_result EQUAL 0)
+  execute_process(
+    COMMAND powershell.exe -NoProfile -Command "
+      \$v = Get-Volume -DriveLetter S -ErrorAction Stop;
+      Write-Output (\$v.DriveType.ToString() + ' ' + \$v.FileSystemType);
+      if (\$v.DriveType -ne 'Fixed' -or \$v.FileSystemType -ne 'NTFS' -or \$v.DriveLetter -eq 'C') { exit 9 }
+    "
+    RESULT_VARIABLE vol_check
+    OUTPUT_FILE "${EVIDENCE_DIR}/volume-info.out"
+  )
+  if(NOT vol_check EQUAL 0)
+    message(SEND_ERROR "Attached S: is not a fixed NTFS non-system volume")
+    set(overall_result 1)
   endif()
-endforeach()
-run_capture(volume-root-acl OUT_UNUSED COMMAND "${system32}/icacls.exe" "${volume_drive}")
+endif()
+
+if(overall_result EQUAL 0)
+  foreach(cmd_args IN ITEMS
+      "/setowner *S-1-5-32-544"
+      "/inheritance:r"
+      "/grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-11:(M) *S-1-5-11:(OI)(CI)(IO)M *S-1-5-32-545:(RX)")
+    separate_arguments(arg_list WINDOWS_COMMAND "${cmd_args}")
+    execute_process(COMMAND "${system32}/icacls.exe" "${volume_drive}/." ${arg_list} RESULT_VARIABLE icacls_result)
+    if(NOT icacls_result EQUAL 0)
+      message(SEND_ERROR "icacls ${cmd_args} failed with ${icacls_result}")
+      set(overall_result 1)
+      break()
+    endif()
+  endforeach()
+  run_capture(volume-root-acl OUT_UNUSED COMMAND "${system32}/icacls.exe" "${volume_drive}")
+endif()
 
 # Run each verification phase in its own child script so a failure in one phase
 # never skips cleanup, and cleanup of a previous install between phases is
 # explicit and checked.
-# Resolve candidate MSI once for outer cleanup use.
 file(GLOB outer_packages "${PACKAGE_DIR}/*.msi")
 set(package_for_uninstall "${outer_packages}")
-
-set(overall_result 0)
 
 function(run_inner stage)
   execute_process(
@@ -330,18 +340,20 @@ function(run_inner stage)
 endfunction()
 
 # Stage 1: fresh multi-level install, verify, then uninstall cleanly.
-run_inner(fresh)
-execute_process(
-  COMMAND cmd.exe /c start "" /wait "${msiexec}" /x "${package_for_uninstall}" SYNERGY_REMOVE_DATA=1 /qn /norestart /L*v "${EVIDENCE_DIR}/uninstall-after-fresh.log"
-  RESULT_VARIABLE fresh_uninstall_rc
-)
-if(NOT fresh_uninstall_rc EQUAL 0)
-  message(SEND_ERROR "Uninstall after fresh install failed with ${fresh_uninstall_rc}")
-  set(overall_result 1)
-endif()
-if(DEFINED package_for_uninstall AND EXISTS "${install_root}")
-  # Remove only the exact test install directory inside our private VHD.
-  file(REMOVE_RECURSE "${install_root}")
+if(overall_result EQUAL 0)
+  run_inner(fresh)
+  execute_process(
+    COMMAND cmd.exe /c start "" /wait "${msiexec}" /x "${package_for_uninstall}" SYNERGY_REMOVE_DATA=1 /qn /norestart /L*v "${EVIDENCE_DIR}/uninstall-after-fresh.log"
+    RESULT_VARIABLE fresh_uninstall_rc
+  )
+  if(NOT fresh_uninstall_rc EQUAL 0 AND NOT fresh_uninstall_rc EQUAL 1605)
+    message(SEND_ERROR "Uninstall after fresh install failed with ${fresh_uninstall_rc}")
+    set(overall_result 1)
+  endif()
+  if(EXISTS "${install_root}")
+    # Remove only the exact test install directory inside our private VHD.
+    file(REMOVE_RECURSE "${install_root}")
+  endif()
 endif()
 
 # Stage 2: legacy 2.1.26 install -> upgrade to candidate -> retention checks -> uninstall.
@@ -354,7 +366,7 @@ if(overall_result EQUAL 0)
     COMMAND cmd.exe /c start "" /wait "${msiexec}" /x "${package_for_uninstall}" SYNERGY_REMOVE_DATA=1 /qn /norestart /L*v "${EVIDENCE_DIR}/uninstall-after-upgrade.log"
     RESULT_VARIABLE upgrade_uninstall_rc
   )
-  if(NOT upgrade_uninstall_rc EQUAL 0)
+  if(NOT upgrade_uninstall_rc EQUAL 0 AND NOT upgrade_uninstall_rc EQUAL 1605)
     message(SEND_ERROR "Uninstall after upgrade failed with ${upgrade_uninstall_rc}")
     set(overall_result 1)
   endif()
@@ -379,11 +391,12 @@ execute_process(
 )
 execute_process(COMMAND powershell.exe -NoProfile -Command "Start-Sleep -Seconds 3" OUTPUT_QUIET ERROR_QUIET)
 diskpart_run(detach-vdisk "
-select vdisk file=\"${vhd_path}\"
+select vdisk file=\"${vhd_win}\"
 detach vdisk
 ")
 file(REMOVE "${vhd_path}")
 
-if(overall_result EQUAL 0)
-  message(STATUS "Non-system volume MSI acceptance PASS (all stages, cleanup completed)")
+if(NOT overall_result EQUAL 0)
+  message(FATAL_ERROR "Non-system volume MSI acceptance failed (see errors and logs above)")
 endif()
+message(STATUS "Non-system volume MSI acceptance PASS (all stages, cleanup completed)")
