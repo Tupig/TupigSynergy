@@ -75,7 +75,7 @@ function(_removal_native_data directory)
     message(FATAL_ERROR "MSI_DATA_REMOVAL_CONTRACT missing MsiHiddenProperties")
   endif()
   set(hidden_properties "${CMAKE_MATCH_2}")
-  foreach(action IN ITEMS RollbackDataRemoval StageDataRemoval CommitDataRemoval)
+  foreach(action IN ITEMS RollbackDataRemoval StageDataRemoval CommitDataRemoval SynergyPrepareInstallRoot SynergyVerifyInstallRoot SynergyRollbackGuard SynergyCommitGuard)
     if(NOT action IN_LIST hidden_properties)
       message(FATAL_ERROR "MSI_DATA_REMOVAL_CONTRACT CustomActionData property is not hidden: ${action}")
     endif()
@@ -110,6 +110,34 @@ function(_removal_native_data directory)
       if(CMAKE_MATCH_1 STREQUAL name)
         if(found OR NOT CMAKE_MATCH_2 STREQUAL type OR NOT CMAKE_MATCH_3 STREQUAL "SynergyInstallActions" OR
             NOT CMAKE_MATCH_4 STREQUAL name OR NOT ("${CMAKE_MATCH_5}" STREQUAL "" OR "${CMAKE_MATCH_5}" STREQUAL "0"))
+          message(FATAL_ERROR "MSI_DATA_REMOVAL_CONTRACT invalid native CustomAction/${name}")
+        endif()
+        set(found TRUE)
+      endif()
+    endforeach()
+    if(NOT found)
+      message(FATAL_ERROR "MSI_DATA_REMOVAL_CONTRACT missing native CustomAction/${name}")
+    endif()
+  endforeach()
+
+  # Deferred install-root guard actions live in SynergyInstallRoot and run as
+  # SYSTEM (deferred/rollback/commit + NoImpersonate + HideTarget).
+  foreach(expected IN ITEMS "SynergyPrepareInstallRoot|11265|SynergyPrepareInstallRoot"
+                            "SynergyVerifyInstallRoot|11265|SynergyVerifyInstallRoot"
+                            "SynergyRollbackGuard|11521|SynergyRollbackInstallRootGuard"
+                            "SynergyCommitGuard|11777|SynergyCommitInstallRootGuard")
+    string(REPLACE "|" ";" parts "${expected}")
+    list(GET parts 0 name)
+    list(GET parts 1 type)
+    list(GET parts 2 entry)
+    set(found FALSE)
+    foreach(row IN LISTS action_rows)
+      if(NOT row MATCHES "^([A-Za-z_][A-Za-z0-9_.]*)\t([0-9]+)\t([^\t]*)\t([^\t]*)\t(-?[0-9]+)?$")
+        message(FATAL_ERROR "MSI_DATA_REMOVAL_CONTRACT malformed native CustomAction row")
+      endif()
+      if(CMAKE_MATCH_1 STREQUAL name)
+        if(found OR NOT CMAKE_MATCH_2 STREQUAL type OR NOT CMAKE_MATCH_3 STREQUAL "SynergyInstallRoot" OR
+            NOT CMAKE_MATCH_4 STREQUAL entry OR NOT ("${CMAKE_MATCH_5}" STREQUAL "" OR "${CMAKE_MATCH_5}" STREQUAL "0"))
           message(FATAL_ERROR "MSI_DATA_REMOVAL_CONTRACT invalid native CustomAction/${name}")
         endif()
         set(found TRUE)
@@ -357,6 +385,14 @@ function(_root_native_sequence)
     if(action STREQUAL "SynergyGuardInstallRoot" AND NOT condition STREQUAL "")
       message(FATAL_ERROR "MSI_ROOT_CONTRACT conditional native install root guard")
     endif()
+    if((action STREQUAL "SynergyPrepareInstallRoot" OR action STREQUAL "SynergyVerifyInstallRoot") AND
+        NOT condition STREQUAL "NOT REMOVE~=\"ALL\"")
+      message(FATAL_ERROR "MSI_ROOT_CONTRACT missing uninstall-only skip condition on ${action}: ${condition}")
+    endif()
+    if((action STREQUAL "SynergyRollbackGuard" OR action STREQUAL "SynergyCommitGuard") AND
+        NOT condition STREQUAL "")
+      message(FATAL_ERROR "MSI_ROOT_CONTRACT conditional guard cleanup action ${action}")
+    endif()
     list(APPEND native_actions "${action}")
     set("sequence_${action}" "${sequence}")
   endforeach()
@@ -367,6 +403,30 @@ function(_root_native_sequence)
       message(FATAL_ERROR "MSI_ROOT_CONTRACT missing or out-of-order native action ${action}")
     endif()
     set(previous "${sequence_${action}}")
+  endforeach()
+
+  # The controlled prepare/verify chain must run inside the transaction
+  # (InstallInitialize..InstallFinalize) and strictly before every action that
+  # writes payload into the install root. The rollback cleanup must sort before
+  # prepare so reverse-order rollback runs it after standard file rollback.
+  foreach(action IN ITEMS SynergyRollbackGuard SynergyPrepareInstallRoot SynergyVerifyInstallRoot
+                          SynergyCommitGuard MigrateLegacyData CreateFolders InstallFiles)
+    if(NOT "${action}" IN_LIST native_actions)
+      message(FATAL_ERROR "MSI_ROOT_CONTRACT missing native guard order action ${action}")
+    endif()
+  endforeach()
+  foreach(pair IN ITEMS
+        "InstallInitialize|SynergyRollbackGuard" "SynergyRollbackGuard|SynergyPrepareInstallRoot"
+        "SynergyPrepareInstallRoot|SynergyVerifyInstallRoot" "SynergyVerifyInstallRoot|MigrateLegacyData"
+        "SynergyVerifyInstallRoot|CreateFolders" "SynergyVerifyInstallRoot|InstallFiles"
+        "SynergyCommitGuard|InstallFinalize")
+    string(REPLACE "|" ";" two "${pair}")
+    list(GET two 0 earlier)
+    list(GET two 1 later)
+    if(sequence_${earlier} LESS_EQUAL 1500 OR sequence_${later} GREATER_EQUAL 6600 OR
+        sequence_${earlier} GREATER_EQUAL sequence_${later})
+      message(FATAL_ERROR "MSI_ROOT_CONTRACT guard sequence order broken: ${earlier}(${sequence_${earlier}}) -> ${later}(${sequence_${later}})")
+    endif()
   endforeach()
   message(STATUS "MSI_ROOT_CONTRACT native InstallExecuteSequence PASS")
 endfunction()
