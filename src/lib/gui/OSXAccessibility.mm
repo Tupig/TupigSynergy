@@ -78,6 +78,13 @@ QString osxSigningIdentity()
 
   // The signing information contains a certificate chain. Its first entry's
   // subject summary is diagnostic information, not proof of a TCC match.
+  //
+  // The elements are SecCertificate objects, not DER data. Measured on macOS
+  // 27.3.1 with a one-off self-signed certificate: the array held one
+  // element whose CF type id was 83 (SecCertificate), and
+  // SecCertificateCopySubjectSummary returned the same subject summary that
+  // codesign reports as the Authority. An ad-hoc signature has no chain, so
+  // the key is absent there.
   QString authority;
   if (const auto *values = CFDictionaryGetValue(information, kSecCodeInfoCertificates)) {
     if (CFGetTypeID(values) == CFArrayGetTypeID()) {
