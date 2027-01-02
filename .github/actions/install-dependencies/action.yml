@@ -21,6 +21,10 @@ inputs:
     description: "Where the macOS Qt build lives (macOS). The caller owns the cache: actions/cache does not save inside a composite action."
     required: false
 
+  macos-openssl-provider:
+    description: "Where the macOS OpenSSL provider lives (macOS). Empty means use the vcpkg tree."
+    required: false
+
 outputs:
   vcpkg-cmake-config:
     description: "windows vcpkg output for cmaket"
@@ -31,6 +35,9 @@ outputs:
   qt-notice-sha256:
     description: "Original collection manifest SHA256"
     value: ${{ steps.qt-notices-windows.outputs.sha256 || steps.qt-notices-macos.outputs.sha256 }}
+  macos-openssl-provider:
+    description: "macOS OpenSSL static libraries built for the project deployment target"
+    value: ${{ steps.macos-openssl.outputs.provider }}
 
 runs:
   using: "composite"
@@ -40,7 +47,13 @@ runs:
       if: ${{ runner.os != 'Windows' }}
       run: |
           if [ "$RUNNER_OS" == "macOS" ]; then
-            brew install openssl openssl@3 doxygen --quiet
+            # OpenSSL comes from vcpkg, not Homebrew: the Homebrew bottle for
+            # openssl@3 is built per macOS release, so on a macOS 26 runner it
+            # demands a deployment target of 26.0 while the project ships for
+            # macOS 15. Linking it in would produce a binary that claims to
+            # support 15 and cannot. The vcpkg triplet pins the deployment
+            # target, so the archives match what the project supports.
+            brew install doxygen --quiet
           elif [ "$RUNNER_OS" == "Linux" ]; then
             if [ ${{inputs.like}} == "debian" ]; then
               # BEGIN CI_DEPENDENCY_DIAGNOSTICS
@@ -320,6 +333,56 @@ runs:
         fi
         flags="-DCMAKE_TOOLCHAIN_FILE=${vcpkg_root}/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=${{ inputs.vcpkg-triplet }} -DVCPKG_MANIFEST_MODE=OFF"
         echo "vcpkg-cmake-config=${flags}" >> "$GITHUB_OUTPUT"
+
+    # macOS 的 OpenSSL 由仓库内的 vcpkg 构建，triplet 固定了部署目标 15。
+    #
+    # 两个参数都不能省：
+    #   --classic          根目录有 vcpkg.json，manifest 模式不接受包名参数。
+    #   --overlay-ports    否则会命中 vcpkg 内置的 port，从 GitHub 下载源码，
+    #                      绕过库内归档和 SHA-512 校验。
+    - name: Build OpenSSL for macOS with the in-repository vcpkg
+      if: ${{ runner.os == 'macOS' }}
+      id: macos-openssl
+      shell: bash
+      run: |
+        set -euo pipefail
+        vcpkg_root="${{ github.workspace }}/third_party/vcpkg"
+        if [ ! -x "${vcpkg_root}/vcpkg" ]; then
+          echo "::error::the in-repository vcpkg tool is missing: ${vcpkg_root}"
+          exit 1
+        fi
+        "${vcpkg_root}/vcpkg" install openssl:arm64-osx \
+          --classic \
+          --overlay-ports="${vcpkg_root}/ports"
+        provider="${vcpkg_root}/installed/arm64-osx"
+        for library in libssl.a libcrypto.a; do
+          if [ ! -f "${provider}/lib/${library}" ]; then
+            echo "::error::vcpkg did not produce ${provider}/lib/${library}"
+            exit 1
+          fi
+        done
+        # 部署目标必须与项目一致，否则链接进应用后会得到一个声称支持
+        # macOS 15 却起不来的二进制。
+        #
+        # 静态归档里每个成员各有一段加载命令，取所有成员的 minos 的最大值：
+        # 只要有一个成员要求更高，这个归档就不能用在支持 15 的程序里。
+        minimum=$(/usr/bin/otool -arch arm64 -l "${provider}/lib/libssl.a" \
+          | sed -n 's/^[[:space:]]*minos \([0-9][0-9.]*\)$/\1/p' \
+          | sort -t. -k1,1n -k2,2n -k3,3n \
+          | tail -n 1)
+        if [ -z "${minimum}" ]; then
+          echo "::error::no deployment target found in ${provider}/lib/libssl.a"
+          exit 1
+        fi
+        echo "OpenSSL deployment target: ${minimum}"
+        # 只比主版本和次版本：15.0.1 是 15.0 的补丁，比 15.0 新但仍支持
+        # macOS 15，不该被拒。
+        major_minor=$(printf '%s' "${minimum}" | cut -d. -f1,2)
+        if [ "$(printf '%s\n15.0\n' "${major_minor}" | sort -t. -k1,1n -k2,2n | tail -n 1)" != "15.0" ]; then
+          echo "::error::the OpenSSL archive requires macOS ${minimum}, above the project's 15.0"
+          exit 1
+        fi
+        echo "provider=${provider}" >> "$GITHUB_OUTPUT"
 
     # The WiX toolset ships with the repository, together with the three
     # extensions the installer needs. WiX looks for an extension beside its
