@@ -156,6 +156,7 @@ endfunction()
 
 add_subdirectory(base)
 add_subdirectory(common)
+add_subdirectory(gui)
 add_subdirectory(platform)
 
 if(WIN32)
