@@ -989,6 +989,10 @@ Do you want to connect to the server?
         <translation>macOS 拒绝了主程序的辅助功能访问，共享引擎尚未启动（版本 %1）。</translation>
     </message>
     <message>
+        <source>macOS signing identity before the sharing engine started: %1</source>
+        <translation>共享引擎启动前的 macOS 签名身份：%1</translation>
+    </message>
+    <message>
         <source>This computer&apos;s name:</source>
         <translation type="vanished">此计算机名称：</translation>
     </message>

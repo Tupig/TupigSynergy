@@ -17,3 +17,11 @@ void macOSNativeHide();
 
 // Automatic startup checks trust silently. Manual Start can request the system prompt.
 bool checkOSXAccessibilityPermission(bool prompt);
+
+// The signing identity of this app, as macOS records permissions against it.
+//
+// Returns an empty string when the identity cannot be read. The TeamIdentifier
+// is what the system's permission database matches, so logging it is what makes
+// "the permission prompt appeared again" diagnosable: a changed TeamIdentifier
+// means the system no longer recognises the earlier grant.
+QString osxSigningIdentity();

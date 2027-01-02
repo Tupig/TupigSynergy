@@ -187,7 +187,7 @@ jobs:
           fi
           # Builds and distribution are limited to Windows x64 and macOS arm64.
           windows_targets='[{"name":"windows-2025-x64","runs-on":"windows-2025","vcpkg-triplet":"x64-windows-release","arch":"amd64","qt-version":"6.10.3"}]'
-          macos_targets='[{"name":"macos-arm64","expected-arch":"arm64","runs-on":"macos-15","timeout":20,"qt-version":"6.11.3","config-args":"-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"}]'
+          macos_targets='[{"name":"macos-arm64","expected-arch":"arm64","runs-on":"macos-26","timeout":20,"qt-version":"6.11.3","config-args":"-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0"}]'
           {
             echo "windows_targets=$windows_targets"
             echo "macos_targets=$macos_targets"
@@ -252,6 +252,44 @@ jobs:
         uses: TheMrMilchmann/setup-msvc-dev@368ef7d1ee4d1171b31d4a7f67f4d954f903f5a9 # v4.1.0
         with:
           arch: amd64
+
+      # clang-cl links with lld-link, which only looks in the paths named by
+      # LIB and LIBPATH. The setup above does not add the Windows SDK library
+      # directories there, so the link fails without a diagnostic. MSVC's
+      # link.exe finds them on its own, which is why the product build passes
+      # without this.
+      - name: Add the Windows SDK libraries to the link path
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The Windows Kits live under Program Files (x86), which is a
+          # different directory than Program Files.
+          sdk_root=""
+          for candidate in "/c/Program Files (x86)/Windows Kits/10" "/c/Program Files/Windows Kits/10"; do
+            if [ -d "${candidate}/Lib" ]; then
+              sdk_root="${candidate}"
+              break
+            fi
+          done
+          if [ -z "${sdk_root}" ]; then
+            echo "::error::no Windows Kits directory found"
+            exit 1
+          fi
+          sdk_version=$(ls -1 "${sdk_root}/Lib" | sort -V | tail -n 1)
+          if [ -z "${sdk_version}" ]; then
+            echo "::error::no Windows SDK library directory found under ${sdk_root}/Lib"
+            exit 1
+          fi
+          for part in ucrt um; do
+            path="${sdk_root}/Lib/${sdk_version}/${part}/x64"
+            if [ ! -d "${path}" ]; then
+              echo "::error::missing Windows SDK library directory: ${path}"
+              exit 1
+            fi
+            echo "${path}" >> "$GITHUB_PATH"
+            echo "LIB=${path};${LIB:-}" >> "$GITHUB_ENV"
+          done
+          echo "Windows SDK ${sdk_version} library path added: ${sdk_root}/Lib/${sdk_version}"
 
       - name: Install dependencies
         id: get-deps
@@ -347,7 +385,7 @@ jobs:
   coverage-macos:
     needs: [get-version, lint-clang]
     if: needs.get-version.outputs.skip_unchanged != 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 120
 
     steps:
@@ -1003,7 +1041,7 @@ jobs:
     needs: [get-version, lint-encoding]
     if: ${{ needs.get-version.outputs.build_macos == 'true' }}
     name: macos-arm64
-    runs-on: macos-15
+    runs-on: macos-26
     # Qt 由本作业从源码构建（四个子模块），比下载预编译包多花时间；
     # 预算按 Qt 构建加项目自身编译两侧算。
     timeout-minutes: 120

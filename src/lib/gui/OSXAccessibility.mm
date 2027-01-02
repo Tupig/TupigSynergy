@@ -1,0 +1,111 @@
+/*
+ * Synergy -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 TuPig Synergy Contributors
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
+ */
+
+#include "OSXHelpers.h"
+
+#include <ApplicationServices/ApplicationServices.h>
+#include <Security/SecCertificate.h>
+#include <Security/SecCode.h>
+
+#include <cstring>
+#include <vector>
+
+bool checkOSXAccessibilityPermission(bool prompt)
+{
+  if (!prompt)
+    return AXIsProcessTrusted();
+
+  const void *keys[] = {kAXTrustedCheckOptionPrompt};
+  const void *values[] = {kCFBooleanTrue};
+  const auto options = CFDictionaryCreate(nullptr, keys, values, 1, nullptr, nullptr);
+  const bool trusted = AXIsProcessTrustedWithOptions(options);
+  CFRelease(options);
+  return trusted;
+}
+
+namespace {
+
+//! 把 CFString 读成 QString。
+//!
+//! CFStringGetCStringPtr truncates at an embedded NUL and can return null, so
+//! the buffer is sized from the string and the copy is done explicitly.
+QString toQString(CFStringRef value)
+{
+  if (!value)
+    return {};
+  const auto length = CFStringGetLength(value);
+  if (length <= 0)
+    return {};
+  const auto capacity = CFStringGetMaximumSizeForEncoding(length, kCFStringEncodingUTF8) + 1;
+  std::vector<char> buffer(static_cast<size_t>(capacity), '\0');
+  if (!CFStringGetCString(value, buffer.data(), static_cast<CFIndex>(buffer.size()), kCFStringEncodingUTF8))
+    return {};
+  // The written bytes exclude the terminator. The length in UTF-16 units is
+  // not the length in UTF-8 bytes, so the byte count is measured instead.
+  const auto written = std::strlen(buffer.data());
+  return written > 0 ? QString::fromUtf8(buffer.data(), static_cast<int>(written)) : QString();
+}
+
+} // namespace
+
+QString osxSigningIdentity()
+{
+  // The permission database matches on the code signature, so read the identity
+  // the same way the system does: from the running binary's signing
+  // information. A static copy of the app would answer for the disk image
+  // rather than for what is running.
+  SecCodeRef code = nullptr;
+  if (SecCodeCopySelf(kSecCSDefaultFlags, &code) != errSecSuccess || code == nullptr)
+    return {};
+
+  CFDictionaryRef information = nullptr;
+  const auto status = SecCodeCopySigningInformation(code, kSecCSSigningInformation, &information);
+  CFRelease(code);
+  if (status != errSecSuccess || information == nullptr) {
+    if (information)
+      CFRelease(information);
+    return {};
+  }
+
+  QString team;
+  if (const auto *values = CFDictionaryGetValue(information, kSecCodeInfoTeamIdentifier)) {
+    if (CFGetTypeID(values) == CFStringGetTypeID())
+      team = toQString(static_cast<CFStringRef>(values));
+  }
+
+  // The signing information contains a certificate chain. Its first entry's
+  // subject summary is diagnostic information, not proof of a TCC match.
+  //
+  // The elements are SecCertificate objects, not DER data. Measured on macOS
+  // 27.3.1 with a one-off self-signed certificate: the array held one
+  // element whose CF type id was 83 (SecCertificate), and
+  // SecCertificateCopySubjectSummary returned the same subject summary that
+  // codesign reports as the Authority. An ad-hoc signature has no chain, so
+  // the key is absent there.
+  QString authority;
+  if (const auto *values = CFDictionaryGetValue(information, kSecCodeInfoCertificates)) {
+    if (CFGetTypeID(values) == CFArrayGetTypeID()) {
+      // CFArrayRef is a pointer to a const type, so reading the array through
+      // a const pointer needs no cast away.
+      const auto certificates = const_cast<CFArrayRef>(static_cast<CFArrayRef>(values));
+      if (CFArrayGetCount(certificates) > 0) {
+        const auto first = CFArrayGetValueAtIndex(certificates, 0);
+        if (first && CFGetTypeID(first) == SecCertificateGetTypeID()) {
+          auto certificate = static_cast<SecCertificateRef>(const_cast<void *>(first));
+          if (auto *summary = SecCertificateCopySubjectSummary(certificate)) {
+            authority = toQString(summary);
+            CFRelease(summary);
+          }
+        }
+      }
+    }
+  }
+  CFRelease(information);
+
+  if (team.isEmpty() && authority.isEmpty())
+    return {};
+  return QStringLiteral("team=%1 authority=%2").arg(team, authority);
+}
