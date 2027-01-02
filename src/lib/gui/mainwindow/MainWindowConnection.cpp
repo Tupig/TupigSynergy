@@ -152,8 +152,7 @@ void MainWindow::startCore(CoreStartSource source)
   // The permission database matches on the code signature. Logging the identity
   // here is what makes "the prompt appeared again" diagnosable: if the identity
   // changed, the system no longer recognises the earlier grant.
-  qInfo().noquote() << tr("macOS signing identity before the sharing engine started: %1")
-                            .arg(osxSigningIdentity());
+  qInfo().noquote() << tr("macOS signing identity before the sharing engine started: %1").arg(osxSigningIdentity());
   if (!checkOSXAccessibilityPermission(source == CoreStartSource::Manual)) {
     qWarning().noquote() << tr("macOS denied Accessibility to the app before the sharing engine started (version %1).")
                                 .arg(QCoreApplication::applicationVersion());
