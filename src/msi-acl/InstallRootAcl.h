@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace synergy::msi {
 
@@ -78,11 +79,54 @@ bool grantedRightsAreAcceptable(
 // what the installer stores.
 bool protectedWriteHandle(HANDLE handle, AccessPolicy policy = AccessPolicy::Strict);
 
+// Whether the given handle may host a directory that the installer has yet to
+// create and lock down.
+//
+// Ancestor folders on a non-system volume commonly carry a permissive write
+// grant from the volume root. Refusing those grants would make a fresh install
+// on such a volume impossible. What a parent must guarantee is ownership by a
+// trusted principal (an untrusted owner can rewrite the DACL at any time), a
+// plain directory node, and no reparse redirection. The directory created
+// beneath it is immediately given a strict DACL by prepareInstallRoot.
+bool protectedParentDirectory(HANDLE handle);
+
+// Identity of one directory node in an install root chain, read from an open
+// handle. Two directories at the same path after a rename or replacement have
+// different volume/index pairs, whereas renaming an ancestor does not change
+// the identity of the directory the path points to.
+struct NodeStamp
+{
+  std::wstring path;
+  unsigned long volumeSerial = 0;
+  unsigned long indexHigh = 0;
+  unsigned long indexLow = 0;
+};
+
+// Create missing levels of the install root and immediately apply the strict,
+// non-inheriting product DACL to every directory created here and to the
+// install root itself, then record the identity chain.
+//
+// Unlike the immediate preflight check this function changes state, so it is
+// intended for a deferred SYSTEM custom action inside the MSI transaction.
+// Existing intermediate ancestors keep their own ACLs (only their owner and
+// structure are checked). An existing leaf must have a trusted owner and, on a
+// fresh install, be empty before its DACL is tightened.
+bool prepareInstallRoot(const std::wstring &root, bool existingProduct, std::vector<NodeStamp> &chain);
+
+// Re-inspect every level of the recorded chain by path and require that the
+// directory now at that path has the exact same volume and file index recorded
+// earlier, is not a reparse point, and resolves to itself. The leaf must still
+// carry a strict DACL. If any ancestor or the root was moved aside and
+// replaced, the file index differs and the check refuses the install.
+bool verifyInstallRootChain(const std::vector<NodeStamp> &chain);
+
 // Whether the install root may be written to.
 //
 // Walks the path from the volume root down, refusing reparse points, path
 // aliases and volumes without persistent access control lists. The ancestors
 // of the root belong to the volume; the root itself belongs to this product.
+// Callers inside MSI run prepareInstallRoot shortly after this preflight to
+// create and lock down the leaf before payload files are written.
 bool safeDestination(const std::wstring &root, bool existingProduct);
 
 // Whether the given folder is a location this product may move data into.

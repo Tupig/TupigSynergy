@@ -55,10 +55,22 @@
     <CustomAction Id="CommitDataRemoval" BinaryRef="SynergyInstallActions"
       DllEntry="CommitDataRemoval" Execute="commit" Impersonate="no" Return="check" HideTarget="yes" />
     <Property Id="MigrateLegacyData" Hidden="yes" />
+    <Property Id="SynergyPrepareInstallRoot" Hidden="yes" />
+    <Property Id="SynergyVerifyInstallRoot" Hidden="yes" />
+    <Property Id="SynergyRollbackGuard" Hidden="yes" />
+    <Property Id="SynergyCommitGuard" Hidden="yes" />
     <CustomAction Id="PrepareLegacyMigration" BinaryRef="SynergyInstallActions"
       DllEntry="PrepareLegacyMigration" Execute="immediate" Return="check" />
     <CustomAction Id="MigrateLegacyData" BinaryRef="SynergyInstallActions"
       DllEntry="MigrateLegacyData" Execute="deferred" Impersonate="no" Return="check" HideTarget="yes" />
+    <CustomAction Id="SynergyRollbackGuard" BinaryRef="SynergyInstallRoot"
+      DllEntry="SynergyRollbackInstallRootGuard" Execute="rollback" Impersonate="no" Return="check" HideTarget="yes" />
+    <CustomAction Id="SynergyPrepareInstallRoot" BinaryRef="SynergyInstallRoot"
+      DllEntry="SynergyPrepareInstallRoot" Execute="deferred" Impersonate="no" Return="check" HideTarget="yes" />
+    <CustomAction Id="SynergyVerifyInstallRoot" BinaryRef="SynergyInstallRoot"
+      DllEntry="SynergyVerifyInstallRoot" Execute="deferred" Impersonate="no" Return="check" HideTarget="yes" />
+    <CustomAction Id="SynergyCommitGuard" BinaryRef="SynergyInstallRoot"
+      DllEntry="SynergyCommitInstallRootGuard" Execute="commit" Impersonate="no" Return="check" HideTarget="yes" />
     <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALL_ROOT]" After="CostFinalize" />
     <InstallUISequence>
       <Custom Action="SynergyResolveInstallRoot" Sequence="60" />
@@ -66,6 +78,17 @@
     <InstallExecuteSequence>
       <Custom Action="SynergyResolveInstallRoot" Sequence="60" />
       <Custom Action="SynergyGuardInstallRoot" Sequence="1050" />
+      <!-- 受控准备放在 RemoveExistingProducts(1501) 之后、所有写入安装根的
+           动作（MigrateLegacyData 3401、CreateFolders 3700、InstallFiles 4000）
+           之前，序号显式指定落在 1500–6600 内，不锚在带条件的动作上。
+           rollback 动作排在 prepare 之前（3392 < 3395），MSI 回滚逆序执行时
+           它最后才运行，届时标准回滚已经清理完文件，再清临时注册表记录。 -->
+      <Custom Action="SynergyRollbackGuard" Sequence="3392" />
+      <Custom Action="SynergyPrepareInstallRoot" Sequence="3395"
+        Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="SynergyVerifyInstallRoot" Sequence="3399"
+        Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="SynergyCommitGuard" Sequence="6590" />
       <Custom Action="PrepareDataRemoval" After="SynergyGuardInstallRoot"
         Condition="(WIX_UPGRADE_DETECTED AND NOT REMOVE~=&quot;ALL&quot;) OR (SYNERGY_REMOVE_DATA=&quot;1&quot; AND REMOVE~=&quot;ALL&quot;)" />
       <Custom Action="RollbackDataRemoval" Before="StageDataRemoval" Condition="RollbackDataRemoval" />

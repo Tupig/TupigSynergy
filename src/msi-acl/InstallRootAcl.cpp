@@ -168,6 +168,75 @@ bool emptyDirectory(const std::wstring &path)
   return empty;
 }
 
+// The DACL written by SynergyInstallRootPermissions (wix-runtime-directories).
+// Kept DACL-only so applying it with PROTECTED_DACL_SECURITY_INFORMATION never
+// requires ownership-change privileges beyond what the caller already has.
+constexpr auto kProtectedDaclSddl = L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)";
+
+// Release a security descriptor allocated by sddl.h on every exit path.
+struct SecurityDescriptorHolder
+{
+  PSECURITY_DESCRIPTOR value = nullptr;
+  ~SecurityDescriptorHolder()
+  {
+    if (value)
+      LocalFree(value);
+  }
+};
+
+// Apply the protected product DACL to an open directory handle and confirm
+// that the effective DACL grants no ordinary principal write access.
+bool applyStrictDacl(HANDLE handle)
+{
+  SecurityDescriptorHolder descriptor;
+  if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+          kProtectedDaclSddl, SDDL_REVISION_1, &descriptor.value, nullptr
+      ))
+    return false;
+  PACL dacl = nullptr;
+  BOOL present = FALSE;
+  BOOL defaulted = FALSE;
+  if (!GetSecurityDescriptorDacl(descriptor.value, &present, &dacl, &defaulted) || !present || !dacl)
+    return false;
+  if (SetSecurityInfo(
+          handle, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr, nullptr,
+          dacl, nullptr
+      ) != ERROR_SUCCESS)
+    return false;
+  constexpr DWORD prohibited = DELETE | WRITE_DAC | WRITE_OWNER | FILE_DELETE_CHILD | FILE_WRITE_ATTRIBUTES |
+                               GENERIC_ALL | GENERIC_WRITE | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA;
+  return grantedRightsAreAcceptable(handle, prohibited, 0, false, AccessPolicy::Strict);
+}
+
+// Plain directory, no reparse point, resolves to the exact path it was opened
+// by. Used both after creation and on every level of a chain inspection.
+bool plainHandleAt(HANDLE handle, const std::wstring &path)
+{
+  BY_HANDLE_FILE_INFORMATION information{};
+  if (!GetFileInformationByHandle(handle, &information) ||
+      (information.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) !=
+          FILE_ATTRIBUTE_DIRECTORY)
+    return false;
+  std::array<wchar_t, kPathLimit> canonical{};
+  const DWORD count = GetFinalPathNameByHandleW(
+      handle, canonical.data(), static_cast<DWORD>(canonical.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS
+  );
+  const std::wstring expected = L"\\\\?\\" + path;
+  return count && count < canonical.size() && samePath(expected, std::wstring_view(canonical.data(), count));
+}
+
+bool readStamp(HANDLE handle, const std::wstring &path, NodeStamp &stamp)
+{
+  BY_HANDLE_FILE_INFORMATION information{};
+  if (!GetFileInformationByHandle(handle, &information))
+    return false;
+  stamp.path = path;
+  stamp.volumeSerial = information.dwVolumeSerialNumber;
+  stamp.indexHigh = information.nFileIndexHigh;
+  stamp.indexLow = information.nFileIndexLow;
+  return true;
+}
+
 // Whether the access control list grants the listed rights only to trusted
 // principals.
 //
@@ -313,6 +382,153 @@ bool protectedWriteHandle(HANDLE handle, AccessPolicy policy)
   return protectedHandle(handle, kReplacementRights | kContentWriteRights, 0, false, policy);
 }
 
+bool protectedParentDirectory(HANDLE handle)
+{
+  BY_HANDLE_FILE_INFORMATION information{};
+  if (!handle || !GetFileInformationByHandle(handle, &information) ||
+      (information.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) !=
+          FILE_ATTRIBUTE_DIRECTORY)
+    return false;
+  return protectedDirectory(handle, 0, 0, true, AccessPolicy::OwnerOnly);
+}
+
+bool prepareInstallRoot(const std::wstring &root, bool existingProduct, std::vector<NodeStamp> &chain)
+{
+  chain.clear();
+  if (root.size() < 4 || root.size() >= kPathLimit - 4 || root[1] != L':' || root[2] != L'\\' || root.back() == L'\\')
+    return false;
+  const auto drive = root.substr(0, 3);
+  DWORD fsFlags = 0;
+  if (GetDriveTypeW(drive.c_str()) != DRIVE_FIXED ||
+      !GetVolumeInformationW(drive.c_str(), nullptr, 0, nullptr, nullptr, &fsFlags, nullptr, 0) ||
+      !(fsFlags & FILE_PERSISTENT_ACLS))
+    return false;
+  for (size_t start = 3; start < root.size();) {
+    const auto end = root.find(L'\\', start);
+    const auto part = std::wstring_view(root).substr(start, end == std::wstring::npos ? end : end - start);
+    if (part.empty() || part == L"." || part == L".." || part.back() == L'.' || part.back() == L' ' ||
+        part.find_first_of(L"<>:\"|?*") != std::wstring_view::npos)
+      return false;
+    if (end == std::wstring::npos)
+      break;
+    start = end + 1;
+  }
+
+  SecurityDescriptorHolder descriptor;
+  if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+          kProtectedDaclSddl, SDDL_REVISION_1, &descriptor.value, nullptr
+      ))
+    return false;
+  SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor.value, FALSE};
+
+  const auto openNode = [](const std::wstring &path, bool forWrite) {
+    const DWORD access = READ_CONTROL | FILE_READ_ATTRIBUTES | (forWrite ? WRITE_DAC : 0);
+    return FileHandle(CreateFileW(
+        (L"\\\\?\\" + path).c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr
+    ));
+  };
+
+  // Inspect the volume root itself first, then each path component below it.
+  std::vector<std::wstring> levels;
+  levels.push_back(drive);
+  for (size_t start = 3; start < root.size();) {
+    const auto sep = root.find(L'\\', start);
+    const size_t end = sep == std::wstring::npos ? root.size() : sep;
+    levels.push_back(root.substr(0, end));
+    if (sep == std::wstring::npos)
+      break;
+    start = sep + 1;
+  }
+
+  for (size_t index = 0; index < levels.size(); ++index) {
+    const bool leaf = index + 1 == levels.size();
+    const auto &path = levels[index];
+    const bool volumeRoot = (path == drive);
+    const auto failHere = [&](const wchar_t *reason) {
+      if (diagnostics())
+        std::wprintf(
+            L"    [acl] prepareInstallRoot step %zu (%s) failed: %s (err=%lu)\n", index, path.c_str(), reason,
+            GetLastError()
+        );
+      return false;
+    };
+    bool createdHere = false;
+    FileHandle node = openNode(path, false);
+    if (!node.valid()) {
+      const DWORD error = GetLastError();
+      if (volumeRoot || (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND))
+        return failHere(L"open existing");
+      // Create with the strict DACL already attached so the directory never
+      // exists with an inherited permissive write grant, not even briefly.
+      if (!CreateDirectoryW(path.c_str(), &attributes) && GetLastError() != ERROR_ALREADY_EXISTS)
+        return failHere(L"CreateDirectoryW");
+      createdHere = true;
+    }
+    // Re-open the node on one handle with the access needed for its checks;
+    // path identity and stamp are verified on this exact handle.
+    const bool writeNeeded = leaf || createdHere;
+    node = openNode(path, writeNeeded);
+    if (!node.valid() || !plainHandleAt(node.get(), path))
+      return failHere(L"open or verify handle");
+
+    if (leaf) {
+      if (createdHere) {
+        if (!applyStrictDacl(node.get()))
+          return failHere(L"applyStrictDacl new leaf");
+      } else {
+        // Take over only a directory whose owner cannot rewrite its ACL
+        // behind our back, and on a fresh install only an empty one.
+        if (!protectedParentDirectory(node.get()))
+          return failHere(L"protectedParentDirectory leaf");
+        if (!existingProduct && !emptyDirectory(L"\\\\?\\" + path))
+          return failHere(L"non-empty leaf");
+        if (!applyStrictDacl(node.get()))
+          return failHere(L"applyStrictDacl existing leaf");
+      }
+    } else if (createdHere) {
+      // Created above with the strict DACL; verify it took effect. Existing
+      // intermediate ancestors keep their own ACL and owner: whether one of
+      // them was moved aside and replaced is caught by FileIndex comparison
+      // in verifyInstallRootChain right before payload folders are created.
+      if (!applyStrictDacl(node.get()))
+        return failHere(L"applyStrictDacl intermediate");
+    }
+
+    NodeStamp stamp;
+    if (!readStamp(node.get(), path, stamp))
+      return failHere(L"readStamp");
+    chain.push_back(std::move(stamp));
+  }
+  return true;
+}
+
+bool verifyInstallRootChain(const std::vector<NodeStamp> &chain)
+{
+  if (chain.empty())
+    return false;
+  for (size_t index = 0; index < chain.size(); ++index) {
+    const auto &expected = chain[index];
+    FileHandle node(CreateFileW(
+        (L"\\\\?\\" + expected.path).c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr
+    ));
+    if (!node.valid() || !plainHandleAt(node.get(), expected.path))
+      return false;
+    NodeStamp current;
+    if (!readStamp(node.get(), expected.path, current) || current.volumeSerial != expected.volumeSerial ||
+        current.indexHigh != expected.indexHigh || current.indexLow != expected.indexLow)
+      return false;
+    if (index + 1 == chain.size()) {
+      constexpr DWORD prohibited = DELETE | WRITE_DAC | WRITE_OWNER | FILE_DELETE_CHILD | FILE_WRITE_ATTRIBUTES |
+                                   GENERIC_ALL | GENERIC_WRITE | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA;
+      if (!grantedRightsAreAcceptable(node.get(), prohibited, 0, false, AccessPolicy::Strict))
+        return false;
+    }
+  }
+  return true;
+}
+
 bool safeDestination(const std::wstring &root, bool existingProduct)
 {
   const auto drive = root.substr(0, 3);
@@ -336,15 +552,13 @@ bool safeDestination(const std::wstring &root, bool existingProduct)
     if (!directory.valid()) {
       const DWORD error = GetLastError();
       // The install root does not exist yet, so the installer has to create it.
-      // The parent decides whether that is safe.
-      //
-      // The parent is judged the same way as an ancestor above: an inherited
-      // grant is the volume's policy and is accepted, an explicit one is
-      // refused. A "Program Files" on a non-system volume inherits its access
-      // control list from the volume root, and that must not stop a fresh
-      // install there any more than it stops an upgrade.
+      // Judge the last existing ancestor the same way as every other ancestor:
+      // trusted owner and plain directory structure, without demanding a
+      // non-permissive write ACL from a non-system volume root. The deferred
+      // SynergyPrepareInstallRoot action creates and locks down the chain
+      // inside the transaction immediately before payload files are written.
       return !existingProduct && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) && !parents.empty() &&
-             protectedDirectory(parents.back().get(), writeTree, writeTree, true, AccessPolicy::InheritedGrantsOnly);
+             protectedParentDirectory(parents.back().get());
     }
     BY_HANDLE_FILE_INFORMATION info{};
     std::array<wchar_t, kPathLimit> canonical;
@@ -388,7 +602,8 @@ bool safeDestination(const std::wstring &root, bool existingProduct)
     // both cases: that is the attacker's own doing and no later action removes
     // it.
     const AccessPolicy policy = leaf ? AccessPolicy::InheritedGrantsOnly : AccessPolicy::OwnerOnly;
-    if (!protectedDirectory(directory.get(), prohibited, leaf ? writeTree : 0, false, policy))
+    if (leaf ? !protectedDirectory(directory.get(), prohibited, writeTree, false, policy)
+             : !protectedParentDirectory(directory.get()))
       return false;
     if (leaf)
       return existingProduct || emptyDirectory(path);
@@ -432,13 +647,13 @@ bool trustedInstallRoot(const std::filesystem::path &root, bool allowMissing)
     const auto attributes = GetFileAttributesW(child.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES) {
       const auto error = GetLastError();
-      // If the child still has to be created, an ordinary user must not be
-      // able to get there first and substitute a junction or directory.
+      // If the child still has to be created, apply the exact same parent
+      // rule as safeDestination so both gates reach the same verdict on the
+      // same path. The install root DACL itself is locked down later inside
+      // the transaction before payload files are written.
       const InspectedNode parent(current);
       valid = allowMissing && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) && parent.valid() &&
-              protectedDirectory(
-                  parent.get(), kReplacementRights | kContentWriteRights, 0, true, AccessPolicy::InheritedGrantsOnly
-              );
+              protectedParentDirectory(parent.get());
       break;
     }
     current = child;

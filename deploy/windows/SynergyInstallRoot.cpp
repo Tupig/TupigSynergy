@@ -4,12 +4,14 @@
 
 #include <msi.h>
 #include <msiquery.h>
+#include <sddl.h>
 
 #include <algorithm>
 #include <array>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "InstallRootAcl.h"
 
@@ -149,6 +151,137 @@ std::optional<std::wstring> normalizedRoot(std::wstring root)
   return root;
 }
 
+// Registry staging for the identity chain captured by the deferred prepare
+// action. The key lives under HKLM so only elevated principals can create or
+// modify it, and its DACL is explicitly restricted to SYSTEM and Administrators.
+constexpr wchar_t kGuardKeyPrefix[] = L"SOFTWARE\\TuPig Synergy\\InstallerGuard\\";
+
+bool validGuardCode(const std::wstring &code)
+{
+  return code.size() >= 10 && code.size() <= 64 && code.find(L'\\') == std::wstring::npos &&
+         code.find(L'/') == std::wstring::npos && code.find(L'\n') == std::wstring::npos;
+}
+
+std::wstring guardKeyPath(const std::wstring &code)
+{
+  return std::wstring(kGuardKeyPrefix) + code;
+}
+
+bool setRegistryValue(HKEY key, const wchar_t *name, DWORD type, const void *data, DWORD bytes)
+{
+  return RegSetValueExW(key, name, 0, type, static_cast<const BYTE *>(data), bytes) == ERROR_SUCCESS;
+}
+
+bool writeGuardChain(const std::wstring &code, const std::vector<synergy::msi::NodeStamp> &chain)
+{
+  if (chain.empty() || chain.size() > 128)
+    return false;
+  const std::wstring subKey = guardKeyPath(code);
+
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+          L"O:BAD:P(A;;KA;;;SY)(A;;KA;;;BA)", SDDL_REVISION_1, &descriptor, nullptr
+      ))
+    return false;
+  SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
+  RegDeleteTreeW(HKEY_LOCAL_MACHINE, subKey.c_str());
+  HKEY key = nullptr;
+  const LSTATUS created =
+      RegCreateKeyExW(HKEY_LOCAL_MACHINE, subKey.c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, &attributes, &key, nullptr);
+  if (created != ERROR_SUCCESS || !key) {
+    LocalFree(descriptor);
+    return false;
+  }
+
+  bool ok = RegSetKeySecurity(key, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, descriptor) ==
+            ERROR_SUCCESS;
+  LocalFree(descriptor);
+  const DWORD count = static_cast<DWORD>(chain.size());
+  if (ok)
+    ok = setRegistryValue(key, L"Count", REG_DWORD, &count, sizeof(count));
+  for (size_t index = 0; ok && index < chain.size(); ++index) {
+    const auto suffix = std::to_wstring(index);
+    const auto &node = chain[index];
+    const unsigned long long serial64 = node.volumeSerial;
+    const unsigned long long index64 = (static_cast<unsigned long long>(node.indexHigh) << 32) | node.indexLow;
+    const std::wstring pathValueName = L"Path" + suffix;
+    const std::wstring serialName = L"Serial" + suffix;
+    const std::wstring indexName = L"Index" + suffix;
+    ok = setRegistryValue(
+             key, pathValueName.c_str(), REG_SZ, node.path.c_str(),
+             static_cast<DWORD>((node.path.size() + 1) * sizeof(wchar_t))
+         ) &&
+         setRegistryValue(key, serialName.c_str(), REG_QWORD, &serial64, sizeof(serial64)) &&
+         setRegistryValue(key, indexName.c_str(), REG_QWORD, &index64, sizeof(index64));
+  }
+  RegCloseKey(key);
+  if (!ok)
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, subKey.c_str());
+  return ok;
+}
+
+bool readGuardChain(const std::wstring &code, std::vector<synergy::msi::NodeStamp> &chain)
+{
+  chain.clear();
+  const std::wstring subKey = guardKeyPath(code);
+  HKEY key = nullptr;
+  if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, subKey.c_str(), 0, KEY_READ, &key) != ERROR_SUCCESS || !key)
+    return false;
+
+  DWORD count = 0;
+  DWORD bytes = sizeof(count);
+  DWORD type = 0;
+  bool ok =
+      RegQueryValueExW(key, L"Count", nullptr, &type, reinterpret_cast<BYTE *>(&count), &bytes) == ERROR_SUCCESS &&
+      type == REG_DWORD && count >= 1 && count <= 128;
+
+  for (DWORD index = 0; ok && index < count; ++index) {
+    const auto suffix = std::to_wstring(index);
+    const std::wstring pathValueName = L"Path" + suffix;
+    const std::wstring serialName = L"Serial" + suffix;
+    const std::wstring indexName = L"Index" + suffix;
+
+    std::wstring path(32768, L'\0');
+    bytes = static_cast<DWORD>(path.size() * sizeof(wchar_t));
+    type = 0;
+    ok = RegQueryValueExW(key, pathValueName.c_str(), nullptr, &type, reinterpret_cast<BYTE *>(path.data()), &bytes) ==
+             ERROR_SUCCESS &&
+         type == REG_SZ && bytes >= sizeof(wchar_t) && bytes % sizeof(wchar_t) == 0;
+    if (!ok)
+      break;
+    path.resize(bytes / sizeof(wchar_t) - 1);
+    while (!path.empty() && path.back() == L'\0')
+      path.pop_back();
+
+    unsigned long long serial = 0;
+    unsigned long long index64 = 0;
+    type = 0;
+    bytes = sizeof(serial);
+    ok = RegQueryValueExW(key, serialName.c_str(), nullptr, &type, reinterpret_cast<BYTE *>(&serial), &bytes) ==
+             ERROR_SUCCESS &&
+         type == REG_QWORD && bytes == sizeof(serial);
+    if (!ok)
+      break;
+    bytes = sizeof(index64);
+    ok = RegQueryValueExW(key, indexName.c_str(), nullptr, &type, reinterpret_cast<BYTE *>(&index64), &bytes) ==
+             ERROR_SUCCESS &&
+         type == REG_QWORD && bytes == sizeof(index64);
+    if (!ok)
+      break;
+
+    synergy::msi::NodeStamp node;
+    node.path = std::move(path);
+    node.volumeSerial = static_cast<unsigned long>(serial);
+    node.indexHigh = static_cast<unsigned long>((index64 >> 32) & 0xffffffffULL);
+    node.indexLow = static_cast<unsigned long>(index64 & 0xffffffffULL);
+    chain.push_back(std::move(node));
+  }
+  RegCloseKey(key);
+  if (!ok)
+    chain.clear();
+  return ok;
+}
+
 } // namespace
 
 extern "C" __declspec(dllexport) UINT __stdcall SynergyResolveInstallRoot(MSIHANDLE install)
@@ -190,10 +323,133 @@ extern "C" __declspec(dllexport) UINT __stdcall SynergyGuardInstallRoot(MSIHANDL
         return reject(install);
     }
     std::wstring remove;
-    if (maintenance && getProperty(install, L"REMOVE", remove) && samePath(remove, L"ALL"))
+    if (maintenance && getProperty(install, L"REMOVE", remove) && samePath(remove, L"ALL")) {
+      // Uninstall of everything writes no payload, but commit/rollback still
+      // run their staging cleanup so give them the product code as well.
+      std::wstring productCode;
+      if (!getProperty(install, L"ProductCode", productCode) || !validGuardCode(productCode) ||
+          MsiSetPropertyW(install, L"SynergyRollbackGuard", productCode.c_str()) != ERROR_SUCCESS ||
+          MsiSetPropertyW(install, L"SynergyCommitGuard", productCode.c_str()) != ERROR_SUCCESS)
+        return reject(install);
       return ERROR_SUCCESS;
+    }
+
+    std::wstring productCode;
+    if (!getProperty(install, L"ProductCode", productCode) || !validGuardCode(productCode))
+      return reject(install);
+    const std::wstring prepareData = std::wstring(registered.empty() ? L"0|" : L"1|") + productCode + L"|" + *root;
+    // MSI passes the value of the property named after each deferred, rollback
+    // or commit action to it as CustomActionData (the same convention
+    // MigrateLegacyData and StageDataRemoval already use).
+    const std::pair<const wchar_t *, const std::wstring *> entries[] = {
+        {L"SynergyPrepareInstallRoot", &prepareData},
+        {L"SynergyVerifyInstallRoot", &productCode},
+        {L"SynergyRollbackGuard", &productCode},
+        {L"SynergyCommitGuard", &productCode},
+    };
+    for (const auto &entry : entries) {
+      if (MsiSetPropertyW(install, entry.first, entry.second->c_str()) != ERROR_SUCCESS)
+        return reject(install);
+    }
     return synergy::msi::safeDestination(*root, !registered.empty()) ? ERROR_SUCCESS : reject(install);
   } catch (...) {
     return reject(install);
+  }
+}
+
+namespace {
+void logDetail(MSIHANDLE install, const wchar_t *text)
+{
+  if (const MSIHANDLE record = MsiCreateRecord(0)) {
+    MsiRecordSetStringW(record, 0, text);
+    MsiProcessMessage(install, INSTALLMESSAGE_INFO, record);
+    MsiCloseHandle(record);
+  }
+}
+} // namespace
+
+// Deferred SYSTEM action inside the MSI transaction. Creates any missing
+// directory levels with a strict DACL, tightens the install root DACL and
+// records the directory identity chain so replacement after preflight is
+// detected before payload folders are created.
+extern "C" __declspec(dllexport) UINT __stdcall SynergyPrepareInstallRoot(MSIHANDLE install)
+{
+  try {
+    std::wstring data;
+    if (!getProperty(install, L"CustomActionData", data))
+      return reject(install);
+    const auto first = data.find(L'|');
+    const auto second = first == std::wstring::npos ? std::wstring::npos : data.find(L'|', first + 1);
+    if (first == std::wstring::npos || second == std::wstring::npos)
+      return reject(install);
+    const std::wstring flag = data.substr(0, first);
+    if (flag != L"0" && flag != L"1")
+      return reject(install);
+    const std::wstring productCode = data.substr(first + 1, second - first - 1);
+    if (!validGuardCode(productCode))
+      return reject(install);
+    const auto root = normalizedRoot(data.substr(second + 1));
+    if (!root)
+      return reject(install);
+
+    std::vector<synergy::msi::NodeStamp> chain;
+    if (!synergy::msi::prepareInstallRoot(*root, flag == L"1", chain)) {
+      logDetail(install, L"SynergyPrepareInstallRoot: prepareInstallRoot refused the root");
+      return reject(install);
+    }
+    if (!writeGuardChain(productCode, chain)) {
+      logDetail(install, L"SynergyPrepareInstallRoot: could not persist the identity chain");
+      return reject(install);
+    }
+    return ERROR_SUCCESS;
+  } catch (...) {
+    return reject(install);
+  }
+}
+
+// Deferred SYSTEM action sequenced immediately before the installer's folder
+// and payload file creation. Refuses the install if any directory on the
+// recorded chain (or the root's strict DACL) changed since preparation.
+extern "C" __declspec(dllexport) UINT __stdcall SynergyVerifyInstallRoot(MSIHANDLE install)
+{
+  try {
+    std::wstring productCode;
+    if (!getProperty(install, L"CustomActionData", productCode) || !validGuardCode(productCode))
+      return reject(install);
+    std::vector<synergy::msi::NodeStamp> chain;
+    if (!readGuardChain(productCode, chain) || !synergy::msi::verifyInstallRootChain(chain))
+      return reject(install);
+    return ERROR_SUCCESS;
+  } catch (...) {
+    return reject(install);
+  }
+}
+
+namespace {
+UINT clearGuardStaging(MSIHANDLE install)
+{
+  std::wstring productCode;
+  if (getProperty(install, L"CustomActionData", productCode) && validGuardCode(productCode))
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, guardKeyPath(productCode).c_str());
+  // Cleanup never turns a rollback or a successful commit into a failure.
+  return ERROR_SUCCESS;
+}
+} // namespace
+
+extern "C" __declspec(dllexport) UINT __stdcall SynergyRollbackInstallRootGuard(MSIHANDLE install)
+{
+  try {
+    return clearGuardStaging(install);
+  } catch (...) {
+    return ERROR_SUCCESS;
+  }
+}
+
+extern "C" __declspec(dllexport) UINT __stdcall SynergyCommitInstallRootGuard(MSIHANDLE install)
+{
+  try {
+    return clearGuardStaging(install);
+  } catch (...) {
+    return ERROR_SUCCESS;
   }
 }

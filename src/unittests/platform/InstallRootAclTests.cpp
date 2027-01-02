@@ -7,6 +7,7 @@
 #include "msi-acl/InstallRootAcl.h"
 
 #include <QDir>
+#include <QFile>
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -69,6 +70,12 @@ private Q_SLOTS:
 
   // 继承来的额外授权
   void inheritedExtraWriteGrantIsRefused();
+
+  // 受控创建与身份链核验（#576）
+  void protectedParentRejectsReparsePoint();
+  void prepareCreatesLockedChainAndVerifiesIdentity();
+  void replacementAfterPrepareIsRefused();
+  void prepareRejectsNonEmptyFreshRoot();
 
 private:
   //! 打开目录，返回句柄；调用方负责关闭。
@@ -410,6 +417,186 @@ void InstallRootAclTests::reparsePointIsRefused()
   const auto isReparse = (information.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
   CloseHandle(handle);
   QVERIFY2(isReparse, "the link itself must carry the reparse attribute");
+}
+
+void InstallRootAclTests::protectedParentRejectsReparsePoint()
+{
+  const auto target = QDir(m_root->path()).filePath(QStringLiteral("ParentReparseTarget"));
+  QVERIFY(QDir().mkpath(target));
+  const QString link = QDir(m_root->path()).filePath(QStringLiteral("ParentReparseLink"));
+  const auto linkNative = QDir::toNativeSeparators(link);
+  const auto targetNative = QDir::toNativeSeparators(target);
+  QProcess process;
+  process.start(
+      QStringLiteral("cmd"),
+      {QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"), linkNative, targetNative}
+  );
+  QVERIFY2(process.waitForFinished(60000), "mklink timed out");
+  QCOMPARE(process.exitCode(), 0);
+
+  const auto handle = openDirectory(link, true);
+  QVERIFY(handle != INVALID_HANDLE_VALUE);
+  const auto ok = synergy::msi::protectedParentDirectory(handle);
+  CloseHandle(handle);
+  QVERIFY2(!ok, "a reparse point must never be accepted as an install parent");
+
+  QVERIFY(RemoveDirectoryW(reinterpret_cast<LPCWSTR>(linkNative.utf16())));
+}
+
+void InstallRootAclTests::prepareCreatesLockedChainAndVerifiesIdentity()
+{
+  // 模拟非系统卷：父目录给 Authenticated Users 宽松写权限。
+  const auto parent = QDir(m_root->path()).filePath(QStringLiteral("PermissiveVolumeSim"));
+  QVERIFY(QDir().mkpath(parent));
+  QVERIFY(grantExtra(parent, QStringLiteral("*S-1-5-11"), QStringLiteral("(OI)(CI)(M)")));
+
+  // 父目录模拟非系统卷上已存在且宽松的 Program Files：prepareInstallRoot 在其中
+  // 创建叶子并立即收紧叶子 DACL，而保留已存在父目录自身的 ACL。
+  // （多级缺失目录由 SYSTEM 权限的 SynergyPrepareInstallRoot 在 CI 真实非系统卷安装验收覆盖：
+  //   非提升测试进程没有权限在已收紧为普通用户只读的父目录里继续创建子目录。）
+  const auto leaf = QDir(parent).filePath(QStringLiteral("TuPig Synergy Fresh"));
+  std::vector<synergy::msi::NodeStamp> chain;
+  QVERIFY2(
+      synergy::msi::prepareInstallRoot(QDir::toNativeSeparators(leaf).toStdWString(), false, chain),
+      "prepareInstallRoot must succeed below a permissive non-system volume parent"
+  );
+
+  const auto leafW = QDir::toNativeSeparators(leaf).toStdWString();
+  QVERIFY(!chain.empty());
+  QCOMPARE(chain.back().path, leafW);
+
+  // 叶子必须带着严格 DACL（普通用户不可写）。
+  const auto leafHandle = openDirectory(leaf, true);
+  QVERIFY(leafHandle != INVALID_HANDLE_VALUE);
+  const bool leafStrict =
+      grantedRightsAreAcceptable(leafHandle, kReplacementRights | kContentWriteRights, 0, false, AccessPolicy::Strict);
+  CloseHandle(leafHandle);
+  QVERIFY2(leafStrict, "the created install root must have a strict DACL");
+
+  // 已存在父目录保持它原有的宽松写权限（不被误改）。
+  const auto parentHandle = openDirectory(parent, true);
+  QVERIFY(parentHandle != INVALID_HANDLE_VALUE);
+  const bool parentStillPermissive = !grantedRightsAreAcceptable(
+      parentHandle, kReplacementRights | kContentWriteRights, 0, false, AccessPolicy::Strict
+  );
+  CloseHandle(parentHandle);
+  QVERIFY(parentStillPermissive);
+
+  // 未被替换时身份链核验通过。
+  QVERIFY(synergy::msi::verifyInstallRootChain(chain));
+}
+
+void InstallRootAclTests::replacementAfterPrepareIsRefused()
+{
+  const auto base = QDir(m_root->path()).filePath(QStringLiteral("ReplaceScenario"));
+  // 中间祖先提前用宽松权限建好：prepareInstallRoot 不会收紧已存在非本次创建的祖先，
+  // 这样非提升的测试进程才能对祖先做「改名移走 / 原位重建」模拟真实替换。
+  const auto midA = QDir(base).filePath(QStringLiteral("a"));
+  const auto midB = QDir(midA).filePath(QStringLiteral("b"));
+  const auto leaf = QDir(midB).filePath(QStringLiteral("root"));
+  QVERIFY(QDir().mkpath(midB));
+
+  std::vector<synergy::msi::NodeStamp> chain;
+  QVERIFY(synergy::msi::prepareInstallRoot(QDir::toNativeSeparators(leaf).toStdWString(), false, chain));
+  QVERIFY(synergy::msi::verifyInstallRootChain(chain));
+
+  // 场景 1：中间祖先 b 被改名移走并在原位重建同名目录（和同名 root 子路径）。
+  const auto midBMoved = QDir(midA).filePath(QStringLiteral("b-moved"));
+  QVERIFY(QDir().rename(midB, midBMoved));
+  QVERIFY(QDir().mkpath(leaf)); // 新 b 下也造出同名 root 路径
+  QVERIFY2(
+      !synergy::msi::verifyInstallRootChain(chain),
+      "replacing an ancestor directory at the same path must fail identity verification"
+  );
+
+  // 把新 b 换成指向原 b-moved 的目录联接（junction）：必须拒绝重解析点。
+  QDir().rmdir(leaf);
+  QDir().rmdir(midB);
+  {
+    QProcess link;
+    const auto linkNative = QDir::toNativeSeparators(midB);
+    const auto targetNative = QDir::toNativeSeparators(midBMoved);
+    link.start(
+        QStringLiteral("cmd"),
+        {QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"), linkNative, targetNative}
+    );
+    QVERIFY(link.waitForFinished(60000));
+    QCOMPARE(link.exitCode(), 0);
+  }
+  QVERIFY2(!synergy::msi::verifyInstallRootChain(chain), "a junction replacement must be refused");
+  QVERIFY(RemoveDirectoryW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(midB).utf16())));
+  QVERIFY(QDir().rename(midBMoved, midB));
+  QVERIFY(synergy::msi::verifyInstallRootChain(chain));
+
+  // 场景 2：叶子被原位替换为一个同样带严格 DACL 的新目录。
+  // 当前测试进程是叶子的 owner（有隐含 WRITE_DAC），先给自己临时加完全控制权限，
+  // 以便移动已被收紧 ACL 的原叶子。
+  QVERIFY(grant(leaf, QStringLiteral("F"), false));
+  const auto leafMoved = QDir(midB).filePath(QStringLiteral("root-moved"));
+  QVERIFY(QDir().rename(leaf, leafMoved));
+  QVERIFY(QDir().mkpath(leaf));
+  {
+    auto leafNative = QDir::toNativeSeparators(leaf);
+    const auto handle = CreateFileW(
+        widen(leafNative), READ_CONTROL | WRITE_DAC | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr
+    );
+    QVERIFY(handle != INVALID_HANDLE_VALUE);
+    // 给同名替换目录也设成与生产完全一致的严格 DACL：排除「靠 DACL 拦住」的巧合，
+    // 确保拒绝只可能来自文件身份（FileIndex）不一致。
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    const BOOL converted = ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)", SDDL_REVISION_1, &sd, nullptr
+    );
+    QVERIFY(converted);
+    PACL dacl = nullptr;
+    BOOL present = FALSE, deflt = FALSE;
+    const BOOL gotDacl = GetSecurityDescriptorDacl(sd, &present, &dacl, &deflt);
+    const LONG applied = (!gotDacl || !present) ? ERROR_INVALID_PARAMETER
+                                                : SetSecurityInfo(
+                                                      handle, SE_FILE_OBJECT,
+                                                      DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                                                      nullptr, nullptr, dacl, nullptr
+                                                  );
+    LocalFree(sd);
+    CloseHandle(handle);
+    QVERIFY2(applied == ERROR_SUCCESS, "must be able to write the strict DACL to the replacement leaf");
+  }
+  {
+    const auto handle = openDirectory(leaf);
+    QVERIFY(handle != INVALID_HANDLE_VALUE);
+    const bool daclsOk =
+        grantedRightsAreAcceptable(handle, kReplacementRights | kContentWriteRights, 0, false, AccessPolicy::Strict);
+    CloseHandle(handle);
+    QVERIFY2(daclsOk, "the replacement directory itself must carry a strict DACL");
+  }
+  QVERIFY2(
+      !synergy::msi::verifyInstallRootChain(chain),
+      "a replacement leaf with an identical strict DACL must be refused by its file identity"
+  );
+
+  // 清理时把临时目录树的权限重置回可删除状态，避免严格 DACL 阻碍 QTemporaryDir 析构清理。
+  QProcess resetTree;
+  const auto rootNative = QDir::toNativeSeparators(m_root->path());
+  resetTree.start(
+      QStringLiteral("icacls.exe"),
+      {rootNative, QStringLiteral("/reset"), QStringLiteral("/T"), QStringLiteral("/C"), QStringLiteral("/Q")}
+  );
+  QVERIFY(resetTree.waitForFinished(60000));
+  QCOMPARE(resetTree.exitCode(), 0);
+}
+
+void InstallRootAclTests::prepareRejectsNonEmptyFreshRoot()
+{
+  const auto existing = QDir(m_root->path()).filePath(QStringLiteral("PreBuiltNonEmpty"));
+  QVERIFY(QDir().mkpath(existing));
+  QFile sentinel(QDir(existing).filePath(QStringLiteral("planted.txt")));
+  QVERIFY(sentinel.open(QIODevice::WriteOnly));
+  sentinel.write("sentinel");
+  sentinel.close();
+
+  std::vector<synergy::msi::NodeStamp> chain;
+  QVERIFY(!synergy::msi::prepareInstallRoot(QDir::toNativeSeparators(existing).toStdWString(), false, chain));
 }
 
 } // namespace
