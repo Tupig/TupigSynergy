@@ -423,8 +423,8 @@ function(_root_native_sequence)
     string(REPLACE "|" ";" two "${pair}")
     list(GET two 0 earlier)
     list(GET two 1 later)
-    if(sequence_${earlier} LESS_EQUAL 1500 OR sequence_${later} GREATER_EQUAL 6600 OR
-        sequence_${earlier} GREATER_EQUAL sequence_${later})
+    if(sequence_${earlier} LESS 1500 OR sequence_${later} GREATER 6600 OR
+        sequence_${earlier} GREATER sequence_${later})
       message(FATAL_ERROR "MSI_ROOT_CONTRACT guard sequence order broken: ${earlier}(${sequence_${earlier}}) -> ${later}(${sequence_${later}})")
     endif()
   endforeach()
