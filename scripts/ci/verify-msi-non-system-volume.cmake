@@ -103,6 +103,24 @@ if(DEFINED INNER_STAGE)
     endif()
   endfunction()
 
+  function(check_service_running label)
+    execute_process(
+      COMMAND powershell.exe -NoProfile -Command "
+        for (\$i = 0; \$i -lt 30; \$i++) {
+          \$svc = Get-Service -Name 'TuPig Synergy' -ErrorAction SilentlyContinue;
+          if (\$svc -and \$svc.Status -eq 'Running') { Write-Output 'SERVICE_RUNNING'; exit 0 }
+          Start-Sleep -Seconds 1
+        }
+        exit 31
+      "
+      RESULT_VARIABLE svc_result
+      OUTPUT_FILE "${EVIDENCE_DIR}/${label}-service.out"
+    )
+    if(NOT svc_result EQUAL 0)
+      message(FATAL_ERROR "${label}: TuPig Synergy service is not running")
+    endif()
+  endfunction()
+
   function(require_root_protected root label)
     execute_process(
       COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "
@@ -157,13 +175,14 @@ if(DEFINED INNER_STAGE)
       message(FATAL_ERROR "S:/Program Files should not exist before the multi-level fresh install")
     endif()
     msi_install("${package}" fresh-install EXTRA "INSTALL_ROOT=${install_root}")
-    foreach(rel "bin/synergy.exe" "bin/synergy-core.exe")
+    foreach(rel "bin/synergy.exe" "bin/uninstall.exe")
       if(NOT EXISTS "${install_root}/${rel}")
         message(FATAL_ERROR "Fresh install missing ${rel}")
       endif()
     endforeach()
     require_root_protected("${install_root}" fresh)
     check_bin_acl(fresh)
+    check_service_running(fresh)
     # Seed a known user configuration file for later upgrade retention checks.
     set(config_file "${install_root}/user/shared/TuPig Synergy.conf")
     if(NOT EXISTS "${config_file}")
@@ -185,8 +204,8 @@ if(DEFINED INNER_STAGE)
   elseif(INNER_STAGE STREQUAL "upgrade_run")
     message(STATUS "Stage 2: upgrade without INSTALL_ROOT argument and verify retention")
     msi_install("${package}" upgrade-install)
-    if(NOT EXISTS "${install_root}/bin/synergy.exe")
-      message(FATAL_ERROR "Upgrade did not keep the product at the non-system-volume root")
+    if(NOT EXISTS "${install_root}/bin/synergy.exe" OR NOT EXISTS "${install_root}/bin/uninstall.exe")
+      message(FATAL_ERROR "Upgrade did not keep the product payload at the non-system-volume root")
     endif()
     execute_process(
       COMMAND powershell.exe -NoProfile -Command "
@@ -216,6 +235,7 @@ if(DEFINED INNER_STAGE)
     endif()
     require_root_protected("${install_root}" upgraded)
     check_bin_acl(upgraded)
+    check_service_running(upgraded)
     message(STATUS "Stage 2 PASS")
   elseif(INNER_STAGE STREQUAL "rejections")
     message(STATUS "Stage 3: explicit leaf write grant and non-empty folder are still rejected")
@@ -390,7 +410,7 @@ endfunction()
 # Stage 1: fresh multi-level install, verify, then uninstall cleanly.
 if(overall_result EQUAL 0)
   run_inner(fresh)
-  run_uninstall("SYNERGY_REMOVE_DATA=1" "uninstall-after-fresh" fresh_uninstall_rc)
+  run_uninstall("SYNERGY_REMOVE_DATA=1" "uninstall-after-fresh" fresh_uninstall_rc FALSE)
   if(NOT fresh_uninstall_rc EQUAL 0 AND NOT fresh_uninstall_rc EQUAL 1605)
     message(SEND_ERROR "Uninstall after fresh install failed with ${fresh_uninstall_rc}")
     set(overall_result 1)
@@ -407,7 +427,7 @@ if(overall_result EQUAL 0)
   if(overall_result EQUAL 0)
     run_inner(upgrade_run)
   endif()
-  run_uninstall("SYNERGY_REMOVE_DATA=1" "uninstall-after-upgrade" upgrade_uninstall_rc)
+  run_uninstall("SYNERGY_REMOVE_DATA=1" "uninstall-after-upgrade" upgrade_uninstall_rc FALSE)
   if(NOT upgrade_uninstall_rc EQUAL 0 AND NOT upgrade_uninstall_rc EQUAL 1605)
     message(SEND_ERROR "Uninstall after upgrade failed with ${upgrade_uninstall_rc}")
     set(overall_result 1)
@@ -423,8 +443,8 @@ if(overall_result EQUAL 0)
 endif()
 
 # Outer unconditional cleanup of product and VHD.
-run_uninstall("" "cleanup-legacy" cleanup_legacy_rc legacy)
-run_uninstall("SYNERGY_REMOVE_DATA=1" "cleanup-candidate" cleanup_cand_rc)
+run_uninstall("" "cleanup-legacy" cleanup_legacy_rc TRUE)
+run_uninstall("SYNERGY_REMOVE_DATA=1" "cleanup-candidate" cleanup_cand_rc FALSE)
 execute_process(COMMAND powershell.exe -NoProfile -Command "Start-Sleep -Seconds 3" OUTPUT_QUIET ERROR_QUIET)
 diskpart_run(detach-vdisk "
 select vdisk file=\"${vhd_win}\"
