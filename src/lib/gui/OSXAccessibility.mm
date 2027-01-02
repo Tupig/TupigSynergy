@@ -91,8 +91,8 @@ QString osxSigningIdentity()
         if (first && CFGetTypeID(first) == CFDataGetTypeID()) {
           // The array already holds the certificate data; copy it into a
           // certificate rather than rebuilding the data.
-          if (const auto *certificate = SecCertificateCreateWithData(nullptr, static_cast<CFDataRef>(first))) {
-            if (const auto *summary = SecCertificateCopySubjectSummary(certificate)) {
+          if (auto *certificate = SecCertificateCreateWithData(nullptr, static_cast<CFDataRef>(first))) {
+            if (auto *summary = SecCertificateCopySubjectSummary(certificate)) {
               authority = toQString(summary);
               CFRelease(summary);
             }
